@@ -49,6 +49,7 @@ import {
 import { StormHud } from './storm-hud.ts'
 import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
 import { Glances, type GlanceIn } from './glance-run.ts'
+import { animateWithReactions, gettingUpSafely } from '../combat/hit-reactions/index.ts'
 import { HIT_SQUASH, REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, squashAt, squashScale, type HitSide } from './react.ts'
 import {
   SIGNATURE, angleDiff, fissureAim, flameTicks, inFlame, sigCost, stepEnergy, tornadoLevel, tornadoPull, turnToward as steerTo,
@@ -7389,7 +7390,7 @@ export class Game {
     s.bend = show && f.alive && this.bending!.shows(f.id) ? show : null
     // (held fast in ice, the body stays as it was)
     if (!bent || !f.alive || !this.bending!.iced(f.id)) {
-      anim.animator.update(dt, s)
+      animateWithReactions(anim.animator, anim.root, dt, s, f, () => this.fighters.find((a) => a.id === this.lastHit.get(f.id)?.by)?.bendEl, { glow: this.fx, haze: this.smokeFx })
       if (f.alive) this.motion.tick(anim, dt, f.drawYaw)
     }
     f.cast = ''
@@ -8872,7 +8873,7 @@ export class Game {
   ): void {
     if (attacker) this.tallyHit(attacker.faction, victim.faction)
     if (attacker) this.struckAt.set(attacker.id, this.matchTime) // combat-depth 34: a challenge needs a quiet foe
-    if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv)) return
+    if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv) || gettingUpSafely(victim.downT)) return
     if (this.ult && this.ult.phase === 'cine' && this.ult.by === victim) return // combat-depth 25: the caster is untouchable in the cinematic
     if (this.ends.length && this.ends.some((e) => e.by === victim)) return // combat-depth 28: i-frames through an Ending Strike
     if (this.standSub && victim.role === 'player') return
