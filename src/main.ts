@@ -1,6 +1,7 @@
 import './style.css'
 import { Game } from './game/game.ts'
 import { bootStage, bootTip, liftLoad } from './game/loading-screen.ts'
+import { startOnboarding } from './onboarding/tip-bar.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')
 const boot = document.querySelector<HTMLElement>('#boot')
@@ -19,7 +20,7 @@ requestAnimationFrame(() =>
       bootStage('field')
       const game = new Game(canvas)
       game.init()
-      void game.bootLoad().then(() => liftLoad())
+      void game.bootLoad().then(() => liftLoad()).then(startOnboarding)
     } catch (err) {
       const name = boot.querySelector('.ebl-name')
       const step = boot.querySelector('.ebl-step')

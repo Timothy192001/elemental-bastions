@@ -5,6 +5,7 @@ import { DEFAULT_TIME, isTimeOfDay, type TimeOfDay } from './sky.ts'
 import { normalizeTeamColors, type TeamColors } from './palette.ts'
 import { TONE, isToneCurve, type ToneCurve } from './exposure.ts'
 import { assistDefault } from './assist.ts' // combat-depth 16
+import { openOnboarding } from '../onboarding/tip-bar.ts'
 import { normalizeChatter, type Chatter } from './barks.ts'
 import { makeLoadoutPanel } from './loadout-panel.ts'
 
@@ -389,11 +390,12 @@ function ensureStyles(): void {
     }
     .ebs-settings-actions {
       display: flex;
+      flex-wrap: wrap;
       justify-content: flex-end;
       gap: 10px;
       margin-top: 12px;
     }
-    .ebs-character { margin-right: auto; }
+    .ebs-tips { margin-right: auto; }
     .ebs-action-primary {
       border-color: var(--ebs-accent, #e2b84a);
       background: color-mix(in srgb, var(--ebs-accent, #e2b84a) 20%, #14110e);
@@ -879,7 +881,15 @@ export function openSettings(opts: { accent: string; onClose?: () => void; tab?:
     })
     actions.append(character)
   }
-  actions.append(reset, done)
+  const tips = document.createElement('button')
+  tips.className = 'ebs-action ebs-tips'
+  tips.type = 'button'
+  tips.textContent = 'Controls & Tips'
+  tips.addEventListener('click', () => {
+    closeSettings(opts.onClose)
+    openOnboarding()
+  })
+  actions.append(tips, reset, done)
   panel.append(title, tabs, ...pages, actions)
   showTab(opts.tab ?? lastTab)
   overlay.append(panel)
