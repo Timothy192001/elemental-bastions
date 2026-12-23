@@ -88,7 +88,7 @@ import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
 import { sphereSeen, stepFade } from './lod.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
-import { getDesign, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
+import { getDesign, isPlain, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
 import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
 import { gearInfo, wearGear } from './gear.ts'
 import { assaultBestLine, levelFor, standBestLine } from './account.ts'
@@ -2699,18 +2699,49 @@ export class Game {
     openDesigner({
       stage: this.motion,
       el: this.phase === 'menu' ? this.setupFor : this.element,
+      worn: this.playerWears(),
       onClose: () => {
-        if (this.phase !== 'menu') {
-          this.dressPlayer()
-          void this.compileQuiet()
-        }
+        if (this.phase !== 'menu') void this.changeClothes()
         back?.()
       },
     })
   }
 
+  /** The exported character the player's body is, or null. */
+  private playerWears(): string | null {
+    const cap = this.player()?.figure.anim
+    return cap ? this.motion.whose(cap) : null
+  }
+
+  /** In a running match: another outfit that is a body of its own is put on as soon as it is in; everything else at once. */
+  private async changeClothes(): Promise<void> {
+    const p = this.player()
+    const old = p?.figure.anim
+    if (!p || !old) return
+    const tier = getDesign(p.faction).outfit
+    const who = this.mode.id === 'trial2' ? 'player' : 'trial'
+    const file = this.motion.on ? this.motion.outfit(p.faction, tier, who) : null
+    const want = this.motion.on ? (file ?? this.motion.character(p.faction, who)) : null
+    if (want !== null && want !== this.playerWears()) {
+      await this.motion.ready([want], () => new Promise<void>((r) => requestAnimationFrame(() => r())), 5)
+      // (the match ended, or another outfit was picked, while it came)
+      if (this.player() !== p || p.figure.anim !== old || getDesign(p.faction).outfit !== tier) return
+      const cap = this.motion.body(want, p.faction)
+      if (cap) {
+        old.root.removeFromParent()
+        p.figure.owned = p.figure.owned.filter((m) => m !== old.material)
+        wearCaptain(p.figure, cap)
+        this.dressPlayer(file ? tier : null)
+        await this.compileQuiet()
+        return
+      }
+    }
+    this.dressPlayer()
+    await this.compileQuiet()
+  }
+
   /** The player's fighter as designed for its element (nobody else wears it). `file`: the outfit file its body is. */
-  private dressPlayer(file?: OutfitTier | null): void {
+  private dressPlayer(file?: OutfitTier | null, late = true): void {
     const p = this.player()
     const cap = p?.figure.anim
     if (this.dressed && this.dressed.cap !== cap) {
@@ -2718,10 +2749,20 @@ export class Game {
       this.dressed = null
     }
     if (!p || !cap) return
-    file ??= this.dressed?.file ?? null
+    if (file === undefined) file = this.dressed?.file ?? null
     this.dressed = { cap, file }
-    // (another outfit's file is another body: that one comes with the next match)
-    wearGear(cap, getDesign(p.faction), this.harmonist ? 'black' : p.faction, { plates: !file })
+    const d = getDesign(p.faction)
+    // (an outfit of its own whose file did not come: the body keeps the one it has, under built plates if that is the robes)
+    const kit = this.motion.gearNow(cap)
+    wearGear(cap, d, this.harmonist ? 'black' : p.faction, { plates: !file, kit })
+    // character-forge's gauntlets and accessories are still on their way: built ones until they are in
+    if (!kit && late) {
+      void this.motion.gear(this.motion.whose(cap), d).then((come) => {
+        if (!come || this.player()?.figure.anim !== cap) return
+        this.dressPlayer(undefined, false)
+        void this.compileQuiet()
+      })
+    }
   }
 
   private showCount(label: string): void {
@@ -14963,6 +15004,13 @@ export class Game {
       this.warmAt('done', 0)
       // everybody's movements worked out a little at a time, behind the menu
       if (this.forged()) await this.motion.ready(ORDER.map((id) => this.motion.character(id, 'trial')), () => frames(1), 5)
+      // and what the player's own fighter was dressed in last time
+      const mine = this.setupPanel?.side ?? this.setupFor
+      if (this.forged() && !isPlain(getDesign(mine))) {
+        const outfit = this.motion.outfit(mine, getDesign(mine).outfit, 'trial')
+        if (outfit) await this.motion.ready([outfit], () => frames(1), 5)
+        await this.motion.gear(outfit ?? this.motion.character(mine, 'trial'), getDesign(mine))
+      }
       if (this.wantsLegion()) await this.warmLegion()
     } catch {
       /* warming is only a head start */
@@ -15074,11 +15122,12 @@ export class Game {
         const all = s.mode === 'trial2' ? this.bendWear(id, need.find((e) => e !== id)) : need.map((e) => this.motion.character(e, 'trial'))
         const outfit = this.motion.outfit(id, getDesign(id).outfit, s.mode === 'trial2' ? 'player' : 'trial')
         if (outfit) all.push(outfit)
+        const gear = this.motion.gear(outfit ?? this.motion.character(id, s.mode === 'trial2' ? 'player' : 'trial'), getDesign(id))
         const breath = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
         // (nothing is drawn under the screen meanwhile: the clips are done in half the time)
         this.compiling++
         try {
-          await Promise.race([this.motion.ready(all, breath), this.sleep(LOAD.warmCap * 1000)])
+          await Promise.race([Promise.all([this.motion.ready(all, breath), gear]), this.sleep(LOAD.warmCap * 1000)])
         } finally {
           this.compiling--
         }
@@ -15094,6 +15143,8 @@ export class Game {
       this.holdFrames = 0
       this.start(id, s)
       if (this.phase === 'menu') return // the start was refused
+      // a phone has no room for outfits nobody wears any more
+      if (this.coarse()) this.motion.tidy([this.playerWears()])
       matchStage('shaders')
       await this.compileQuiet()
       mark('shaders')
@@ -16760,7 +16811,7 @@ export class Game {
         openDesigner: () => self.design(),
         setDesign(id: ElementId, d: unknown) {
           setDesign(id, normalizeDesign(d))
-          if (self.phase !== 'menu') self.dressPlayer()
+          if (self.phase !== 'menu') void self.changeClothes()
         },
         designInfo() {
           return { open: designerInfo(), design: getDesign(self.phase === 'menu' ? self.setupFor : self.element), worn: gearInfo(self.player()?.figure.anim), file: self.dressed?.file ?? null }

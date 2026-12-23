@@ -1,7 +1,7 @@
 // The second jump's element boost and the third jump's wide flips, in the real game (run `npm run build` first): strips
 // from a camera that stands still, and what the numbers say. Each check says PASS or FAIL.
 //   node tools/shots/jump.cjs      ONLY=earth,fire,air,water   WHAT=boost,front,back,left,right   MODE=siege | trial2 ...
-//   SHOTS=<folder>  one picture a moment (tools/shots/jump-sheet.py lays them out)   QUALITY=high  PORT (47495)  ROOT (dist)
+//   SHOTS=<folder>  one picture a moment (tools/shots/jump-sheet.py lays them out)   QUALITY=high   DESIGN='{"fire":{"outfit":"samurai"}}'  PORT (47495)  ROOT (dist)
 const { chromium } = require('playwright')
 const http = require('http')
 const fs = require('fs')
@@ -22,7 +22,7 @@ async function one(browser, port, el) {
   const page = await browser.newPage({ viewport: { width: W, height: H } })
   page.on('pageerror', (e) => say(`${el} no page error`, false, e.message))
   page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) say(`${el} no console error`, false, m.text().slice(0, 900)) })
-  await page.addInitScript(([q]) => { try { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: q, damageNumbers: false })) } catch {} }, [env.QUALITY || 'high'])
+  await page.addInitScript(([q, d]) => { try { localStorage.setItem('eb_tutorial_seen', '1'); if (d) localStorage.setItem('eb_character', d); localStorage.setItem('eb_settings', JSON.stringify({ quality: q, damageNumbers: false })) } catch {} }, [env.QUALITY || 'high', env.DESIGN || ''])
   await page.goto(`http://127.0.0.1:${port}/`, { timeout: 180000 })
   await page.waitForFunction(() => window.__bastions && !window.__bastions.loadInfo().up, null, { timeout: 300000, polling: 200 })
   const B = (f, a) => page.evaluate(f, a)
@@ -45,8 +45,9 @@ async function one(browser, port, el) {
   const pic = async (name) => {
     if (!env.SHOTS) return
     fs.mkdirSync(env.SHOTS, { recursive: true })
-    await B(() => { const G = window.__bastions; G.frameCost(1, false, G.filmClock()) })
-    await page.screenshot({ path: path.join(env.SHOTS, `${el}-${name}.jpg`), quality: 88, timeout: 180000 })
+    // (read in the same breath it is drawn: a canvas may be empty again by the time the page is photographed)
+    const url = await B(() => { const G = window.__bastions; G.frameCost(1, false, G.filmClock()); return document.querySelector('canvas').toDataURL('image/jpeg', 0.88) })
+    fs.writeFileSync(path.join(env.SHOTS, `${el}-${name}.jpg`), Buffer.from(url.split(',')[1], 'base64'))
   }
   for (const w of what) {
     const [f, s] = WAY[w] || [0, 0]
