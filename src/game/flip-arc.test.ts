@@ -4,7 +4,7 @@ import { FLIP, FLIP_END, FLIP_ENDS, FLIP_LIMBS, flipHold, flipLegs, flipPose, fl
 const near = (a: number, b: number, by: number, why = ''): void => assert.ok(Math.abs(a - b) <= by, `${why} ${a} against ${b}`)
 const N = 600
 
-// once round exactly, always onward: whipped out of the take-off, floating over the top, slowing into the landing, no jerk
+// once round exactly, always onward: whipped out of the take-off, quick while it is a ball, slowing as it opens, no jerk
 {
   near(flipSpin(0), 0, 1e-12)
   near(flipSpin(1), 1, 1e-12)
@@ -26,10 +26,10 @@ const N = 600
     speed = v
   }
   assert.ok((flipSpin(1 / N) - 0) * N < 0.02 && (1 - flipSpin(1 - 1 / N)) * N < 0.02, 'still at both ends')
-  assert.ok(quickest > 0.15 && quickest < 0.3, `a whip out of the take-off (${quickest.toFixed(2)})`)
-  assert.ok(top > 1.6 && top < 2, `... but no blur (${top.toFixed(2)})`)
+  assert.ok(quickest > 0.2 && quickest < 0.34, `a whip out of the take-off (${quickest.toFixed(2)})`)
+  assert.ok(top > 1.7 && top < 2.15 && top / FLIP.time < 3, `... but no blur (${top.toFixed(2)})`)
   assert.ok(flipRate(FLIP.spot) < top * 0.65, 'an open body floats')
-  assert.ok(flipSpin(0.85) > 0.95, 'nearly upright in time to see the ground')
+  assert.ok(flipSpin(0.85) > 0.94, 'nearly upright in time to see the ground')
 }
 
 // the push carries exactly as far as it says
@@ -80,29 +80,35 @@ assert.ok(FLIP.reach > FLIP.drift && FLIP.drift > 1, 'wide even from a standing 
       for (let k = 0; k < FLIP_LIMBS.length; k++) near(Math.hypot(...p.limbs.slice(k * 3, k * 3 + 3)), 1, 1e-9, 'a way')
       const now = [...p.limbs]
       const speed: number[] | null = was && now.map((v, k) => (v - was![k]) * N)
-      if (speed) for (const v of speed) assert.ok(Math.abs(v) < 9, `${dir}: no snap at ${u}`)
+      if (speed) for (const v of speed) assert.ok(Math.abs(v) < 14, `${dir}: no snap at ${u}`)
       if (speed && went) speed.forEach((v, k) => assert.ok(Math.abs(v - went![k]) < 1, `${dir}: no corner at ${u.toFixed(3)}, ${FLIP_LIMBS[Math.floor(k / 3)]}`))
       was = now
       went = speed
-      // soft knees throughout: never locked, never folded up
+      // soft knees throughout: never locked, never folded further than a body can
       const [l, r] = knees()
-      for (const k of [l, r]) assert.ok(k >= 26 && k <= 86, `${dir}: a soft knee at ${u.toFixed(2)} (${k.toFixed(0)} deg)`)
-      if (u >= 0.5 && u <= 1.1) for (const k of [l, r]) assert.ok(k <= 46, `${dir}: 20-45 deg while it is open, ${k.toFixed(0)} at ${u.toFixed(2)}`)
+      for (const k of [l, r]) assert.ok(k >= 26 && k <= 130, `${dir}: a soft knee at ${u.toFixed(2)} (${k.toFixed(0)} deg)`)
+      // a ball while it goes over the top (hips and knees folded together), open again in time for the ground
+      const hips = [limb(p, 'thigh_l'), limb(p, 'thigh_r')].map((t) => (Math.acos(-t[1]) * 180) / Math.PI)
+      if (u >= 0.32 && u <= 0.5) {
+        for (const k of [l, r]) assert.ok(k >= 105, `${dir}: tucked, ${k.toFixed(0)} at ${u.toFixed(2)}`)
+        for (const h of hips) assert.ok(h > 95, `${dir}: the knees at the chest, ${h.toFixed(0)} at ${u.toFixed(2)}`)
+        assert.ok(sum(p.bend) > 0.5, `${dir}: the back round at ${u.toFixed(2)}`)
+      }
+      if (u >= 0.85 && u <= 1.1) for (const k of [l, r]) assert.ok(k <= 58, `${dir}: reaching for the ground, ${k.toFixed(0)} at ${u.toFixed(2)}`)
       // no elbow is locked, none folds up
-      for (const e of [between('upperarm_l', 'lowerarm_l'), between('upperarm_r', 'lowerarm_r')]) assert.ok(e > 14 && e < 62, `${dir}: elbow ${e.toFixed(0)} at ${u.toFixed(2)}`)
+      for (const e of [between('upperarm_l', 'lowerarm_l'), between('upperarm_r', 'lowerarm_r')]) assert.ok(e > 14 && e < 100, `${dir}: elbow ${e.toFixed(0)} at ${u.toFixed(2)}`)
       // the foot trails, and never bends back over the shin
-      for (const f of [between('calf_l', 'foot_l'), between('calf_r', 'foot_r')]) assert.ok(f > 20 && f < 62, `${dir}: foot ${f.toFixed(0)}`)
+      for (const f of [between('calf_l', 'foot_l'), between('calf_r', 'foot_r')]) assert.ok(f > 18 && f < 64, `${dir}: foot ${f.toFixed(0)}`)
     }
-    // the knees drive up out of the take-off, deeper than over the top, one after the other
-    flipPose(dir, 0.22, p)
+    // the knees come up out of the take-off one after the other
+    flipPose(dir, 0.15, p)
     const drive = knees()
-    assert.ok(Math.max(...drive) > 75 && Math.abs(drive[0] - drive[1]) > 10, `${dir}: driven ${drive.map(Math.round)}`)
-    // wide over the top: the legs well apart and not alike, the arms open
-    flipPose(dir, 0.5, p)
-    assert.ok(between('thigh_l', 'thigh_r') > 60, `${dir}: the legs open (${between('thigh_l', 'thigh_r').toFixed(0)} deg)`)
-    assert.ok(Math.abs(knees()[0] - knees()[1]) > 5, `${dir}: one leg leads`)
-    assert.ok(limb(p, 'upperarm_l')[0] > 0.7 && limb(p, 'upperarm_r')[0] < -0.7, `${dir}: the arms too`)
-    assert.ok(Math.abs(p.tilt) > 0.1, `${dir}: a little off its axis`)
+    assert.ok(Math.max(...drive) > 75 && Math.abs(drive[0] - drive[1]) > 5, `${dir}: driven ${drive.map(Math.round)}`)
+    // the tuck is held: elbows well bent, the hands by the shins and not through them, a little off its axis
+    flipPose(dir, 0.42, p)
+    for (const e of [between('upperarm_l', 'lowerarm_l'), between('upperarm_r', 'lowerarm_r')]) assert.ok(e > 50, `${dir}: held with bent arms (${e.toFixed(0)})`)
+    assert.ok(limb(p, 'upperarm_l')[0] > 0.4 && limb(p, 'upperarm_r')[0] < -0.4 && limb(p, 'lowerarm_l')[0] < 0 && limb(p, 'lowerarm_r')[0] > 0, `${dir}: the elbows out, the hands in`)
+    assert.ok(Math.abs(p.tilt) > 0.05, `${dir}: a little off its axis`)
     // the knees give before the ground is there
     flipPose(dir, 1, p)
     const reach = sum(knees())
@@ -115,17 +121,17 @@ assert.ok(FLIP.reach > FLIP.drift && FLIP.drift > 1, 'wide even from a standing 
     flipPose(dir, u, p)
     return [sum(p.bend), sum(p.lean)]
   }
-  assert.ok(leans('front', 0.2)[0] > 0.6 && leans('front', 0.76)[0] < 0.05, 'front: over the knee, then up')
-  assert.ok(leans('back', 0.1)[0] < -0.12 && leans('back', 0.5)[0] < -0.4 && leans('back', 0.9)[0] > 0.05, 'back: led by the chest, a long arch, then closed')
-  assert.ok(leans('left', 0.2)[1] > 0.45 && leans('left', 0.78)[1] < -0.2, 'left: over to the left, then against it')
+  assert.ok(leans('front', 0.2)[0] > 0.6 && leans('front', 0.84)[0] < 0.12, 'front: over the knee, then up')
+  assert.ok(leans('back', 0.05)[0] < -0.08 && leans('back', 0.42)[0] > 0.7, 'back: led by the chest, then a ball')
+  assert.ok(leans('left', 0.2)[1] > 0.45 && leans('left', 0.8)[1] < -0.2, 'left: over to the left, then against it')
   // a bend runs through the back, the chest first
   flipPose('front', 0.12, p)
   assert.ok(p.bend[2] > p.bend[1] && p.bend[1] > p.bend[0])
-  // the eyes look for the ground: the head goes back over the top, and not at the end
-  flipPose('front', 0.5, p)
-  assert.ok(p.nod < -0.15)
-  flipPose('front', 1, p)
-  assert.ok(p.nod > 0)
+  // the chin is in while it is a ball, the head comes up to find the ground as it opens
+  flipPose('front', 0.42, p)
+  assert.ok(p.nod > 0.3)
+  flipPose('front', 0.62, p)
+  assert.ok(p.nod < 0.05)
   // one side is the other's mirror
   for (const u of [0, 0.2, 0.46, 0.7, 1]) {
     flipPose('left', u, p)

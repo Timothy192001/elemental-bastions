@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): twelve signature moves, three for each element, in every mode**, on the branch `claude/funny-knuth-89pg6a`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-signature-moves-3`.
+> **Latest (23 Dec 2026, cloud session): tucked flips, a Ground Pound with weight, and living arms**, on the branch `claude/gallant-albattani-ud7d9s`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-flip-slam-arms-1`.
+>
+> **Before that (23 Dec 2026, cloud session): twelve signature moves, three for each element, in every mode**, on the branch `claude/funny-knuth-89pg6a`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-signature-moves-3`.
 >
 > **Before that (23 Dec 2026, cloud session): bodies with weight** (carved turns, planted pivots, lean, graded landings, boots on the drawn ground), on the branch `claude/festive-wozniak-phm2m6`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-body-weight-3`.
 >
@@ -52,6 +54,11 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+### 23 Dec 2026: tucked flips, a Ground Pound with weight, living arms
+Three things Tim saw while playing. Picture: `docs/master-plan/flip-slam-arms.jpg`.
+- **Third jump.** The count, the trigger and the turn worked, but the flip was an open stride with nearly straight limbs that was upside down for about a quarter of a second, so it hardly read as one. Now (`flip-arc.ts`) it is a tucked somersault each way: arms throw up and pull, knees to the chest, hands on the shins, chin in, kick open, reach, knees that give. It takes 0.74 s with a little more lift (`flipSpeed` 6.4) and turns quickest while it is a ball. Two ways a press got lost or muddled are closed: Jump pressed while a move holds the body is remembered 0.25 s (`bending-run.ts` `JUMP_KEPT`), and a firm tap no longer starts an element ride (`flightHold` 0.26 s).
+- **Ground Pound.** It went straight to full speed in an open running pose. Now (`pound-pose.ts`) 0.2 s coiled in the air, a tucked drive, and our own landing clip (`makePoundClip`): deep crouch, both fists in the ground, a small give, held, up again. The export's `pound.*` clips are no longer played (the drop is a somersault that lifts the hips a metre). The Seismic Slam's arms are bent over the head and its crouch absorbs deeper; its marks are the same.
+- **Long arms.** Nothing is scaled or offset twice: every outfit of every fighter has the same arm bones, and the gear fits them. The exported clips bend the elbow no less than 11 degrees and stand at that stop much of the time; wide sleeves hid it. `arm-bend.ts` gives every finished pose a soft least bend, for every fighter, outfit and clip.
 - **2026-12-23 — Twelve signature moves (branch `claude/funny-knuth-89pg6a`).** Earth: Stone Jaws, Falling Mountain, Magma Rift. Water: Serpent Tide, Hail of Lances, Maelstrom. Fire: Twin Dragons, Ball Lightning, Fire Whirl. Air: Downburst, Sky Prison, Thunderclap. All in their own files (`bending-signature-*.ts`; the map in `CLAUDE.md`), hooked into the move table, the move pages, the opponents, Online 1v1, the sounds and the looks.
   - **Where they are:** any button through Settings → Moves; a new player's last set has the three of their element. Somebody who has changed their sets keeps them as they are and adds the new ones there.
   - **Fair:** 26 to 32 stamina, 6.5 to 10 s before the next; each shows where it will strike before it does. Fire and Air against every element, computer against itself: 40 to 60% of 40 rounds a pairing.
