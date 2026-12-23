@@ -4,8 +4,9 @@
 // speaker, which plays nothing under ~200 Hz, still gives their weight.
 
 import { Clip } from './dsp.ts'
+import { FOLEY } from './foley-sounds.ts'
 
-export type SoundFamily = 'earth' | 'water' | 'fire' | 'air' | 'body' | 'move' | 'slam' | 'parry' | 'break' | 'finish'
+export type SoundFamily = 'earth' | 'water' | 'fire' | 'air' | 'body' | 'move' | 'slam' | 'parry' | 'break' | 'finish' | 'step' | 'bass' | 'thunder' | 'whip'
 
 export interface Recipe {
   family: SoundFamily
@@ -14,6 +15,10 @@ export interface Recipe {
   /** how many different takes are made, so a repeated blow is not the same sound twice */
   takes: number
   seconds: number
+  /** how many of it may sound at once (combat-audio.ts PACK.each if left out); the oldest makes room */
+  max?: number
+  /** s before it may start again (else PACK.gap) */
+  gap?: number
   make: (c: Clip) => Clip
 }
 
@@ -372,6 +377,9 @@ const RECIPES = {
     .tone({ dur: 0.34, gain: 0.9, from: 150, to: 52, glide: 0.35, fall: 2.4, drive: 2 })
     .noise({ at: 0.03, dur: 0.95, gain: 0.85, filter: 'band', from: 3000, to: 420, q: 1.3, attack: 0.05, fall: 1.8, flutter: { hz: 12, depth: 0.5 } })
     .noise({ at: 0.06, dur: 0.6, gain: 0.35, filter: 'band', from: 5400, to: 1600, q: 5, attack: 0.08, fall: 2 }) },
+
+  // ── Footsteps, jumps, landings, the bass of a hit, distant thunder (foley-sounds.ts) ──
+  ...FOLEY,
 } satisfies Record<string, Recipe>
 
 export type CombatSound = keyof typeof RECIPES

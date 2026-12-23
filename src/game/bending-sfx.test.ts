@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { bendCues } from './bending-sfx.ts'
+import { SIGNATURE_IDS } from './bending-signature-moves.ts'
 import { BEND_ORDER, type BendMoveId } from './bending-moves.ts'
 import { FIGHT, newBendFighter, stepFighter, takeBlow } from './bending-fight.ts'
 import { press } from './bending.ts'
@@ -7,7 +8,7 @@ import { newBendWorld, stepBendWorld, type BendFx } from './bending-world.ts'
 
 // play every move at a foe 4 m ahead and listen: each one is heard when it goes off, and nothing is silent
 const heard = new Map<BendMoveId, Set<string>>()
-for (const id of [...BEND_ORDER, 'break-free'] as BendMoveId[]) {
+for (const id of [...BEND_ORDER, ...SIGNATURE_IDS, 'break-free'] as BendMoveId[]) {
   const w = newBendWorld(5)
   const a = newBendFighter(1, 0)
   const b = newBendFighter(2, 1)

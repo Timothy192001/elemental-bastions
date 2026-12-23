@@ -31,6 +31,8 @@ class Node_ {
   constructor(kind: string) { this.kind = kind }
   connect(n: Node_): void { this.to.push(n) }
   start(t: number): void { this.started = t }
+  stopped: number | null = null
+  stop(t: number): void { this.stopped = t }
 }
 class Ctx {
   state = 'suspended'
@@ -175,6 +177,48 @@ assert.equal(list[0].id, 'punch-swish')
   assert.equal(a.made.played, PACK.voices + 2)
 }
 
+// ── the same sound in quick succession: never more than its share at once, the oldest fades out for the newest ──
+{
+  const { ctx, a } = plugged()
+  for (let i = 0; i < 40; i++) {
+    a.play('earth-shatter')
+    ctx.currentTime += 0.3
+    const on = ctx.sources().filter((s) => s.started! + 1 > ctx.currentTime && (s.stopped === null || s.stopped > ctx.currentTime))
+    assert.ok(on.length <= PACK.each, `${on.length} at once`)
+  }
+  assert.equal(a.made.played, 40, 'the newest is always heard')
+  assert.ok(a.made.stolen > 20)
+  const gone = ctx.sources()[0]
+  const fade = gone.to[0].gain.steps
+  assert.deepEqual([fade[fade.length - 1].how, fade[fade.length - 1].v], ['ramp', 0], 'without a click')
+  // thunder answers one bolt, not every one of a storm of them
+  const before = a.made.played
+  for (let i = 0; i < 10; i++) {
+    a.play('thunder-far')
+    ctx.currentTime += 0.2
+  }
+  assert.equal(a.made.played, before + 1)
+}
+// ── a crowd's feet have their own few voices, and yours is always among them ──
+{
+  const { ctx, a } = plugged()
+  const place = { gain: 0.5, pan: 0, lowpass: 20000 }
+  const steps = ['step-grass', 'step-dirt', 'step-stone', 'step-wood', 'step-water', 'step-lavaRock'] as const
+  for (const id of steps) a.play(id, { place })
+  assert.equal(a.made.played, PACK.family.step)
+  ctx.currentTime += 0.09
+  a.play('step-grass')
+  assert.equal(a.made.played, PACK.family.step! + 1)
+  assert.equal(a.made.stolen, 1)
+}
+// ── all voices taken: your own blow takes the quietest one's ──
+{
+  const { a } = plugged()
+  for (const id of COMBAT_SOUND_IDS) a.play(id, { gain: id === 'air-blade' ? 0.01 : 1 })
+  assert.equal(a.made.dropped, 0)
+  assert.ok(a.made.stolen > 0)
+}
+
 // ── mute and volume: at once, without a click, and nothing is started while it is off ──
 {
   const { ctx, a } = plugged()
@@ -304,3 +348,6 @@ function page(): { addEventListener(t: string, fn: () => void): void; removeEven
 }
 await Promise.resolve()
 console.log('combat audio ok')
+
+// the lasting sounds' own checks (run from here, so package.json's one long line stays as it is)
+await import('./held-audio.test.ts')

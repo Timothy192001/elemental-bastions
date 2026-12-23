@@ -68,7 +68,7 @@ const check = (ok, what, more = '') => { if (!ok) bad++; console.log(`${ok ? 'PA
     check(s.signatures === 1 && s.combos >= 1, 'a signature move and a 3-hit combo are counted', `best row ${best} ${JSON.stringify(s)}`)
   }
   // spend things, then end it
-  const before = await h(() => { const b = window.__bastions; b.hold({}); b.hurtPlayer(40, 0); b.forceEnd('lose'); return b.snapshot() })
+  const before = await h((end) => { const b = window.__bastions; b.hold({}); b.hurtPlayer(40, 0); b.forceEnd(end); return b.snapshot() }, process.env.END || 'lose')
   await page.waitForFunction(() => !document.getElementById('end').hidden, null, { timeout: 60000, polling: 50 })
   await page.waitForTimeout(1600)
   await shot('end')

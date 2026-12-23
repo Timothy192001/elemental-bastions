@@ -8,6 +8,7 @@ import { SHAPE, coverBetween, hurtCover, keepOut, newBendWorld, stepBendWorld, t
 import { FIGHT, aimYaw, carryFighter, guardBlow, guardCovers, hopRide, newBendFighter, newCarry, shoved, stepFighter, takeBlow, turnTo, type BendCarry, type BendFighter } from './bending-fight.ts'
 import type { BendMoveId } from './bending-moves.ts'
 import { SLAM } from './seismic-slam-move.ts'
+import { SIGNATURES, type SignatureId } from './bending-signature-moves.ts'
 import { FIRE_AIR, type FireAirId } from './bending-fireair-moves.ts'
 
 export const SIM = {
@@ -221,5 +222,6 @@ export const REACH: Record<BendMoveId, number> = {
   'earth-block': SHAPE.face.off + SHAPE.face.run, 'mountain-spikes': 10.5, 'stone-ride': 12, dodge: 0, 'seismic-slam': SLAM.wave.off + SLAM.wave.range, 'stone-kick': SHAPE.kick.ahead + SHAPE.kick.r + SHAPE.kick.step, 'water-spout': SHAPE.spout.far,
   'water-jet': SHAPE.jet.range, 'ice-wall': 0, 'ice-spikes': SHAPE.iceline.off + SHAPE.iceline.range, 'tidal-rush': SHAPE.tide.off + SHAPE.tide.range, 'break-free': SHAPE.free.r,
   ...(Object.fromEntries(Object.entries(FIRE_AIR).map(([id, m]) => [id, m.use?.reach[1] ?? 0])) as Record<FireAirId, number>),
+  ...(Object.fromEntries(Object.entries(SIGNATURES).map(([id, m]) => [id, m.use.reach[1]])) as Record<SignatureId, number>),
   'water-wall': 0, 'water-whip': SHAPE.whip.range, 'frost-nova': 0.7 + SHAPE.nova.far, 'ice-prison': SHAPE.cage.far,
 }

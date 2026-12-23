@@ -6,6 +6,7 @@ import { GROUND_DETAIL, ROCK_SWAPS } from './nature.ts'
 import * as THREE from 'three'
 import { ART_CLIP, BEND_CLIP, SIG_CLIP, kitClip } from './move-anim.ts'
 import { AudioBus, type SoundSpot } from './audio.ts'
+import { heldIn } from '../audio/held-events.ts'
 import {
   BRAIN,
   type BrainTuning,
@@ -6800,7 +6801,7 @@ export class Game {
     const flying = p.alive && p.mv.flying
     if (flying) this.flyLast = FLIGHT[p.faction].kind
     // the flight's own looping sound (MASTER_PLAN 4.4), only while actually in the air
-    this.audio.flightLoop(this.phase !== 'play' ? null : flying ? FLIGHT[p.faction].kind : this.storm.active ? 'glide' : null)
+    this.audio.flightLoop(this.phase !== 'play' ? null : flying ? FLIGHT[p.faction].kind : this.storm.active ? 'glide' : null, Math.hypot(p.mv.vx, p.mv.vz))
     // take-off eases the props in fast; the drop-out lets them go a little slower
     if (dt > 0) this.flyK += ((flying ? 1 : 0) - this.flyK) * (1 - Math.exp(-(flying ? 9 : 2.5) * dt))
     const k = this.flyK > 0.02 ? this.flyK : 0
@@ -8249,8 +8250,22 @@ export class Game {
     return null
   }
 
+  /** What sounds for as long as it lasts: the moves' streams, walls and shots, the guard held up (src/audio/held-events.ts). */
+  private stepHeldSounds(): void {
+    if (this.phase !== 'play' || this.paused || this.overlayOpen()) return this.audio.hold(null)
+    const p = this.player()
+    this.audio.hold(() => heldIn({
+      things: this.bending?.world.things,
+      shots: this.bendShots.filter((b) => !b.done && !b.glanced).map((b) => ({ key: b.mesh.id, el: b.owner.bendEl, x: b.shot.x, y: b.shot.y - heightAt(b.shot.x, b.shot.z), z: b.shot.z })),
+      walls: this.kit.standing(),
+      twisters: this.sig.twisters,
+      guard: p?.alive && p.grd.holding ? p.bendEl : null,
+    }))
+  }
+
   /** The battle bed (audio.battleBed) four times a second: fighters in a fight near the ear and further off. */
   private stepBattleBed(): void {
+    this.stepHeldSounds()
     if (this.phase !== 'play' || this.paused) {
       if (this.bedAt >= 0) this.audio.battleBed({ near: 0, far: 0 })
       this.bedAt = -1
@@ -9274,6 +9289,7 @@ export class Game {
     const fell = v.hp <= 0
     const tier = hitTier(weight, { finisher: o.finisher, hard: o.hard, fell, kick: by.combo.connected >= 0 && isKick(by.bendEl, by.combo.connected), crowd: kind === 'soldier' || kind === 'vanguard' })
     this.feel.onHit(tier, right, up, o.k)
+    this.audio.hitStop(tier)
     this.hitMarks?.show(confirmKind(tier, fell), v.x, g, v.z)
     this.clash.mine = this.matchTime
     this.clash.on = v.id
@@ -9287,7 +9303,9 @@ export class Game {
       this.feel.onBlocked(right, up)
       return
     }
-    this.feel.onPlayerHurt(hitTier(weight, { finisher }), right, up)
+    const tier = hitTier(weight, { finisher })
+    this.feel.onPlayerHurt(tier, right, up)
+    this.audio.hitStop(tier)
     if (!by) return
     this.clash.theirs = this.matchTime
     this.clash.by = by.id
@@ -15885,6 +15903,7 @@ export class Game {
     this.ambience.stop()
     this.audio.fight.stop()
     this.audio.flightLoop(null)
+    this.audio.hold(null)
   }
 
   // Music follows the fight around the player and the state of the match (score.ts); the ambience follows
@@ -17544,6 +17563,7 @@ export class Game {
             ambience: self.ambience.getLevels(),
             oneShots: { ...self.ambience.played },
             fight: self.audio.fight.info(),
+            held: { ready: self.audio.held.ready, running: self.audio.held.running, made: { ...self.audio.held.made } },
           }
         },
         /** Test: hits on enemy bastions vs. hits between allied bastions since the match started. */
