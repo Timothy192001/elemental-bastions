@@ -55,6 +55,8 @@ export function pageKey(code: string): number {
  * group on the number row, the second under the left hand (Z X C V G), and Q E R F T for whichever side the stance
  * (`STANCE_KEY`) is on. What the number row has left is a second set.
  */
+/** The three signature moves, for whoever bends. */
+const SIGN_KEYS = ['KeyB', 'KeyN', 'KeyM'] as const
 const ROWS = [['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'], ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyG'], ['KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyT']] as const
 const MORE: Record<string, readonly [row: number, at: number]> = { Digit5: [1, 0], Digit6: [1, 1], Digit7: [1, 2], Digit8: [1, 3], Digit9: [2, 0], Digit0: [2, 1], Minus: [2, 2], Equal: [2, 3] }
 /** The key that also tears free: the page's fourth. */
@@ -69,12 +71,16 @@ export function keyMove(code: string, stance: BendStance = KIT.stances[0]): Bend
     const id = i < 0 ? undefined : rowMoves(row, stance)[i]
     if (id) return id
   }
+  const big = (SIGN_KEYS as readonly string[]).indexOf(code)
+  if (big >= 0) return KIT.signatures[big] ?? null
   const more = MORE[code]
   return (more && rowMoves(more[0], stance)[more[1]]) ?? null
 }
 
 /** The keys of a move in the kit in use, the one to show first; the shared row's only while its side is on. */
 export function moveKeys(id: BendMoveId, stance: BendStance = KIT.stances[0]): string[] {
+  const big = KIT.signatures.indexOf(id)
+  if (big >= 0) return [SIGN_KEYS[big]]
   const out: string[] = []
   const f = BEND_MOVES[id].family
   const own = KIT.families.length < 4 || !(KIT.stances as readonly BendFamily[]).includes(f)

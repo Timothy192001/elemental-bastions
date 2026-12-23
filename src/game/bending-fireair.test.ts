@@ -25,12 +25,13 @@ const ok: BendCtx = { grounded: true, stun: 0, live: true }
   assert.equal(IDS.length, 34)
   for (const el of ['fire', 'air'] as const) {
     const kit = BEND_KITS[kitFor(el)]
-    assert.equal(kit.order.length, 18)
+    assert.equal(kit.order.length, 21)
     assert.deepEqual(kit.families.map((f) => familyMoves(f).length), [4, 5, 5, 4])
-    assert.deepEqual(kit.families.flatMap(familyMoves), [...kit.order])
+    assert.deepEqual(kit.families.flatMap(familyMoves), kit.order.slice(0, 18))
+    assert.deepEqual(kit.order.slice(18), [...kit.signatures])
     for (const id of kit.order) if (id !== 'dodge') assert.ok(elOf(id) === el && kit.families.includes(BEND_MOVES[id].family), id)
     assert.ok(kit.families.every((f) => FAMILY_NAME[f]))
-    assert.equal(new Set(kit.order).size, 18)
+    assert.equal(new Set(kit.order).size, 21)
   }
   assert.equal(new Set(['earth', 'water', 'fire', 'air'].map(kitFor)).size, 4)
   assert.ok(BEND_ORDER.every((id) => !isFireAir(id)), 'the stone kit is as it was')
@@ -221,7 +222,7 @@ function versus(a: BendMoveId, b: BendMoveId, at: number, d: number, sec = 3): {
 
 // ---- 6. whole duels: every element against every other, each side of the field once
 const MOVES = (el: 'earth' | 'water' | 'fire' | 'air'): BendMoveId[] =>
-  el === 'fire' || el === 'air' ? [...BEND_KITS[el].order, 'break-free'] : [...BEND_ORDER.filter((id) => id === 'dodge' || elOf(id) === el), 'break-free']
+  el === 'fire' || el === 'air' ? [...BEND_KITS[el].order, 'break-free'] : [...BEND_ORDER.filter((id) => id === 'dodge' || elOf(id) === el), ...BEND_KITS[kitFor(el as 'earth')].signatures, 'break-free']
 
 function duel(a: 'earth' | 'water' | 'fire' | 'air', b: typeof a, seed: number): BendSim {
   const sim = newSim(seed)

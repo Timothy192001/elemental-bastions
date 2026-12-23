@@ -14,6 +14,7 @@
 
 import { FIRE_AIR_MOVES, type FireAirId } from './bending-fireair-moves.ts'
 import { SEISMIC_SLAM } from './seismic-slam-move.ts'
+import { SIGNATURE_KITS, SIGNATURE_MOVES, type SignatureId } from './bending-signature-moves.ts'
 
 export const FPS = 30
 
@@ -45,6 +46,7 @@ export type BendMoveId =
   | 'break-free'
   | 'seismic-slam'
   | FireAirId
+  | SignatureId
 
 /** What happens on a marked frame. */
 export type BendMark =
@@ -644,6 +646,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
   },
   'seismic-slam': SEISMIC_SLAM,
   ...FIRE_AIR_MOVES,
+  ...SIGNATURE_MOVES,
 }
 
 /** All of the first eighteen, and Earth's signature: Earth's four and Stone's five (an earth bender's), Water's five and Ice's four (a water bender's). */
@@ -678,6 +681,8 @@ export interface BendButtons {
   rows: readonly [readonly BendMoveId[], readonly BendMoveId[]]
   /** the plain shot, that has a button of its own on a controller */
   shot: BendMoveId
+  /** the three big ones (bending-signature-moves.ts): on no row of their own, last in the order */
+  signatures: readonly BendMoveId[]
 }
 const of = (from: number, to: number): readonly BendMoveId[] => BEND_ORDER.slice(from, to)
 const EARTH_ROW: readonly BendMoveId[] = [...of(0, 4), 'seismic-slam']
@@ -694,13 +699,13 @@ const AIR_ORDER: readonly BendMoveId[] = [
   'air-volley', 'air-wall', 'air-cyclone', 'air-updraft',
 ]
 export const BEND_KITS: Record<BendKitId, BendButtons> = {
-  earth: { families: ['earth', 'stone'], order: [...EARTH_ROW, ...of(4, 9)], stances: ['earth', 'stone'], rows: [EARTH_ROW, of(4, 9)], shot: 'slab-shot' },
+  earth: { families: ['earth', 'stone'], order: [...EARTH_ROW, ...of(4, 9), ...SIGNATURE_KITS.earth], stances: ['earth', 'stone'], rows: [EARTH_ROW, of(4, 9)], shot: 'slab-shot', signatures: SIGNATURE_KITS.earth },
   water: {
-    families: ['water', 'ice'], order: [...of(9, 18), 'dodge'], stances: ['water', 'ice'],
-    rows: [of(9, 14), ['ice-spikes', 'ice-wall', 'frost-nova', 'dodge', 'ice-prison']], shot: 'water-jet',
+    families: ['water', 'ice'], order: [...of(9, 18), 'dodge', ...SIGNATURE_KITS.water], stances: ['water', 'ice'],
+    rows: [of(9, 14), ['ice-spikes', 'ice-wall', 'frost-nova', 'dodge', 'ice-prison']], shot: 'water-jet', signatures: SIGNATURE_KITS.water,
   },
-  fire: { families: ['fist', 'kick', 'blaze', 'spark'], order: FIRE_ORDER, stances: ['blaze', 'spark'], rows: [FIRE_ORDER.slice(0, 4), FIRE_ORDER.slice(4, 9)], shot: 'fire-ball' },
-  air: { families: ['gust', 'wind', 'storm', 'sky'], order: AIR_ORDER, stances: ['storm', 'sky'], rows: [AIR_ORDER.slice(0, 4), AIR_ORDER.slice(4, 9)], shot: 'air-blade' },
+  fire: { families: ['fist', 'kick', 'blaze', 'spark'], order: [...FIRE_ORDER, ...SIGNATURE_KITS.fire], stances: ['blaze', 'spark'], rows: [FIRE_ORDER.slice(0, 4), FIRE_ORDER.slice(4, 9)], shot: 'fire-ball', signatures: SIGNATURE_KITS.fire },
+  air: { families: ['gust', 'wind', 'storm', 'sky'], order: [...AIR_ORDER, ...SIGNATURE_KITS.air], stances: ['storm', 'sky'], rows: [AIR_ORDER.slice(0, 4), AIR_ORDER.slice(4, 9)], shot: 'air-blade', signatures: SIGNATURE_KITS.air },
 }
 
 export const kitFor = (el: string): BendKitId => (el in BEND_KITS ? (el as BendKitId) : 'earth')

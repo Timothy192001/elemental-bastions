@@ -14,11 +14,12 @@ import { fitToGame } from './motion-fit.ts'
 import { quatApart } from './motion-math.ts'
 import { makePose } from './motion-pose.ts'
 import { BONE, BONE_COUNT, FINGER_START, type RigRest } from './motion-rig.ts'
-import { EXTRAS, extraFor, guessRole, isRole, roleById, ROLES, twinRole, type ExtraId, type RoleId } from './motion-roles.ts'
+import { EXTRAS, extraFor, guessRole, idleRole, isRole, roleById, ROLES, twinRole, type ExtraId, type RoleId } from './motion-roles.ts'
 import type { ClipMark, Manifest, ManifestClip, MotionClip, MotionLibrary } from './motion-types.ts'
 import { makePoundClip, makeSlamClip } from './seismic-slam-clip.ts'
 import { POUND_CLIP } from './pound-pose.ts'
 import { SLAM_CLIP, SLAM_FRAME } from './seismic-slam-move.ts'
+import { SIGNATURE_CLIPS, makeSignatureClip, type SignatureClip } from './bending-signature-clips.ts'
 
 export type SourceClip = TrackClip & { extras?: Record<string, unknown> }
 
@@ -437,6 +438,10 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
       } else if (isRole(name.replace(/~mirror$/i, ''))) m = get(name.replace(/~mirror$/i, '') as RoleId)
       else if (key === SLAM_CLIP.toLowerCase()) m = blow(makeSlamClip, frameTime(SLAM_FRAME.land))
       else if (key === POUND_CLIP.toLowerCase()) m = blow(makePoundClip, 0)
+      else {
+        const s = SIGNATURE_CLIPS.find((o) => o.name.toLowerCase() === key)
+        if (s) m = signature(s)
+      }
     }
     byName.set(at, m)
     return m
@@ -447,6 +452,13 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
     const hammer = get('earth.gauntlets.hammer')
     const clip = make(rest, samplePose(makePose(), get('idle.earth').clip, 0), samplePose(makePose(), hammer.clip, hammer.strike))
     return motionClip(clip, rest, { role: null, from: 'made', strike, fx: [], hit: null, cancel: null, combo: null, stamina: null, cooldown: null, shake: null, hitStop: null })
+  }
+
+  /** A signature move, posed the same way on its element's stance (bending-signature-clips.ts). */
+  const signature = (s: SignatureClip): MotionClip => {
+    const hammer = get('earth.gauntlets.hammer')
+    const clip = makeSignatureClip(s.id, rest, samplePose(makePose(), get(idleRole(s.el)).clip, 0), samplePose(makePose(), hammer.clip, hammer.strike))
+    return motionClip(clip, rest, { role: null, from: 'made', strike: s.strike, fx: [], hit: null, cancel: null, combo: null, stamina: null, cooldown: null, shake: null, hitStop: null })
   }
 
   let extras = new Map<ExtraId, MotionClip | null>()
@@ -501,13 +513,14 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
       const others = [...entries.pack, ...entries.character]
       const ids = Object.keys(EXTRAS) as ExtraId[]
       const some = ROLES.length + ids.length
-      const all = some + others.length
+      const posedAt = some + others.length
+      const all = posedAt + SIGNATURE_CLIPS.length
       if (warmed === 0) {
         named(SLAM_CLIP)
         named(POUND_CLIP)
       }
       while (warmed < all) {
-        const m = warmed < ROLES.length ? get(ROLES[warmed].id) : warmed < some ? extra(ids[warmed - ROLES.length]) : named(others[warmed - some].key)
+        const m = warmed >= posedAt ? named(SIGNATURE_CLIPS[warmed - posedAt].name) : warmed < ROLES.length ? get(ROLES[warmed].id) : warmed < some ? extra(ids[warmed - ROLES.length]) : named(others[warmed - some].key)
         if (m) void m.feet
         warmed++
         if (performance.now() >= until) break

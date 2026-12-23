@@ -28,6 +28,7 @@ import { BendEarthVisuals } from './bending-earth-visuals.ts'
 import { BendWaterVisuals } from './bending-water-visuals.ts'
 import { BendInput, bendKit, useBendKit } from './bending-input.ts'
 import { BendFlowVisuals } from './bending-flow-visuals.ts'
+import { BendSignatureVisuals } from './bending-signature-visuals.ts'
 import { SeismicSlamVisuals } from './seismic-slam-visuals.ts'
 import { BendHud, type PillarView } from './bending-hud.ts'
 import { OPEN, nextElement, pickMark, type Mark } from './bend-open.ts'
@@ -122,6 +123,7 @@ const GRASS: Partial<Record<ThingKind, { k: number; across?: number }>> = {
   tide: { k: 1, across: 0.5 }, half: { k: 0.85 }, ride: { k: 0.6 }, iceline: { k: 0.55 }, spikes: { k: 0.7, across: 0.45 },
   bolt: { k: 0.35 }, firewall: { k: 0.6, across: 0.55 }, twister: { k: 1 }, whirl: { k: 0.5 },
   wall: { k: 0.8, across: 0.55 }, icewall: { k: 0.7, across: 0.55 }, spout: { k: 0.8 }, wedge: { k: 0.7 }, face: { k: 0.6 },
+  sign: { k: 0.8 },
 }
 const GRASS_STEP = 1.3
 /** a Water Spout is drawn as two streams of water, each this far from its middle (m) */
@@ -270,7 +272,7 @@ export class BendRunner {
     private readonly parent: HTMLElement,
   ) {
     this.water = new BendWaterVisuals(kit)
-    this.looks = [new BendEarthVisuals(kit), this.water, new BendFlowVisuals(kit), new SeismicSlamVisuals(kit)]
+    this.looks = [new BendEarthVisuals(kit), this.water, new BendFlowVisuals(kit), new SeismicSlamVisuals(kit), new BendSignatureVisuals(kit)]
     this.hud = new BendHud(parent, this.input)
     this.huds.set(BEND_KITS.earth === bendKit() ? 'earth' : 'water', this.hud)
   }
