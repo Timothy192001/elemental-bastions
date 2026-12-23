@@ -13,6 +13,8 @@
 // (0 = +Z): forward is (sin yaw, cos yaw), its left (cos yaw, -sin yaw).
 
 import { BENDING } from './bending.ts'
+import { castFireAir, stepFireAir } from './bending-fireair-world.ts'
+import { isFireAir } from './bending-fireair-moves.ts'
 import type { BendMark, BendMoveId } from './bending-moves.ts'
 
 export type ThingKind =
@@ -33,6 +35,16 @@ export type ThingKind =
   | 'tide' // ... and the wave it becomes
   | 'spout' // Water Spout: a patch that boils while it rises, a column of water once it is live (`y`: its top)
   | 'prison' // the ice round a frozen fighter (`on`)
+  // Fire and Air (bending-fireair-world.ts)
+  | 'bolt' // a fist of fire, a fireball, a blade of wind: it flies
+  | 'stream' // the dragon's breath, a bolt of lightning, a tunnel of wind (carried: from the hands, `len` long)
+  | 'firewall' // a wall of flame (cover, but anyone can walk through it, burning)
+  | 'whirl' // fire or wind round the caster (carried, cover)
+  | 'twister' // a whirlwind that goes after them
+  // ... and what is only a blow and a picture, never a thing: a kick, a fan, a ring, a burst, a breath out of the ground
+  | 'kick' | 'arc' | 'ringwave' | 'blastwave' | 'updraft'
+
+export type BendEl = 'earth' | 'water' | 'fire' | 'air'
 
 /**
  * `rise`: coming up or being made (a line of ice: its front is running); `live`: at work (a line of ice: the front has
@@ -44,7 +56,7 @@ export interface BendThing {
   id: number
   kind: ThingKind
   move: BendMoveId
-  el: 'earth' | 'water'
+  el: BendEl
   /** the fighter who made it */
   by: number
   side: number
@@ -103,7 +115,7 @@ export interface BendBody {
 export interface BendHit {
   move: BendMoveId
   kind: ThingKind
-  el: 'earth' | 'water'
+  el: BendEl
   by: number
   to: number
   damage: number
@@ -151,7 +163,7 @@ export interface BendFx {
   type: BendFxType
   kind: ThingKind | null
   move: BendMoveId
-  el: 'earth' | 'water'
+  el: BendEl
   by: number
   x: number
   z: number
@@ -233,8 +245,20 @@ export function clearBendWorld(w: BendWorld): void {
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v)
 
-const COVER = new Set<ThingKind>(['wedge', 'wall', 'face', 'spikes', 'icewall'])
-const CARRIED = new Set<ThingKind>(['wedge', 'gauntlets', 'ride', 'pull', 'jet', 'orb'])
+const COVER = new Set<ThingKind>(['wedge', 'wall', 'face', 'spikes', 'icewall', 'firewall', 'whirl'])
+const CARRIED = new Set<ThingKind>(['wedge', 'gauntlets', 'ride', 'pull', 'jet', 'orb', 'stream', 'whirl'])
+/** Cover that does not keep a body out: held in the hands, or made of fire and wind. */
+const OPEN = new Set<ThingKind>(['wedge', 'face', 'firewall', 'whirl'])
+/** Seconds the Fire and Air things take to go. */
+const FA_END: Partial<Record<ThingKind, number>> = { bolt: 0.25, stream: 0.25, firewall: 0.7, whirl: 0.35, twister: 0.7 }
+
+const WATER_MOVES: readonly BendMoveId[] = ['water-jet', 'ice-wall', 'ice-spikes', 'tidal-rush', 'water-spout', 'break-free']
+
+/** The element a move is made of. */
+export function elOf(id: BendMoveId): BendEl {
+  if (isFireAir(id)) return id.startsWith('fire') ? 'fire' : 'air'
+  return WATER_MOVES.includes(id) ? 'water' : 'earth'
+}
 
 /** Seconds a thing takes to come up. */
 export function riseTime(t: BendThing): number {
@@ -248,13 +272,15 @@ export function riseTime(t: BendThing): number {
     case 'orb': return SHAPE.orb.grow
     case 'tide': return SHAPE.tide.rise
     case 'icewall': return 0.3
+    case 'firewall': return 0.22
+    case 'whirl': return 0.18
     default: return 0.12
   }
 }
 
 /** Seconds a thing takes to break up and go. */
 export function endTime(t: BendThing): number {
-  return (SHAPE[t.kind] as { end: number }).end
+  return FA_END[t.kind] ?? (SHAPE[t.kind as keyof typeof SHAPE] as { end: number }).end
 }
 
 /**
@@ -281,7 +307,7 @@ export function heightNow(t: BendThing): number {
 /** Whether it blocks shots, blows and walking right now. */
 export function isCover(t: BendThing): boolean {
   if (!COVER.has(t.kind) || t.phase === 'end' || t.pt < 0) return false
-  if (t.kind === 'face' && t.vx * t.vx + t.vz * t.vz > 0) return false // driven forward: a missile now
+  if ((t.kind === 'face' || t.kind === 'firewall') && t.vx * t.vx + t.vz * t.vz > 0) return false // driven forward: a missile now
   return heightNow(t) > 0.5
 }
 
@@ -417,7 +443,7 @@ export function keepOut(w: BendWorld, x: number, z: number, y: number, r: number
   let moved = false
   for (let pass = 0; pass < 2; pass++) {
     for (const t of w.things) {
-      if (!isCover(t) || t.kind === 'wedge' || t.kind === 'face' || y > heightNow(t) - 0.15) continue
+      if (!isCover(t) || OPEN.has(t.kind) || y > heightNow(t) - 0.15) continue
       const p = inFrame(t, x, z)
       const hx = t.half + r
       const hz = t.deep + r
@@ -447,11 +473,11 @@ export function rideAt(frame: number, go: number, brake: number, down: number): 
 
 // ---- making things --------------------------------------------------------------------------------------------
 
-export function fx(w: BendWorld, type: BendFxType, move: BendMoveId, el: 'earth' | 'water', by: number, x: number, z: number, y: number, yaw: number, size: number, shake = 0, kind: ThingKind | null = null, n = 0): void {
+export function fx(w: BendWorld, type: BendFxType, move: BendMoveId, el: BendEl, by: number, x: number, z: number, y: number, yaw: number, size: number, shake = 0, kind: ThingKind | null = null, n = 0): void {
   w.fx.push({ type, kind, move, el, by, x, z, y, yaw, size, shake, n })
 }
 
-export function make(w: BendWorld, kind: ThingKind, move: BendMoveId, el: 'earth' | 'water', b: BendBody, yaw: number, o: Partial<BendThing> = {}): BendThing {
+export function make(w: BendWorld, kind: ThingKind, move: BendMoveId, el: BendEl, b: BendBody, yaw: number, o: Partial<BendThing> = {}): BendThing {
   const t: BendThing = {
     id: w.nextId++, kind, move, el, by: b.id, side: b.side, on: -1, x: b.x, z: b.z, y: 0, yaw, vx: 0, vz: 0,
     half: 0.5, deep: 0.5, high: 1, r: 0, phase: 'rise', pt: 0, t: 0, hp: 1, maxHp: 1, len: 0, n: 0,
@@ -485,7 +511,7 @@ function makeRoom(w: BendWorld, by: number, kind: ThingKind, most: number): void
   const have = standing(w, by, kind).sort((a, b) => b.t - a.t)
   while (have.length >= most) {
     const old = have.shift()!
-    fx(w, old.el === 'earth' ? 'crumble' : 'shatter', old.move, old.el, by, old.x, old.z, heightNow(old) * 0.5, old.yaw, old.half, 0, kind)
+    fx(w, old.el === 'water' ? 'shatter' : 'crumble', old.move, old.el, by, old.x, old.z, heightNow(old) * 0.5, old.yaw, old.half, 0, kind)
     endThing(old)
   }
 }
@@ -495,7 +521,7 @@ export function hurtCover(w: BendWorld, t: BendThing, amount: number, shake = 0)
   if (!isCover(t)) return false
   w.stops[t.by] = (w.stops[t.by] ?? 0) + 1
   t.hp -= amount
-  if (t.kind === 'face') t.power += amount // Earth Block keeps what it takes (see `push`)
+  if (t.kind === 'face' || t.kind === 'whirl') t.power += amount // Earth Block keeps what it takes (see `push`), and so does a whirl of wind
   if (t.hp > 0) {
     fx(w, 'block', t.move, t.el, t.by, t.x, t.z, Math.min(1.2, heightNow(t) * 0.6), t.yaw, clamp01(amount / 50) + 0.3, shake * 0.5, t.kind)
     return false
@@ -507,7 +533,7 @@ export function hurtCover(w: BendWorld, t: BendThing, amount: number, shake = 0)
 }
 
 /** A flying thing runs into cover: its maker's own stops it just as well, but takes no harm. */
-function knockCover(w: BendWorld, by: BendThing, t: BendThing, amount: number, shake: number): void {
+export function knockCover(w: BendWorld, by: BendThing, t: BendThing, amount: number, shake: number): void {
   if (t.by === by.by) fx(w, 'block', t.move, t.el, t.by, t.x, t.z, 1, t.yaw, 0.3, shake * 0.3, t.kind)
   else hurtCover(w, t, amount, shake)
 }
@@ -522,7 +548,7 @@ interface Blow {
 }
 
 /** Write down a blow on a fighter (a frozen one takes more from a hard blow, and it breaks the ice). */
-export function strike(w: BendWorld, t: { move: BendMoveId; kind: ThingKind; el: 'earth' | 'water'; by: number }, to: BendBody, o: Blow, dirX: number, dirZ: number, x: number, y: number, z: number, fromX: number, fromZ: number, shake: number): void {
+export function strike(w: BendWorld, t: { move: BendMoveId; kind: ThingKind; el: BendEl; by: number }, to: BendBody, o: Blow, dirX: number, dirZ: number, x: number, y: number, z: number, fromX: number, fromZ: number, shake: number): void {
   const p = SHAPE.prison
   const shatter = to.frozen && o.damage >= p.breaksAt
   const len = Math.hypot(dirX, dirZ) || 1
@@ -535,10 +561,10 @@ export function strike(w: BendWorld, t: { move: BendMoveId; kind: ThingKind; el:
   if (shatter) meltPrison(w, to.id, true)
 }
 
-const canHit = (t: { side: number }, b: BendBody): boolean => b.alive && !b.immune && b.side !== t.side
+export const canHit = (t: { side: number }, b: BendBody): boolean => b.alive && !b.immune && b.side !== t.side
 
 /** Everyone of the other side within `r` of (x, z) takes the blow, unless cover stands between it and them. */
-export function ring(w: BendWorld, by: BendBody, move: BendMoveId, kind: ThingKind, el: 'earth' | 'water', bodies: readonly BendBody[], x: number, z: number, r: number, reachY: number, o: Blow, shake: number, skip: readonly number[] = []): number[] {
+export function ring(w: BendWorld, by: BendBody, move: BendMoveId, kind: ThingKind, el: BendEl, bodies: readonly BendBody[], x: number, z: number, r: number, reachY: number, o: Blow, shake: number, skip: readonly number[] = []): number[] {
   const got: number[] = []
   for (const b of bodies) {
     if (!canHit(by, b) || skip.includes(b.id) || b.y > reachY) continue
@@ -608,9 +634,10 @@ export function freezeOn(w: BendWorld, victim: BendBody, by: number, side: numbe
 
 /** What a marked frame does. `b` is the caster now, `yaw` the way the move goes, `serial` the caster's move counter. */
 export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMark, yaw: number, bodies: readonly BendBody[]): void {
+  if (castFireAir(w, b, id, mark, yaw, bodies, false)) return
   const S = SHAPE
   const f = forward(yaw)
-  const el: 'earth' | 'water' = id === 'water-jet' || id === 'ice-wall' || id === 'ice-spikes' || id === 'tidal-rush' || id === 'water-spout' || id === 'break-free' ? 'water' : 'earth'
+  const el = elOf(id)
   const at = (d: number, left = 0): { x: number; z: number } => ahead(b, yaw, d, left)
   switch (mark) {
     case 'gather': {
@@ -882,7 +909,7 @@ export function stopMove(w: BendWorld, by: number, id: BendMoveId): void {
     if (t.by !== by || t.move !== id || t.phase === 'end') continue
     const held = isCarried(t) || ((t.kind === 'icewall' || t.kind === 'spout') && t.phase === 'rise')
     if (!held) continue
-    fx(w, t.el === 'earth' ? 'crumble' : 'splash', id, t.el, by, t.x, t.z, t.kind === 'orb' ? t.y : heightNow(t) * 0.5, t.yaw, t.kind === 'orb' ? 1.4 : Math.max(0.5, t.half), 0.1, t.kind)
+    fx(w, t.el === 'water' ? 'splash' : 'crumble', id, t.el, by, t.x, t.z, t.kind === 'orb' ? t.y : heightNow(t) * 0.5, t.yaw, t.kind === 'orb' ? 1.4 : Math.max(0.5, t.half), 0.1, t.kind)
     endThing(t)
   }
 }
@@ -933,6 +960,7 @@ export function stepBendWorld(w: BendWorld, dt: number, bodies: readonly BendBod
         if (!v || !v.alive) endThing(t)
         break
       }
+      case 'bolt': case 'stream': case 'firewall': case 'twister': stepFireAir(w, t, dt, own, bodies); break
     }
   }
   for (let i = w.things.length - 1; i >= 0; i--) {
@@ -947,7 +975,7 @@ function waits(t: BendThing): boolean {
 }
 
 function fade(w: BendWorld, t: BendThing): void {
-  fx(w, t.el === 'earth' ? 'crumble' : 'shatter', t.move, t.el, t.by, t.x, t.z, t.high * 0.4, t.yaw, t.half, 0, t.kind)
+  fx(w, t.el === 'water' ? 'shatter' : 'crumble', t.move, t.el, t.by, t.x, t.z, t.high * 0.4, t.yaw, t.half, 0, t.kind)
   endThing(t)
 }
 
@@ -977,10 +1005,10 @@ function carry(t: BendThing, b: BendBody | undefined): void {
 }
 
 /** Whether a fighter's body crosses the height band a thing fills (from its bottom to its top). */
-const within = (b: BendBody, low: number, top: number): boolean => b.y < top && b.y + b.tall > low
+export const within = (b: BendBody, low: number, top: number): boolean => b.y < top && b.y + b.tall > low
 
 /** The first fighter a ball of radius `r` meets on its way from a to b before `limit` (0..1), or null. */
-function firstBody(t: BendThing, bodies: readonly BendBody[], ax: number, az: number, bx: number, bz: number, r: number, low: number, top: number, limit: number): { b: BendBody; u: number } | null {
+export function firstBody(t: BendThing, bodies: readonly BendBody[], ax: number, az: number, bx: number, bz: number, r: number, low: number, top: number, limit: number): { b: BendBody; u: number } | null {
   let best: { b: BendBody; u: number } | null = null
   const dx = bx - ax
   const dz = bz - az

@@ -221,6 +221,7 @@ import {
   hostile,
   teamsFor,
   modeStatus,
+  BEND_RIVAL,
   normalizeSetup,
   objectiveLine,
   reinforceEvery,
@@ -229,7 +230,6 @@ import {
   type ModeDef,
   usesDepth,
   isDuelMode,
-  sideFor,
   trialPeople,
 } from './modes.ts'
 import { BODY, bodyGone, bodySink } from './bodies.ts'
@@ -300,9 +300,9 @@ import { DUEL, newDuel, parseFoe, ringPush, roundLabel, stepDuel, timeLeft, toWi
 import { DuelHud } from './duel-hud.ts' // combat-depth 35
 // Trial 2 (Stone and Tide): the fourteen bending moves
 import { BendRunner, type BendStick, type BendStrike } from './bending-run.ts'
-import { BEND_MOVES, type BendMoveId } from './bending-moves.ts'
+import { BEND_MOVES, FAMILY_NAME, type BendMoveId } from './bending-moves.ts'
 import { FIGHT, blowStop, shoved, type BlowEffect } from './bending-fight.ts'
-import { bendGuide, bendHint, type BendDevice } from './bending-input.ts'
+import { bendGuide, bendHint, bendKit, type BendDevice } from './bending-input.ts'
 import { bendPose, bodyPart, dropV68, v68Status } from './bending-body.ts'
 import { ownLegs } from './motion-drive.ts'
 import { dropForge, forgeChoice, forgeStatus, forgetForge, loadForge, pickForge } from './motion-loader.ts'
@@ -774,7 +774,7 @@ const MENU_TILES: Record<ModeId, { tag: string; line: string; color: string }> =
   depth: { tag: 'New fighting', line: 'Bastion Siege with Balance, heavies, Surge and Endings.', color: '#ff7a2a' },
   duel: { tag: 'New fighting', line: 'You against one captain, in rounds. Dojo to practise.', color: '#e8d27a' },
   trial: { tag: 'Trial · new look', line: 'Realistic samurai duel on the Drowned Field.', color: '#8fb3a0' },
-  trial2: { tag: 'Trial 2 · bending', line: 'Stone against water: fourteen bending moves, one button each.', color: '#6fb7c9' },
+  trial2: { tag: 'Trial 2 · bending', line: 'Bend stone, water, fire or air: fourteen moves, one button each.', color: '#6fb7c9' },
 }
 
 /** smoothness pass: stick push that skips a standoff (before Punch is held) */
@@ -2205,7 +2205,7 @@ export class Game {
 
   /** The element (or Harmonist) and class note: the vitals line, and the phone's start card. */
   private traitText(): string {
-    if (this.mode.id === 'trial2') return 'Fourteen moves: Earth, Stone and Water. A move costs stamina, and stamina comes back between moves.'
+    if (this.mode.id === 'trial2') return `Fourteen moves: ${bendKit().families.map((f) => FAMILY_NAME[f]).join(', ')}. A move costs stamina, and stamina comes back between moves.`
     const cls = CLASSES[normalizeClass(this.setup.fighterClass)]
     return this.harmonist
       ? `Harmonist: all four elements; Swap steps through them. Moves cost a quarter more Energy (not the first after a switch) and hit a little softer. ${cls.name}: ${cls.passive}`
@@ -2245,13 +2245,12 @@ export class Game {
 
   start(id: ElementId, setup: unknown = this.setup): void {
     if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
-    id = sideFor(normalizeSetup(setup, id).mode, id) // Trial 2: earth or water
     this.element = id
     this.setup = normalizeSetup(setup, id)
     saveMatchSetup(this.setup)
     // Trial (Tim 16 Dec): the captains wear Fogline's people (captain.ts useTrialLook); pooled captains of the
     // other look are dropped so no soldier borrows one
-    const trial = trialPeople(this.setup.mode)
+    const trial = trialPeople(this.setup.mode) && !this.forged()
     if (trial !== trialLook()) {
       useTrialLook(trial)
       this.capFree.clear()
@@ -2496,8 +2495,8 @@ export class Game {
     } else if (this.assault) this.seedAssault()
     else for (const faction of ORDER) this.seedArmy(faction)
     const duelish = isDuelMode(this.mode.id)
-    // the motion library moves both fighters of the two Trials; character-forge's characters are worn there (motion-stage.ts)
-    this.motion.on = libraryMode(this.mode.id, forgeStatus().state === 'ready')
+    // the motion library moves everybody who wears one of character-forge's characters (motion-stage.ts)
+    this.motion.on = libraryMode(this.mode.id, this.forged())
     let worn = this.motion.on ? this.motion.character(id, bends ? 'player' : 'trial') : null
     const own = this.motion.body(worn, id)
     if (!own) worn = null // (it has not come in: the captain plays the captain's moves)
@@ -6976,7 +6975,7 @@ export class Game {
   private animateCaptain(f: Fighter, dt: number): void {
     const anim = f.figure.anim
     if (!anim) return
-    this.motion.drive(anim) // (the two Trials: from its first picture on, the motion library moves this body)
+    this.motion.drive(anim) // (from its first picture on, the motion library moves this body)
     // the Harmonist's all-element look (9.5); the medallion and the punches follow the element in use
     if (((f.role === 'player' && this.harmonist) || f.hero === 'harmonist') && anim.root.userData.harmEl !== f.bendEl) harmonizeCaptain(anim, f.bendEl)
     // the Hollow Legion's look on a lent or worn captain (9.4); off again when the captain goes back to the pool
@@ -9560,7 +9559,7 @@ export class Game {
       this.duelFoe = f
       p.maxHp = f.maxHp = FIGHT.health
       this.makeBending().begin({
-        player: p, foe: f, books: [this.motion.book(worn), this.motion.book(theirs)], foeEl: el === 'water' ? 'water' : 'earth',
+        player: p, foe: f, books: [this.motion.book(worn), this.motion.book(theirs)], el: p.faction, foeEl: el,
         skill: normalizeDifficulty(this.setup.difficulty), practice: !!d.dojo, seed: Math.floor(Math.random() * 1e9),
       })
       this.duelRound(true)
@@ -9743,7 +9742,7 @@ export class Game {
   /** The runner with its looks and HUD, built once, behind the loading screen of the first Trial 2 match. */
   private makeBending(): BendRunner {
     if (this.bending) return this.bending
-    const kit = { scene: this.scene, fx: this.fx, smoke: this.smokeFx, earth: this.earth, water: this.water }
+    const kit = { scene: this.scene, fx: this.fx, smoke: this.smokeFx, earth: this.earth, water: this.water, fire: this.fire, air: this.air }
     this.bending = new BendRunner(kit, {
       part: (id, part, out) => {
         const cap = this.fighters.find((f) => f.id === id)?.figure.anim
@@ -14011,6 +14010,7 @@ export class Game {
         this.warmAt('captains', ++k / 8)
         await wait(60)
       }
+      void this.preloadBending(false)
       const group = new THREE.Group()
       group.position.set(0, -400, 0)
       const caps: Captain[] = []
@@ -14080,6 +14080,8 @@ export class Game {
       await this.crowd.warm(this.renderer, this.scene, this.camera)
       this.warmed = true
       this.warmAt('done', 0)
+      // everybody's movements worked out a little at a time, behind the menu
+      if (this.forged()) await this.motion.ready(ORDER.map((id) => this.motion.character(id, 'trial')), () => frames(1), 5)
       if (this.wantsLegion()) await this.warmLegion()
     } catch {
       /* warming is only a head start */
@@ -14145,7 +14147,6 @@ export class Game {
     const stages: Record<string, number> = {}
     const mark = (k: string) => (stages[k] = +((performance.now() - t0) / 1000).toFixed(2))
     const s = normalizeSetup(setup, id)
-    id = sideFor(s.mode, id)
     let capped = false
     try {
       await showMatchLoad(getMap(normalizeMap(s.map ?? DEFAULT_MAP)).name, getMode(s.mode).name)
@@ -14166,7 +14167,7 @@ export class Game {
       mark('warm')
       // the captains this match wears (Trial's people are their own models)
       matchStage('captains')
-      const trial = trialPeople(s.mode)
+      const trial = trialPeople(s.mode) && !this.forged()
       if (trial !== trialLook()) {
         useTrialLook(trial)
         this.capFree.clear()
@@ -14182,20 +14183,23 @@ export class Game {
         await this.makeBending().warm(this.renderer, this.scene, this.camera)
         mark('bending')
       }
-      if (s.mode === 'trial2' || s.mode === 'trial') {
-        // the exported characters both fighters wear, and every clip of the motion library worked out for them
-        if (s.mode === 'trial') {
-          await Promise.race([this.preloadBending(false), this.sleep(LOAD.warmCap * 1000)])
-          mark('packs')
-        }
-        if (libraryMode(s.mode, forgeStatus().state === 'ready')) {
-          const mine = this.motion.character(id, 'trial')
-          const both = s.mode === 'trial2' ? this.bendWear(id) : [mine, this.motion.character(parseFoe(s.duel?.foe ?? 'fire', 'fire').el, 'trial', mine)]
-          const breath = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
-          await Promise.race([this.motion.ready(both, breath), this.sleep(LOAD.warmCap * 1000)])
-        }
-        mark('motion')
+      // the exported characters this match wears, and every clip of the motion library worked out for them
+      if (s.mode !== 'trial2') {
+        await Promise.race([this.preloadBending(false), this.sleep(LOAD.warmCap * 1000)])
+        mark('packs')
       }
+      if (libraryMode(s.mode, this.forged())) {
+        const all = s.mode === 'trial2' ? this.bendWear(id, need.find((e) => e !== id)) : need.map((e) => this.motion.character(e, 'trial'))
+        const breath = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+        // (nothing is drawn under the screen meanwhile: the clips are done in half the time)
+        this.compiling++
+        try {
+          await Promise.race([this.motion.ready(all, breath), this.sleep(LOAD.warmCap * 1000)])
+        } finally {
+          this.compiling--
+        }
+      }
+      mark('motion')
       if (s.mode === 'stand' || s.mode === 'assault') {
         matchStage('muster')
         await this.warmLegion()
@@ -14260,9 +14264,15 @@ export class Game {
     }
   }
 
+  /** character-forge's fighters are there: they are the captains of every mode (else the samurai are) */
+  private forged(): boolean {
+    return forgeStatus().state === 'ready'
+  }
+
   private trialPreload: Promise<void> | null = null
   /** Fetch and build the four Trial captains in the background (menu: Trial remembered or its tile opened). */
   private preloadTrial(): Promise<void> {
+    if (this.forged()) return Promise.resolve()
     if (!this.trialPreload) {
       this.trialPreload = Promise.all(ORDER.map((e) => preloadCaptain(e, true)))
         .then(() => undefined)
@@ -14275,13 +14285,13 @@ export class Game {
   private async preloadBending(body = true): Promise<void> {
     await this.motion.load(body)
     if (!body || this.phase !== 'menu') return
-    this.motion.ahead(this.bendWear(sideFor('trial2', this.setupPanel?.side ?? this.setupFor)))
+    this.motion.ahead(this.bendWear(this.setupPanel?.side ?? this.setupFor))
   }
 
   /** Trial 2: the exported characters the player of this side and their foe wear (null: the game's own captain). */
-  private bendWear(id: ElementId): (string | null)[] {
+  private bendWear(id: ElementId, foe: ElementId = BEND_RIVAL[id]): (string | null)[] {
     const mine = this.motion.character(id, 'player')
-    return [mine, this.motion.character(id === 'water' ? 'earth' : 'water', 'foe', mine)]
+    return [mine, this.motion.character(foe, 'foe', mine)]
   }
 
   /** Whose figure this captain is. */

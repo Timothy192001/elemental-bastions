@@ -2513,6 +2513,8 @@ function anySolePoints(root: THREE.Object3D): SolePoint[][] {
 // Character Forge models are meshopt-compressed (a third of the size), so the loader needs the decoder.
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 let animPromise: Promise<THREE.AnimationClip[]> | null = null
+/** the captains' skeleton at rest, as the clip file carries it */
+let animRig: THREE.Object3D | null = null
 const modelPromise = new Map<string, Promise<THREE.Group | null>>()
 
 /** Trial mode (Tim 16 Dec): captains wear the same samurai armour with a Fogline Forge face, hands and hair
@@ -2530,7 +2532,10 @@ function loadAnims(): Promise<THREE.AnimationClip[]> {
   if (!animPromise) {
     animPromise = loader
       .loadAsync('./models/rigged/captain_anims.glb')
-      .then((g) => g.animations)
+      .then((g) => {
+        animRig = g.scene
+        return g.animations
+      })
       .catch(() => [])
   }
   return animPromise
@@ -2564,9 +2569,24 @@ function loadModel(id: ElementId, trial = TRIAL_LOOK): Promise<THREE.Group | nul
   return p
 }
 
+/**
+ * Who makes the captains: character-forge's fighters (motion-stage.ts puts itself here when it is made). A maker that
+ * has nothing for an element gives null, and the game's own samurai is loaded in its place.
+ */
+export interface CaptainMaker {
+  make(id: ElementId): Promise<Captain | null>
+  /** fetch it ahead of time; false when there is none */
+  preload(id: ElementId): Promise<boolean>
+}
+let maker: CaptainMaker | null = null
+export function setCaptainMaker(m: CaptainMaker | null): void {
+  maker = m
+}
+
 /** Load a model and its animations ahead of time and wait for its levels of detail (menu warm-up).
  *  `trial` picks the look to fetch (default: the current one), so the menu can fetch Trial models early. */
 export async function preloadCaptain(id: ElementId, trial = TRIAL_LOOK): Promise<void> {
+  if (maker && (await maker.preload(id).catch(() => false))) return
   const [proto] = await Promise.all([loadModel(id, trial), loadAnims()])
   if (proto) await lodsReady(proto)
 }
@@ -2581,9 +2601,15 @@ export interface Captain {
   id: ElementId
 }
 
-/** The shared animation clips (for the crowd's bake, crowd.ts). */
+/** The shared animation clips. */
 export function captainClips(): Promise<THREE.AnimationClip[]> {
   return loadAnims()
+}
+
+/** The skeleton those clips were made on, at rest (the samurai's own, without having to load one), or null. */
+export async function captainRig(): Promise<THREE.Object3D | null> {
+  await loadAnims()
+  return animRig
 }
 
 /**
@@ -2609,8 +2635,11 @@ export function restartCaptain(cap: Captain): void {
   cap.animator = a
 }
 
-/** Load (or reuse) a rigged captain. Null if the files are missing, so the caller can fall back. */
+/** Load (or reuse) a captain: character-forge's fighter of that element, else the samurai. Null if the files are
+ *  missing, so the caller can fall back. */
 export async function loadCaptain(id: ElementId): Promise<Captain | null> {
+  const made = maker ? await maker.make(id).catch(() => null) : null
+  if (made) return made
   const [proto, clips] = await Promise.all([loadModel(id), loadAnims()])
   if (!proto || clips.length === 0) return null
   const built = performance.now()
@@ -2623,6 +2652,48 @@ export async function loadCaptain(id: ElementId): Promise<Captain | null> {
 
 /** How long each captain took to build on the main thread, ms (test hook `poolInfo`). */
 export const CAPTAIN_BUILDS: number[] = []
+
+function alike(g: THREE.BufferGeometry, name: string, As: typeof Uint16Array | typeof Float32Array): void {
+  const a = g.getAttribute(name)
+  if (!a || (a.array instanceof As && !a.normalized && !(a as unknown as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute)) return
+  const n = a.itemSize
+  const out = new As(a.count * n)
+  for (let i = 0; i < a.count; i++) for (let k = 0; k < n; k++) out[i * n + k] = a.getComponent(i, k)
+  g.setAttribute(name, new THREE.BufferAttribute(out, n))
+}
+
+/** A fighter from outside (bending-body.ts), once per model: one mesh a material, and its levels of detail. */
+export function levelBody(scene: THREE.Object3D): void {
+  // (an exporter picks bytes or shorts for the bone numbers mesh by mesh, floats or shares for the weights: only parts
+  // that are written alike can be joined)
+  scene.traverse((o) => {
+    const g = (o as THREE.SkinnedMesh).isSkinnedMesh ? (o as THREE.SkinnedMesh).geometry : null
+    if (!g) return
+    alike(g, 'skinIndex', Uint16Array)
+    alike(g, 'skinWeight', Float32Array)
+    alike(g, 'normal', Float32Array)
+    alike(g, 'tangent', Float32Array)
+    alike(g, 'uv', Float32Array)
+  })
+  mergeSameMaterial(scene)
+  buildLods(scene)
+}
+
+/**
+ * The same fighter's own materials, once per body (each has its own marks, rim and fade, as a samurai has): the element
+ * marks, the rim light and the lent captain's fade. The uniforms hang on `root.userData`, where the game sets them.
+ */
+export function dressBody(root: THREE.Object3D, mats: Iterable<THREE.MeshStandardMaterial>): void {
+  const marksU = (root.userData.marksU = { value: new THREE.Vector4(0, 0, 0, 0) })
+  const rimU = (root.userData.rimU = { value: new THREE.Vector4(0, 0, 0, 0) })
+  const fadeU = (root.userData.fadeU = { value: 1 })
+  for (const mat of mats) {
+    if (!mat.isMeshStandardMaterial) continue
+    if (/^(coat|under|wrap|leather|guard|trim)/.test(mat.name)) addMarks(mat, marksU)
+    // (buttons, piping and buckles are all edge at this size: a rim turns them into a row of white dots)
+    addRim(mat, /^(trim|metal|gold|buckle)/.test(mat.name) ? { value: new THREE.Vector4(0, 0, 0, 0) } : rimU, fadeU)
+  }
+}
 
 function buildCaptain(proto: THREE.Object3D, clips: THREE.AnimationClip[], id: ElementId): Captain | null {
   const root = cloneSkinned(proto) as THREE.Group
@@ -2836,6 +2907,9 @@ const HARM_PARTS: [RegExp, number, number | null][] = [
   [/(torso|limb|leg|gauntlet)_lacquer/, 0x141416, 0.52],
   [/(^|_)fabric$|torso_cloth/, 0x1d1c20, null],
   [/leather$/, 0x1b1714, null],
+  // character-forge's fighters: the cloth, and the plates over it
+  [/^(coat|under|wrap)$/, 0x1a191d, null],
+  [/^guard$/, 0x141416, 0.52],
 ]
 const HARM_FRAG = `
   float ebHl = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
@@ -4483,7 +4557,7 @@ const LOD_TRIS = [0, 38000, 15000, 5000]
 const LOD_MAX_CELL = [0, 0.02, 0.04, 0.15] // coarsest error allowed per level (m): keeps switch distances sensible
 const LOD_HIDE = [/(?!)/, /(?!)/, /(?!)/, /hair_strands|hand_nail|_lid$/] // (?!) never matches
 // kept whole where shown: strand cards fall apart when clustered (and the hair under them has gaps)
-const LOD_WHOLE = /hair_strands/
+const LOD_WHOLE = /hair_strands|^hair$/
 interface LodSet {
   /** The simplified levels have arrived (they are built on background threads). */
   ready: boolean

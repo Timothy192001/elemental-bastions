@@ -11,7 +11,7 @@ import type { ElementId } from './elements.ts'
 import type { HandShape } from './hand-pose.ts'
 import type { MotionBody } from './motion-body.ts'
 import { clamp, wrap } from './motion-math.ts'
-import { idleRole, isRole, type RoleId } from './motion-roles.ts'
+import { idleRole, isRole, type ExtraId, type RoleId } from './motion-roles.ts'
 import type { MotionClip, MotionEvent, MotionInput, MotionPlace, MoveShow } from './motion-types.ts'
 import { KATA_HIT, LEG_CLIPS } from './move-anim.ts'
 import { MOVE, type FlightKind } from './move.ts'
@@ -116,6 +116,17 @@ export const COMBO_ROLE: Record<ElementId, readonly RoleId[]> = {
   air: ['air.blade', 'air.deflect', 'air.push', 'air.leap'],
 }
 
+/** The kicks and walls beside the 100 that show a kata, or a blow of the combo (by its number), better than its role
+ *  does. Without them in the export, the role plays. */
+export const KATA_EXTRA: Partial<Record<ElementId, Record<string, ExtraId>>> = {
+  fire: { Kata_SpinKick: 'fire.roundhouse', Kata_AxeKick: 'fire.axe', Kata_FlyKick: 'fire.tornado', Kata_FireWall: 'fire.wall' },
+  air: { Kata_SpinKick: 'air.crescent', Kata_AxeKick: 'air.crescent', Kata_FrontKick: 'air.snap', Kata_FlyKick: 'air.double' },
+}
+export const COMBO_EXTRA: Partial<Record<ElementId, Record<number, ExtraId>>> = {
+  fire: { 3: 'fire.roundhouse' },
+  air: { 3: 'air.double' },
+}
+
 /** Loops held for as long as something lasts: first the game's own, then the role that comes nearest. */
 export const HOLD: Record<FlightKind | 'gather' | 'gatherAir' | 'slide', readonly [string, RoleId]> = {
   jet: ['Kata_Fly_Jet_Loop', 'fire.dash'],
@@ -128,7 +139,8 @@ export const HOLD: Record<FlightKind | 'gather' | 'gatherAir' | 'slide', readonl
 }
 
 /** Roles whose blow is in the legs: they keep them, however fast the figure is carried. */
-export const LEG_ROLES: ReadonlySet<string> = new Set<RoleId>([
+export const LEG_ROLES: ReadonlySet<string> = new Set<RoleId | ExtraId>([
+  'fire.roundhouse', 'fire.axe', 'fire.tornado', 'air.crescent', 'air.snap', 'air.double', 'air.butterfly',
   'fire.kick', 'earth.stomp', 'air.leap', 'air.slam', 'air.cyclone', 'air.scooter', 'water.surf', 'fire.dash', 'fire.finisher', 'earth.finisher', 'water.finisher',
   'stone.ride.mount', 'stone.ride.surf', 'stone.ride.leanL', 'stone.ride.leanR', 'stone.ride.dismount', 'dodge.spin', 'backflip', 'duck', 'land.roll',
 ])
@@ -485,12 +497,21 @@ export class MotionDrive {
   // ---- which move ----
 
   /** The clip for a kata of the game: the exported role, or the kata itself, or the role's stand-in. */
-  private clipFor(kata: string, role: RoleId | null, lead: number): { clip: string; strike: number; length: number } | null {
-    const key = `${kata}|${role}`
+  private clipFor(kata: string, role: RoleId | null, lead: number, beside?: ExtraId): { clip: string; strike: number; length: number } | null {
+    const key = `${kata}|${role}|${beside ?? ''}`
     let f = this.found.get(key)
     if (f === undefined) {
       const { lib } = this.body
       const own = lib.named(kata)
+      // (one that would have to be cut into too far to land in time leaves the blow to the role)
+      const more = beside ? lib.extra(beside) : null
+      // (a kick's first effect is its pivot or take-off: the blow is the one that says so)
+      const blow = more ? (more.fx.find((e) => /kick|wall/.test(e.name))?.t ?? more.strike) : 0
+      if (more && blow - lead * DRIVE.pace[1] <= blow * DRIVE.rushed) {
+        f = { clip: beside!, strike: blow, length: more.clip.duration }
+        this.found.set(key, f)
+        return f
+      }
       const shown = role ? lib.get(role) : null
       const real = !!role && lib.real(role)
       const late = shown ? shown.strike - lead * DRIVE.pace[1] : 0
@@ -530,7 +551,7 @@ export class MotionDrive {
       const big = this.element === 'earth' && s.cast === 'Kata_Cannon' && this.sinceGather <= after && this.gathered >= atLeast && this.body.lib.real('earth.slab.charged')
       // (a cast may name a role itself: the finishers, which only an export can bring)
       const role = isRole(s.cast) ? s.cast : big ? 'earth.slab.charged' : kataRole(s.cast, this.element)
-      const f = role !== s.cast || this.body.lib.real(role) ? this.clipFor(s.cast, role, s.castLead) : null
+      const f = role !== s.cast || this.body.lib.real(role) ? this.clipFor(s.cast, role, s.castLead, KATA_EXTRA[this.element]?.[s.cast]) : null
       if (f) this.begin('cast', s.cast, f.clip, strikePlan(f.strike, f.length, s.castLead))
     } else if (step >= 0 && !held && (step !== this.lastStep || this.own?.kind !== 'combo') && !(this.own?.kind === 'cast' && step === this.lastStep)) {
       const blows = COMBOS[this.element]
@@ -539,7 +560,7 @@ export class MotionDrive {
       const lead = bot ? DRIVE.swing.hitAt : (hit.hitAt / hit.dur) * s.comboDur
       const role = COMBO_ROLE[this.element][step % 4]
       const kata = this.cut?.clip ?? 'Kata_Punch'
-      const f = this.clipFor(kata, role, lead)
+      const f = this.clipFor(kata, role, lead, bot ? undefined : COMBO_EXTRA[this.element]?.[step % 4])
       // (some of the game's clips go on into another blow after the one that is meant)
       if (f) this.begin('combo', `${step}`, f.clip, strikePlan(f.strike, f.clip === kata && this.cut ? Math.min(f.length, this.cut.to) : f.length, lead, s.comboDur))
     }

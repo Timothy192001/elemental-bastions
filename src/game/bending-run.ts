@@ -15,21 +15,22 @@ import type { Difficulty } from './bot-skill.ts'
 import type { MoveState } from './move.ts'
 import { BENDING, followNow, hudState, press, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
 import { BEND_FOLLOW } from './bending-follow.ts'
-import { BEND_MOVES, BEND_ORDER, clipAt, type BendMoveId, type BendPlan } from './bending-moves.ts'
-import { clearBendWorld, coverBetween, heightNow, hurtCover, isCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendHit, type BendWorld, type ThingKind } from './bending-world.ts'
+import { BEND_KITS, BEND_MOVES, BEND_ORDER, clipAt, isRide, kitFor, type BendMoveId, type BendPlan } from './bending-moves.ts'
+import { clearBendWorld, coverBetween, heightNow, hurtCover, isCover, keepOut, newBendWorld, stepBendWorld, type BendBody, type BendEl, type BendHit, type BendWorld, type ThingKind } from './bending-world.ts'
 import { FIGHT, aimYaw, askedMove, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
 import { bendCues } from './bending-sfx.ts'
 import type { BendBodies, BendKit, BendLook } from './bending-look.ts'
 import { BendEarthVisuals } from './bending-earth-visuals.ts'
 import { BendWaterVisuals } from './bending-water-visuals.ts'
-import { BendInput } from './bending-input.ts'
+import { BendInput, bendKit, useBendKit } from './bending-input.ts'
+import { BendFlowVisuals } from './bending-flow-visuals.ts'
 import { BendHud } from './bending-hud.ts'
 import { DUEL } from './duel.ts'
 import { heightAt } from './terrain.ts'
 import type { CamPost } from './bending-cam.ts'
 
-export type BendEl = BendHit['el']
+export type { BendEl } from './bending-world.ts'
 
 /** A fighter as the bending sees them (the game's own `Fighter` is one). */
 export interface BendActor {
@@ -64,6 +65,8 @@ export interface BendHost extends BendBodies {
 export const FOE_MOVES: Record<BendEl, readonly BendMoveId[]> = {
   water: [...BEND_ORDER.filter((id) => BEND_MOVES[id].family === 'water'), 'dodge', 'break-free'],
   earth: [...BEND_ORDER.filter((id) => BEND_MOVES[id].family !== 'water'), 'break-free'],
+  fire: [...BEND_KITS.fire.order, 'break-free'],
+  air: [...BEND_KITS.air.order, 'break-free'],
 }
 
 /**
@@ -72,6 +75,7 @@ export const FOE_MOVES: Record<BendEl, readonly BendMoveId[]> = {
  */
 const GRASS: Partial<Record<ThingKind, { k: number; across?: number }>> = {
   tide: { k: 1, across: 0.5 }, half: { k: 0.85 }, ride: { k: 0.6 }, iceline: { k: 0.55 }, spikes: { k: 0.7, across: 0.45 },
+  bolt: { k: 0.35 }, firewall: { k: 0.6, across: 0.55 }, twister: { k: 1 }, whirl: { k: 0.5 },
   wall: { k: 0.8, across: 0.55 }, icewall: { k: 0.7, across: 0.55 }, spout: { k: 0.8 }, wedge: { k: 0.7 }, face: { k: 0.6 },
 }
 const GRASS_STEP = 1.3
@@ -87,7 +91,8 @@ export interface BendBegin {
   foe: BendActor
   /** the timing the clips of each body ask for: the player's, the foe's */
   books: readonly [PlanBook, PlanBook]
-  /** what the foe bends */
+  /** what each of them bends */
+  el: BendEl
   foeEl: BendEl
   skill: Difficulty
   /** the foe only stands there, and heals */
@@ -158,7 +163,7 @@ export interface BendStats {
 export class BendRunner {
   readonly world: BendWorld = newBendWorld(1)
   readonly input = new BendInput()
-  private readonly hud: BendHud
+  private hud: BendHud
   private readonly looks: BendLook[]
   private readonly water: BendWaterVisuals
   /** the fighters' bodies for the looks; a number below 0 is one of the streams of a Water Spout, and its top their feet */
@@ -198,10 +203,10 @@ export class BendRunner {
   constructor(
     kit: BendKit,
     private host: BendHost,
-    parent: HTMLElement,
+    private readonly parent: HTMLElement,
   ) {
     this.water = new BendWaterVisuals(kit)
-    this.looks = [new BendEarthVisuals(kit), this.water]
+    this.looks = [new BendEarthVisuals(kit), this.water, new BendFlowVisuals(kit)]
     this.hud = new BendHud(parent, this.input)
   }
 
@@ -242,9 +247,15 @@ export class BendRunner {
     this.stopped = 0
     this.casts = {}
     this.hits.clear()
+    if (bendKit() !== BEND_KITS[kitFor(o.el)]) {
+      // another bender, other buttons
+      useBendKit(kitFor(o.el))
+      this.hud.dispose()
+      this.hud = new BendHud(this.parent, this.input)
+    }
     this.input.setActive(true)
     this.hud.show(true)
-    this.hud.pick(o.foeEl === 'earth' ? 'water' : 'earth') // (on a phone: the player's own element first)
+    this.hud.pick(o.el === 'water' ? 'water' : bendKit().families[0]) // (on a phone: the player's own element first)
   }
 
   /** Both back at their marks (game.ts has put them there): the field cleared, stamina full, nothing under way. */
@@ -294,7 +305,7 @@ export class BendRunner {
     const b = s.f.body
     b.x = s.actor.x
     b.z = s.actor.z
-    b.y = s.actor.mv.y
+    b.y = s.actor.mv.y + s.f.air
     b.yaw = s.actor.yaw
     b.alive = s.actor.alive
   }
@@ -434,7 +445,7 @@ export class BendRunner {
     }
     b.x = a.x
     b.z = a.z
-    b.y = a.mv.y
+    b.y = a.mv.y + this.side(a).f.air
   }
 
   /** A punch lands now (`k`: how hard, 1 = an ordinary one): on the cover in its way, on the foe, or on nothing. */
@@ -481,7 +492,7 @@ export class BendRunner {
       const b = s.f.body
       b.x = s.actor.x
       b.z = s.actor.z
-      b.y = s.actor.mv.y
+      b.y = s.actor.mv.y + s.f.air
       b.alive = s.actor.alive
     }
     stepBendWorld(w, dt, this.bodies)
@@ -552,7 +563,7 @@ export class BendRunner {
   updateHud(dt: number, padStyle: PadStyle, live: boolean): void {
     if (!this.on) return
     const { f, actor } = this.sides[0]
-    this.hud.update({ ...hudState(f.state, { grounded: actor.mv.grounded, stun: live ? actor.stunT : 0, live: actor.alive }), device: this.input.device(), padStyle }, dt)
+    this.hud.update({ ...hudState(f.state, { grounded: actor.mv.grounded, stun: live ? actor.stunT : 0, live: actor.alive }, bendKit().order), device: this.input.device(), padStyle }, dt)
   }
 
   /** A fighter's bending state (for the pose), or null. */
@@ -591,7 +602,7 @@ export class BendRunner {
   /** How hard a fighter leans into the turn of the slab they ride (-1..1, + = to their left). */
   lean(id: number): number {
     const f = this.sides.find((s) => s.actor.id === id)?.f
-    return f && f.state.id === 'stone-ride' && !f.state.follow ? f.lean : 0
+    return f && isRide(f.state.id) && !f.state.follow ? f.lean : 0
   }
 
   /** Whether water still slows a fighter's legs. */

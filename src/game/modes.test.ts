@@ -17,6 +17,7 @@ import {
   isModeId,
   modeStatus,
   neighbours,
+  BEND_RIVAL,
   normalizeSetup,
   objectiveLine,
   reinforceEvery,
@@ -34,7 +35,6 @@ import {
   sidesLocked,
   modeOnMap,
   isDuelMode,
-  sideFor,
   usesDepth,
   lastChoices,
 } from './modes.ts'
@@ -399,11 +399,11 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
   equal(normalizeSetup({ mode: 'duel', weather: 'mist' }, 'fire').weather, 'mist')
 }
 
-// Trial 2 (Stone and Tide): earth against water on the open meadow; its own fight, so neither the new fighting nor a Dojo dummy
+// Trial 2 (Stone and Tide): bender against bender on the open meadow; its own fight, so neither the new fighting nor a Dojo dummy
 {
   equal(MODE_ORDER[MODE_ORDER.length - 1], 'trial2', 'the last tile, menu key 8')
-  for (const id of ORDER) equal(sideFor('trial2', id), id === 'water' ? 'water' : 'earth')
-  for (const id of ORDER) equal(sideFor('trial', id), id, 'other modes keep the side that was picked')
+  // every element bends, against any other; a foe of one's own element is swapped for the natural rival
+  for (const id of ORDER) for (const foe of ORDER) equal(normalizeSetup({ mode: 'trial2', duel: { foe } }, id).duel?.foe, foe === id ? BEND_RIVAL[id] : foe)
   const e = normalizeSetup({ mode: 'trial2', map: 'bastions', weather: 'rain', fighterClass: 'vanguard', bender: 'harmonist', army: 100, duel: { foe: 'rival-fire', rounds: 5, standoff: true, dojo: 'peril5s' } }, 'earth')
   equal(e.mode, 'trial2')
   equal(e.map, 'tide-meadow')
@@ -411,7 +411,7 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
   equal(e.fighterClass, 'samurai')
   equal(e.bender, 'element')
   equal(e.army, 'standard')
-  equal(e.duel?.foe, 'water', 'earth always meets water')
+  equal(e.duel?.foe, 'water', 'nobody (or a rival captain) picked: earth meets water')
   equal(e.duel?.rounds, 5)
   equal(e.duel?.standoff, false)
   equal(e.duel?.dojo, null, 'only practice is allowed')

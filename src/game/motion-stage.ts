@@ -7,7 +7,7 @@ import * as THREE from 'three'
 import { bodyPart, loadBendPack } from './bending-body.ts'
 import type { BendPart } from './bending-look.ts'
 import { planBook, type PlanBook } from './bending.ts'
-import type { Captain } from './captain.ts'
+import { lodsReady, setCaptainMaker, type Captain } from './captain.ts'
 import type { ElementId } from './elements.ts'
 import { gameShelf, wearMotion, type LibraryShelf, type Wardrobe } from './motion-body.ts'
 import { pickCharacter, type Wearer } from './motion-cast.ts'
@@ -16,7 +16,7 @@ import type { MotionDrive } from './motion-drive.ts'
 import { MarkWatch, cueOf, type Cue, type CueSpot } from './motion-hooks.ts'
 import { isRole, type ExtraId, type RoleId } from './motion-roles.ts'
 import type { FullLibrary } from './motion-library.ts'
-import { forgeBody, forgeBook, forgeManifest, forgeReady, forgeRest, forgeSources, forgeStatus, loadForge, onForge } from './motion-loader.ts'
+import { forgeBody, forgeBook, forgeManifest, forgeReady, forgeRest, forgeSources, forgeStatus, forgeWorn, loadForge, onForge } from './motion-loader.ts'
 import { standInClip, timeFollows } from './motion-plans.ts'
 
 /** What the game does for a cue that is not made of particles. */
@@ -54,6 +54,32 @@ export class MotionStage {
   constructor(private readonly host: StageHost) {
     // packs come in behind the scenes: into the libraries that are there
     onForge(() => this.shelf?.refill((id) => this.wardrobe(id)))
+    // every captain of the game, in every mode, is character-forge's fighter of that element
+    setCaptainMaker({
+      make: async (el) => {
+        const id = await this.wear(el)
+        return id === null ? null : this.body(id, el)
+      },
+      preload: async (el) => {
+        const id = await this.wear(el)
+        const one = id === null ? null : forgeBody(id, el)
+        if (one) await lodsReady(one.root)
+        return !!one
+      },
+    })
+  }
+
+  /** The exported character that stands for this element's captains, its body made; null when there is none to wear. */
+  private async wear(el: ElementId): Promise<string | null> {
+    await loadForge(false)
+    // (one that cannot be worn is marked so, and the next one is asked)
+    for (let id = this.character(el, 'trial'); id !== null; ) {
+      if (await forgeWorn(id)) return id
+      const next = this.character(el, 'trial', id)
+      if (next === id) return null
+      id = next
+    }
+    return null
   }
 
   /** Fetch the game's own clips and whatever was exported (once; asked again it looks for what is new); `body`: and the
@@ -77,13 +103,13 @@ export class MotionStage {
 
   /** Everything a match needs is in: these characters (null = the game's captains) and their clips, worked out ahead.
    *  Never rejects: a clip that cannot be worked out must not keep a match from starting. */
-  async ready(ids: readonly (string | null)[], breath: () => Promise<void>): Promise<void> {
+  async ready(ids: readonly (string | null)[], breath: () => Promise<void>, budget = 24): Promise<void> {
     try {
       const all = [...new Set(ids)]
       // (every body is asked for at once, not after the packs: a clip that comes late flows into a running match, a body does not)
       const come = await Promise.all(all.map((id) => forgeReady(id)))
       all.forEach((id, i) => come[i] && this.library(id))
-      while (this.shelf && !this.shelf.warm(24)) await breath()
+      while (this.shelf && !this.shelf.warm(budget)) await breath()
     } catch (e) {
       console.warn('The motion library is not ready:', e)
     }

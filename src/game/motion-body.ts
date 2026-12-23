@@ -4,8 +4,7 @@
  * is in motion-graph.ts; all game knowledge in motion-drive.ts.
  */
 import * as THREE from 'three'
-import { captainClips, loadCaptain, type Captain } from './captain.ts'
-import type { ElementId } from './elements.ts'
+import { captainClips, captainRig, type Captain } from './captain.ts'
 import { BONE, BONES, BONE_COUNT, CLOTH_START, FINGER_START, NEEDED, canonBone, rigFrom, type RigNode, type RigRest } from './motion-rig.ts'
 import { ROOT_TURN, type Pose } from './motion-pose.ts'
 import { fromThree } from './motion-clip.ts'
@@ -44,6 +43,8 @@ function bonesOf(root: THREE.Object3D): (THREE.Object3D | null)[] {
   root.traverse((o) => {
     if ((o as THREE.Bone).isBone) add(o)
   })
+  // (a file with nothing but movements has a skeleton of plain nodes)
+  if (by.size === 0) root.traverse(add)
   return BONES.map((n) => by.get(n) ?? null)
 }
 
@@ -295,12 +296,12 @@ export class MotionBody {
 }
 
 /**
- * A shelf with the game's own clips on it, the bending moves too once `loadBendPack` is through. The captains are all
- * built like the body those clips were made on, so one of them gives the measurements (`id`: one that is loaded anyway).
+ * A shelf with the game's own clips on it, the bending moves too once `loadBendPack` is through. The skeleton in the
+ * clips' own file is the samurai's at rest: it gives the measurements, whoever wears the clips.
  */
-export async function gameShelf(id: ElementId = 'earth'): Promise<LibraryShelf | null> {
-  const [cap, clips] = [await loadCaptain(id), await captainClips()]
-  const at = cap && measureBody(cap.root)
+export async function gameShelf(): Promise<LibraryShelf | null> {
+  const [rig, clips] = [await captainRig(), await captainClips()]
+  const at = rig && measureBody(rig)
   if (!at) return null
   const shelf = new LibraryShelf()
   shelf.add(librarySource(clips, at.rest, at.scale, 'game'))

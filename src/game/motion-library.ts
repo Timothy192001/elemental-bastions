@@ -413,6 +413,8 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
   }
 
   const named = (name: string): MotionClip | null => {
+    // (a clip beside the 100 is asked for by its id as well)
+    if (name in EXTRAS) return extra(name as ExtraId)
     const flip = /~mirror$/i.test(name)
     const key = keyOf(name.replace(/~mirror$/i, ''))
     const at = flip ? `${key}~mirror` : key

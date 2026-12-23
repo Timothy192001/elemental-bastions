@@ -10,4 +10,4 @@ Thank you anyway to:
   recoloured and made smaller. CC0 1.0
 
 Eyes, hair, skin details, belts, buckles, plates and boots are made by that project's own programs, the cut and folds of
-the clothes by its own small cloth simulator. All 113 movements are written by hand there; there is no motion capture and no bought animation in them.
+the clothes by its own small cloth simulator. All 143 movements are written by hand there; there is no motion capture and no bought animation in them.

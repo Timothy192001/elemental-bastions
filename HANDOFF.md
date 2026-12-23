@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): PR 16 brought together with PR 15, and character-forge's newest export**, on the branch `claude/peaceful-mccarthy-ytqev5` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-canyon-fourteen`.
+> **Latest (23 Dec 2026, cloud session): character-forge's fighters in every mode, and playable Fire and Air in Trial 2** ("Track B"), on the branch `claude/gallant-gauss-yfq55m`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-full-roster`.
+>
+> **Before that (23 Dec 2026, cloud session): PR 16 brought together with PR 15, and character-forge's newest export**, on the branch `claude/peaceful-mccarthy-ytqev5` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-canyon-fourteen`.
 >
 > **Before that (23 Dec 2026, cloud session): Trial 2's new looks, canyon light and duel camera**, on the branch `claude/gallant-cannon-fnnogb`, stacked on the branch below (see the newest log entry).
 >
@@ -27,6 +29,14 @@ This repo is a clean baseline of the source that is live on Netlify, plus the ne
 The game today is still “break the three rival cores.” The work from here is to grow it toward a large-battle (2004)-style single-player game **on one map**.
 
 ## Progress log (newest first)
+
+- **2026-12-23 — Full roster, every mode (Tim: "Track B (Full Roster & Every Mode)"; branch `claude/gallant-gauss-yfq55m`, not merged).**
+  - **The export** is character-forge's main at `acfa3c0`: the 100 clips and 43 more (Fire's and Air's kicks and moves, flips, ground pound).
+  - **Trial 2 plays all four elements.** Fire and Air have fourteen moves each on the same keys and buttons as Earth and Water, 15 follow-ups (the same button again), their own looks, sounds, icons and opponent. Pick your side and the opponent in the setup. In simulated duels against the other three at Samurai skill Fire wins about 42%, Air about 45%.
+  - **Every mode wears character-forge's fighters**: Duel, Trial, Last Stand, Bastion Siege, Conquest, Combat Depth, Fortress Siege and Trial 2, captains and crowd. The old samurai stay in the repository only as the way out when the export is missing. Fire's combo ends in the roundhouse and Air's in the flying double kick.
+  - **Loading:** working out the clips draws nothing under the loading screen now; that step went from 15-19 s to under 1 s with the software renderer.
+  - **Left for Track A:** the directional flips and the ground pound's two clips are in and known by name (`flip.*`, `pound.*` in `motion-roles.ts`), but nothing plays them: the moves they belong to are Track A's.
+  - **Not seen:** a real phone.
 
 - **2026-12-23 — Both tracks together, and the export with moving cloth (branch `claude/peaceful-mccarthy-ytqev5`, from `main` with PRs 14 and 15).**
   - **PR 16 merged in:** its canyon, stone / water / ice looks and duel camera, beside PR 15's hooded fighters, fourteen moves and follow-through. The conflicts were imports, the test list, the cache version and these notes; no code of either side was dropped.

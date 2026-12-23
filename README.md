@@ -85,6 +85,7 @@ Fighting (the new fighting is played in the **Combat Depth** and **Duel** modes;
 - **Challenge** hold block still beside a lone captain (or tap Challenge on a phone): a standoff. Hold Punch and let go the moment he moves
 - **Duel** mode (Ruined Plain): one rival, rounds, and the Dojo practice dummy
 - **Trial** mode (Drowned Field, a trial look): the Duel with lifelike faces on the samurai armour, each element moving its own way, in a rope ring on a sunlit field of flooded craters
+- **Trial 2** mode (Tide Meadow): a bending duel between any two of Earth, Water, Fire and Air, fourteen moves on one button each; press a move's button again to flow into a second one
 
 Controller (Xbox, PlayStation or any standard pad; plug it in or pair it, then press a button)
 

@@ -12,9 +12,10 @@
 import { BEND_MOVES, FPS, FREE_DASH, choosePlan, cleanClipName, defaultPlan, frameTime, markFrame, pathAt, type BendMark, type BendMoveId, type BendPart, type BendPlan, type ClipInfo } from './bending-moves.ts'
 import type { PlanBook } from './bending.ts'
 import { BEND_FOLLOW, withFollow } from './bending-follow.ts'
+import { FIRE_AIR, type FireAirId } from './bending-fireair-moves.ts'
 import type { PoseClip } from './motion-clip.ts'
 import { feelK } from './motion-hooks.ts'
-import type { ExtraId, RoleId } from './motion-roles.ts'
+import { EXTRAS, type ExtraId, type RoleId } from './motion-roles.ts'
 import type { ClipMark, MotionClip } from './motion-types.ts'
 
 export const PLANS = {
@@ -64,7 +65,7 @@ interface Part {
 }
 
 /** What each move is made of: the first list whose clips are all there is taken. */
-const MADE_OF: Record<BendMoveId, readonly (readonly Part[])[]> = {
+const MADE_OF: Record<Exclude<BendMoveId, FireAirId>, readonly (readonly Part[])[]> = {
   splitstone: [[{ role: 'earth.splitstone', marks: ['gather', 'raise', 'split'], main: 'split' }]],
   'stone-wall': [[{ role: 'earth.wall', marks: ['gather', 'stomp', 'rise'], main: 'rise' }]],
   'slab-shot': [[{ role: 'earth.slab', marks: ['rise', 'plant', 'launch'], main: 'launch' }]],
@@ -102,6 +103,17 @@ const MADE_OF: Record<BendMoveId, readonly (readonly Part[])[]> = {
   'break-free': [[{ role: 'breakfree', marks: ['crack', 'burst'], main: 'burst' }]],
 }
 
+/** Fire and Air: one clip a move, and its marks are the ones of its own plan. (What the clip's own loop repeats, a
+ *  ride or a glide, says nothing about when it ends: that stays with the plan known by heart.) */
+function madeOf(id: BendMoveId): readonly (readonly Part[])[] {
+  const f = FIRE_AIR[id as FireAirId]
+  if (!f) return MADE_OF[id as keyof typeof MADE_OF]
+  const marks = f.role === 'air.scooter' || f.role === 'air.glide' ? [] : [...new Set(defaultPlan(id).marks.map((m) => m[0]))].filter((m) => m !== 'immune' && m !== 'vulnerable')
+  return [[{ role: f.role, marks, main: f.use?.main ?? 'b1' }]]
+}
+
+const BLOW = /jab|kick|slam|firearc(?!end)|fireball|firewhip|wall|push|disperse|shield|combust|^lightning|breath|blast|palm|^jet|land|gale|^cyclone|^pull|blade|vortex|return|updraft|^tornado|tunnel|catch|spiral|hurricane|hold/
+
 /** The names an animator may give a mark. (`off` ends whatever the move holds.) */
 const CALLED: Record<BendMark, RegExp> = {
   gather: /gather|charge|sphere|orb|pull|draw|overhead|windup/,
@@ -132,10 +144,11 @@ const CALLED: Record<BendMark, RegExp> = {
   jet: /jet|burst|fire|launch|release|stream|spray|shoot/,
   jetoff: /off|stop|end/,
   freeze: /freeze|frost|ice|solid|harden/,
-  lunge: /lunge|leap|jump|step|plant/,
+  lunge: /lunge|leap|jump|step|plant|takeoff|pivot|^raise|slip|^jet/,
   surge: /rush|surge|wave|launch|throw|release|forward|crash/,
   crack: /crack|shell|strain/,
   burst: /burst|break|free|shatter|explode/,
+  b1: BLOW, b2: BLOW, b3: BLOW, b4: BLOW, b5: BLOW, b6: BLOW,
 }
 
 /**
@@ -147,7 +160,10 @@ export function anchorsOf(fx: readonly ClipMark[], part: { marks: readonly BendM
   const out = new Map<BendMark, number>()
   let from = 0
   const others: number[] = []
-  for (const e of [...fx].sort((a, b) => a.t - b.t)) {
+  const list = [...fx].sort((a, b) => a.t - b.t)
+  for (const e of list) {
+    // (the same thing from both hands at once is one)
+    if (list.find((o) => o.name === e.name && o.t === e.t) !== e) continue
     const name = e.name.toLowerCase().replace(/[^a-z\d]/g, '')
     const frame = Math.round(e.t * FPS) + 1
     let at = -1
@@ -229,7 +245,7 @@ const frameOf = (t: number): number => t * FPS + 1
 
 /** A plan from the clips the export has for a move, or null when they are not there or say nothing about their frames. */
 export function planFrom(id: BendMoveId, clips: readonly PlanClip[]): BendPlan | null {
-  for (const parts of MADE_OF[id]) {
+  for (const parts of madeOf(id)) {
     const found = parts.map((p) => clips.find((c) => (c.role ?? c.extra) === p.role))
     if (found.some((c) => !c)) continue
     const own = found as PlanClip[]
@@ -244,10 +260,11 @@ export function planFrom(id: BendMoveId, clips: readonly PlanClip[]): BendPlan |
 
 /** Whether one clip carries the marks of all a move's parts. */
 function whole(c: PlanClip, id: BendMoveId): boolean {
-  const all = MADE_OF[id][MADE_OF[id].length - 1][0]
+  const rows = madeOf(id)
+  const all = rows[rows.length - 1][0]
   const last = all.marks[all.marks.length - 1]
   const got = anchorsOf(c.fx, all, c.hit)
-  return got.has(all.main) && (got.has(last) || got.size > MADE_OF[id][0][0].marks.length)
+  return got.has(all.main) && (got.has(last) || got.size > rows[0][0].marks.length)
 }
 
 /** Every mark of a move's own plan on the new clip: the named ones where the clip has them, the rest between them. */
@@ -372,7 +389,8 @@ function inOrder(marks: readonly (readonly [BendMark, number])[], frames: number
 /** Speed, aim, when it lets go, and the export's own cost: what the clips leave to the game. */
 function numbers(id: BendMoveId, p: BendPlan, clips: readonly PlanClip[]): BendPlan {
   const base = defaultPlan(id)
-  const main = MADE_OF[id][MADE_OF[id].length - 1][0].main
+  const rows = madeOf(id)
+  const main = rows[rows.length - 1][0].main
   const at = markFrame(p, main)
   // the blow comes when the move's blow should (the foe's chance to see it coming), as far as the clip bears it
   const want = frameTime(markFrame(base, main)) / base.rate
@@ -440,7 +458,7 @@ function later(p: BendPlan, by: number): BendPlan {
  * the clips' names as before (`choosePlan`: the older kits' plans by heart), else the move's first plan. `standIn`: the
  * motion library's clip for a role the export leaves out, for the follow-ups (they have no clip of their own).
  */
-export function bookFrom(exported: readonly PlanClip[], others: readonly ClipInfo[] = [], standIn?: (role: RoleId) => PlanClip | null): { book: PlanBook; made: BendMoveId[] } {
+export function bookFrom(exported: readonly PlanClip[], others: readonly ClipInfo[] = [], standIn?: (role: RoleId | ExtraId) => PlanClip | null): { book: PlanBook; made: BendMoveId[] } {
   const book = {} as PlanBook
   const made: BendMoveId[] = []
   const named: ClipInfo[] = [...exported.map((c) => ({ name: c.name, seconds: c.seconds })), ...others]
@@ -454,7 +472,7 @@ export function bookFrom(exported: readonly PlanClip[], others: readonly ClipInf
     book[id] = withFollow(id, p ?? choosePlan(id, named) ?? defaultPlan(id))
     const f = BEND_FOLLOW[id]
     if (!f) continue
-    const c = exported.find((k) => k.role === f.role) ?? standIn?.(f.role)
+    const c = exported.find((k) => (k.role ?? k.extra) === f.role) ?? standIn?.(f.role)
     const next = c && followFrom(id, c.fx.length ? c : { ...c, fx: [{ t: c.seconds * 0.38, name: 'blow' }] })
     if (next) book[id] = { ...book[id], next }
   }
@@ -484,8 +502,8 @@ export function timeFollows(book: PlanBook, get: (role: RoleId) => PlanClip | nu
   const out = { ...book }
   for (const id of Object.keys(book) as BendMoveId[]) {
     const f = BEND_FOLLOW[id]
-    if (!f || (book[id].next && book[id].next!.clip !== f.plan.clip)) continue
-    const c = get(f.role)
+    if (!f || f.role in EXTRAS || (book[id].next && book[id].next!.clip !== f.plan.clip)) continue
+    const c = get(f.role as RoleId) // (an extra has no stand-in: its plan is known by heart)
     const next = c && followFrom(id, c)
     if (next) out[id] = { ...book[id], next }
   }

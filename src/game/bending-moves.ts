@@ -12,9 +12,12 @@
 // kits strike on different frames, so each plan has its own marks. `choosePlan` takes the first plan whose clip is
 // really there.
 
+import { FIRE_AIR_MOVES, type FireAirId } from './bending-fireair-moves.ts'
+
 export const FPS = 30
 
-export type BendFamily = 'earth' | 'stone' | 'water'
+/** The groups of buttons: three for whoever bends earth, stone and water, three for Fire, three for Air. */
+export type BendFamily = 'earth' | 'stone' | 'water' | 'fist' | 'kick' | 'blaze' | 'gust' | 'wind' | 'storm'
 
 export type BendMoveId =
   | 'splitstone'
@@ -32,6 +35,7 @@ export type BendMoveId =
   | 'tidal-rush'
   | 'water-spout'
   | 'break-free'
+  | FireAirId
 
 /** What happens on a marked frame. */
 export type BendMark =
@@ -67,6 +71,8 @@ export type BendMark =
   | 'surge' // the overhead sphere is thrown forward as a wave
   | 'crack' // the ice round a held fighter cracks
   | 'burst' // ... and bursts
+  // Fire and Air: a move's blows in order (what each does: `acts` in bending-fireair-moves.ts)
+  | 'b1' | 'b2' | 'b3' | 'b4' | 'b5' | 'b6'
 
 /** A clip that takes over inside a move: from the move's frame `at` on, the body plays `clip` `back` frames earlier. */
 export interface BendPart {
@@ -565,6 +571,7 @@ export const BEND_MOVES: Record<BendMoveId, BendMoveDef> = {
     ],
     kata: { clip: 'Kata_Charge_Air_Loop', on: 'burst' },
   },
+  ...FIRE_AIR_MOVES,
 }
 
 /** The moves in button order: Earth, Stone, Water, four each and a fifth of Stone and of Water. */
@@ -576,12 +583,53 @@ export const BEND_ORDER: readonly BendMoveId[] = [
 
 export const FAMILY_ORDER: readonly BendFamily[] = ['earth', 'stone', 'water']
 
-export const FAMILY_NAME: Record<BendFamily, string> = { earth: 'Earth', stone: 'Stone', water: 'Water' }
-
-/** The moves of a family, in button order. */
-export function familyMoves(f: BendFamily): BendMoveId[] {
-  return BEND_ORDER.filter((id) => BEND_MOVES[id].family === f)
+export const FAMILY_NAME: Record<BendFamily, string> = {
+  earth: 'Earth', stone: 'Stone', water: 'Water', fist: 'Fists', kick: 'Kicks', blaze: 'Blaze', gust: 'Gusts', wind: 'Kicks', storm: 'Storm',
 }
+
+/**
+ * What a bender has under the fingers: three groups of four, five and five moves, always on the same keys. Earth and
+ * Water share the first kit (stone against water: both have all fourteen), Fire and Air have their own.
+ */
+export type BendKitId = 'stone' | 'fire' | 'air'
+export interface BendButtons {
+  families: readonly BendFamily[]
+  order: readonly BendMoveId[]
+}
+export const BEND_KITS: Record<BendKitId, BendButtons> = {
+  stone: { families: FAMILY_ORDER, order: BEND_ORDER },
+  fire: {
+    families: ['fist', 'kick', 'blaze'],
+    order: [
+      'fire-jabs', 'fire-whip', 'fire-ball', 'fire-wall',
+      'fire-roundhouse', 'fire-axe', 'fire-dash', 'dodge', 'fire-spin',
+      'fire-lightning', 'fire-combustion', 'fire-hover', 'fire-barrage', 'fire-finisher',
+    ],
+  },
+  air: {
+    families: ['gust', 'wind', 'storm'],
+    order: [
+      'air-push', 'air-vacuum', 'air-blade', 'air-shield',
+      'air-crescent', 'air-butterfly', 'air-scooter', 'dodge', 'air-double',
+      'air-deflect', 'air-glide', 'air-leap', 'air-tunnel', 'air-hurricane',
+    ],
+  },
+}
+/** How many moves each group has: the first four, then five and five. */
+const GROUPS = [0, 4, 9, 14]
+
+export const kitFor = (el: string): BendKitId => (el === 'fire' || el === 'air' ? el : 'stone')
+const kitWith = (f: BendFamily): BendButtons => Object.values(BEND_KITS).find((k) => k.families.includes(f))!
+
+/** The moves of a family, in button order (the Dodge is in the middle group of every kit). */
+export function familyMoves(f: BendFamily): BendMoveId[] {
+  const kit = kitWith(f)
+  const i = kit.families.indexOf(f)
+  return kit.order.slice(GROUPS[i], GROUPS[i + 1])
+}
+
+/** The moves that ride something: the slab of rock, the ball of wind. */
+export const isRide = (id: BendMoveId | null): boolean => id === 'stone-ride' || id === 'air-scooter'
 
 /** Break-Free with a way held: out of the ice and off to the side in one leap, untouched until the feet are down. */
 export const FREE_DASH: BendPlan = {

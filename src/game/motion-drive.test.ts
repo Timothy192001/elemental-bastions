@@ -6,10 +6,10 @@ import { COMBOS } from './combo.ts'
 import type { ElementId } from './elements.ts'
 import { ENDING, END } from './finisher.ts'
 import { HEAVY, SURGE_MOVE } from './heavy.ts'
-import { COMBO_ROLE, DRIVE, hitStrength, HOLD, KATA_ROLE, LEG_ROLES, MotionDrive, evadeRole, handShape, kataRole, landingFall, needsLegs, ownLegs, strikePlan, strikeTime } from './motion-drive.ts'
+import { COMBO_EXTRA, COMBO_ROLE, DRIVE, hitStrength, HOLD, KATA_EXTRA, KATA_ROLE, LEG_ROLES, MotionDrive, evadeRole, handShape, kataRole, landingFall, needsLegs, ownLegs, strikePlan, strikeTime } from './motion-drive.ts'
 import { blankClip } from './motion-clip.ts'
 import type { MotionBody } from './motion-body.ts'
-import { ROLES, isRole, type RoleId } from './motion-roles.ts'
+import { EXTRAS, ROLES, isRole, type RoleId } from './motion-roles.ts'
 import type { MotionClip, MotionEvent, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
 import { ART_CLIP, BEND_CLIP, KATA_HIT, KIT_CLIP, SIG_CLIP } from './move-anim.ts'
 import { MOVE } from './move.ts'
@@ -37,7 +37,8 @@ for (const el of ELS) {
   assert.equal(new Set(COMBO_ROLE[el]).size, 4, `${el}: four different blows`)
 }
 for (const [, role] of Object.values(HOLD)) assert.ok(isRole(role), role)
-for (const r of LEG_ROLES) assert.ok(isRole(r), r)
+for (const r of LEG_ROLES) assert.ok(isRole(r) || r in EXTRAS, r)
+for (const t of [KATA_EXTRA, COMBO_EXTRA]) for (const el of ELS) for (const [k, id] of Object.entries(t[el] ?? {})) assert.ok(id in EXTRAS && (t === COMBO_EXTRA || kataRole(k, el)), `${el} ${k}: ${id}`)
 assert.equal(kataRole('Kata_Unheard', 'fire'), null)
 assert.ok(ENDING.grounded.time > 0)
 
@@ -152,6 +153,28 @@ for (const real of [[], ROLES.map((r) => r.id)] as RoleId[][]) {
       }
     }
   }
+}
+
+// an export with kicks beside the 100: the last blow of Fire's and Air's combos is one of them, and it lands on time
+for (const [el, id] of [['fire', 'fire.roundhouse'], ['air', 'air.double']] as const) {
+  const plain = library(COMBO_ROLE[el])
+  const kick = { ...plain.get('fire.kick'), role: null, strike: 0.2, fx: [{ t: 0.2, name: 'pivot' }, { t: 0.55, name: 'big dust' }, { t: 0.55, name: el === 'fire' ? 'fire_kick' : 'wind_kick' }] }
+  const h = listener({ ...plain, extra: (x) => (x === id ? kick : null) })
+  const d = new MotionDrive(h.body, el)
+  const s = standing()
+  d.update(1 / 60, s)
+  const hit = COMBOS[el][3]
+  s.comboStep = 3
+  s.comboDur = hit.dur
+  let landed = -1
+  for (let t = 0; t < hit.dur; t += 1 / 60) {
+    s.comboT = t
+    d.cut = { clip: 'Kata_FrontKick', to: 0.6 }
+    d.update(1 / 60, s)
+    assert.equal(h.input.move!.clip, id)
+    if (landed < 0 && h.input.move!.t >= 0.55 - 1e-6) landed = t
+  }
+  near(landed, hit.hitAt, 1 / 59, `${el}'s kick`)
 }
 
 // every blow of every combo lands with the game's own hit, and a new blow is a new move

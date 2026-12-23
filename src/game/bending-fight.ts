@@ -4,7 +4,8 @@
 // runs (`bending-sim.ts`) both go through here, so a simulated fight follows the same rules as a played one.
 
 import { armoured, chillBy, isHeld, newBend, newBendStep, planBook, released, resetBend, stepBend, struck, thaw, untouchable, type BendCtx, type BendState, type BendStep, type PlanBook } from './bending.ts'
-import { BEND_MOVES, FPS, markFrame, pathAt, type BendMark, type BendMoveId, type BendPlan, type PathAt } from './bending-moves.ts'
+import { FIRE_AIR, FIRE_AIR_FOLLOW, isFireAir, type FireAirId } from './bending-fireair-moves.ts'
+import { BEND_KITS, BEND_MOVES, FPS, isRide, markFrame, pathAt, type BendMark, type BendMoveId, type BendPlan, type PathAt } from './bending-moves.ts'
 import { castFollow } from './bending-combos.ts'
 import { SHAPE, castMark, driveRide, forward, freezeOn, meltPrison, rideAt, stopMove, type BendBody, type BendHit, type BendWorld } from './bending-world.ts'
 
@@ -69,6 +70,8 @@ export interface BendFighter {
   walkX: number
   walkZ: number
   legs: number
+  /** how high the clip itself holds the body over the ground (m): for the blows that pass below, not for the drawing */
+  air: number
   /** in ice at the last tick (tells when it melted by itself) */
   iced: boolean
 }
@@ -76,14 +79,14 @@ export interface BendFighter {
 export function newBendFighter(id: number, side: number, book: PlanBook = planBook()): BendFighter {
   return {
     body: { id, side, x: 0, z: 0, y: 0, r: 0.55, tall: 1.8, yaw: 0, alive: true, immune: false, frozen: false },
-    state: newBend(book), step: newBendStep(), rideYaw: 0, lean: 0, hopY: 0, hopV: 0, spin: 0, lunge: 0, aimed: 0, walkX: 0, walkZ: 0, legs: 0, iced: false,
+    state: newBend(book), step: newBendStep(), rideYaw: 0, lean: 0, hopY: 0, hopV: 0, spin: 0, lunge: 0, aimed: 0, walkX: 0, walkZ: 0, legs: 0, air: 0, iced: false,
   }
 }
 
 /** A new round for this fighter: full stamina, nothing under way. */
 export function resetBendFighter(f: BendFighter): void {
   resetBend(f.state)
-  f.hopY = f.hopV = f.spin = f.lunge = f.walkX = f.walkZ = f.legs = 0
+  f.hopY = f.hopV = f.spin = f.lunge = f.air = f.walkX = f.walkZ = f.legs = 0
   f.iced = false
   f.body.immune = f.body.frozen = false
   f.body.alive = true
@@ -99,6 +102,8 @@ export function turnTo(from: number, to: number, most: number): number {
   return from + Math.max(-most, Math.min(most, d))
 }
 
+const PATH: PathAt = { fwd: 0, left: 0, up: 0, turn: 0 }
+
 /** How fast what a move throws travels (m/s): how far ahead of a walking foe to aim. */
 const FLIES: Partial<Record<BendMoveId, number>> = {
   'slab-shot': SHAPE.slab.speed,
@@ -112,7 +117,7 @@ const FLIES: Partial<Record<BendMoveId, number>> = {
 export function aimYaw(id: BendMoveId | null, x: number, z: number, foe: { x: number; z: number; vx: number; vz: number }, lead: number): number {
   let tx = foe.x
   let tz = foe.z
-  const v = id ? FLIES[id] : undefined
+  const v = id ? FLIES[id] ?? (isFireAir(id) ? FIRE_AIR[id].use?.speed : undefined) : undefined
   if (v && lead > 0) {
     const t = Math.hypot(tx - x, tz - z) / v
     tx += foe.vx * t * lead
@@ -137,14 +142,17 @@ export function stepFighter(w: BendWorld, f: BendFighter, dt: number, ctx: BendC
   }
   if (s.id && s.plan) {
     // a move follows the foe until it lets fly; a dodge and a ride go their own way
-    if (s.id === 'stone-ride' && !s.follow) {
+    if (isRide(s.id) && !s.follow) {
       if (s.frame < markFrame(s.plan, 'go')) f.rideYaw = s.yaw = turnTo(s.yaw, aim, FIGHT.turn * dt)
       else s.yaw = f.rideYaw
     } else if (s.frame < s.plan.aim && s.id !== 'break-free') s.yaw = f.aimed = turnTo(s.yaw, aim, FIGHT.turn * dt)
     if (s.plan.sweep) s.yaw = turnTo(s.yaw, f.aimed + sweepAt(s.plan, s.frame), FIGHT.sweep * dt)
     b.yaw = s.yaw
-    f.spin = (pathAt(s.plan, s.frame, s.mirrored, PATH).turn * Math.PI) / 180
-  } else f.spin = 0
+    const at = pathAt(s.plan, s.frame, s.mirrored, PATH)
+    f.spin = (at.turn * Math.PI) / 180
+    // (some clips lift the hips and leave the root on the ground: then the height known by heart counts)
+    f.air = flies(s) ? Math.max(0, at.up, pathAt(s.follow ? FIRE_AIR_FOLLOW[s.id as FireAirId]!.plan : BEND_MOVES[s.id].plans[0], s.frame, false, PATH0).up) : 0
+  } else f.spin = f.air = 0
   b.immune = untouchable(s)
   b.frozen = s.frozen > 0
   for (const m of out.marks) {
@@ -163,6 +171,12 @@ export function stepFighter(w: BendWorld, f: BendFighter, dt: number, ctx: BendC
   return out
 }
 
+/** Whether the clip under way takes the body off the ground (Fire and Air: a kick that jumps). */
+function flies(s: BendState): boolean {
+  if (!s.id || !isFireAir(s.id)) return false
+  return !!(s.follow ? FIRE_AIR_FOLLOW[s.id] : FIRE_AIR[s.id])?.fly
+}
+
 /** How far to the side a sweeping move points on a frame (radians): there first, then right across while it flows. */
 function sweepAt(p: BendPlan, frame: number): number {
   const on = markFrame(p, 'jet')
@@ -174,7 +188,6 @@ function sweepAt(p: BendPlan, frame: number): number {
   return (((a + (b - a) * u) * (1 - back)) * Math.PI) / 180
 }
 
-const PATH: PathAt = { fwd: 0, left: 0, up: 0, turn: 0 }
 const PATH0: PathAt = { fwd: 0, left: 0, up: 0, turn: 0 }
 
 export interface BendCarry {
@@ -202,6 +215,28 @@ const STEPS: Partial<Record<BendMoveId, readonly { from: BendMark; to: BendMark;
   'tidal-rush': [{ from: 'lunge', to: 'surge', more: 9, max: SHAPE.tide.step, gap: 2.4 }],
 }
 
+/** A held height (the glider): up quickly, and let go of at the end. */
+function holdAt(s: BendState): number {
+  const h = s.id && !s.follow && isFireAir(s.id) ? FIRE_AIR[s.id].hold : undefined
+  if (!h || !s.plan) return -1
+  const from = markFrame(s.plan, h.from)
+  const to = markFrame(s.plan, h.to)
+  if (s.frame < from || s.frame >= s.plan.cancel) return -1
+  const ease = (u: number): number => u * u * (3 - 2 * u)
+  const up = ease(Math.min(1, (s.frame - from) / 14))
+  const down = ease(Math.min(1, Math.max(0, (s.frame - to) / Math.max(1, s.plan.cancel - 1 - to))))
+  return h.up * up * (1 - down)
+}
+
+function stepsOf(s: BendState): readonly { from: BendMark; to: BendMark; more?: number; max: number; gap: number }[] {
+  if (s.id && isFireAir(s.id)) {
+    const c = (s.follow ? FIRE_AIR_FOLLOW[s.id] : FIRE_AIR[s.id])?.close
+    return c ? [c] : NONE
+  }
+  return (s.id && !s.follow && STEPS[s.id]) || NONE
+}
+const NONE: readonly never[] = []
+
 /**
  * Where the move under way takes the body this tick. Call it after `stepFighter`; the caller moves the body by
  * (vx, vz) through its own collision. (wishX, wishZ) is the way the stick points (0..1), `foe` whom a striking step
@@ -220,7 +255,7 @@ export function carryFighter(w: BendWorld, f: BendFighter, dt: number, wishX: nu
   }
   const p = s.plan
   const rate = p.rate * FPS // frames a second
-  if (s.id === 'stone-ride' && !s.follow) {
+  if (isRide(s.id) && !s.follow) {
     const go = markFrame(p, 'go')
     const down = markFrame(p, 'down')
     const was = f.rideYaw
@@ -258,15 +293,16 @@ export function carryFighter(w: BendWorld, f: BendFighter, dt: number, wishX: nu
     out.free = true
     return out
   }
+  out.y = holdAt(s)
   // the clip's own small steps, so its planted feet do not slide
   const d = forward(s.yaw)
   const now = pathAt(p, s.frame, s.mirrored, PATH)
   const was = pathAt(p, s.frame - rate * dt, s.mirrored, PATH0)
   let ahead = (now.fwd - was.fwd) / dt
   const left = (now.left - was.left) / dt
-  for (const step of (!s.follow && STEPS[s.id]) || []) {
+  for (const step of stepsOf(s)) {
     const from = markFrame(p, step.from)
-    const to = markFrame(p, step.to) + step.more
+    const to = markFrame(p, step.to) + (step.more ?? 0)
     if (s.frame < from || s.frame >= to) continue
     if (s.frame - rate * dt < from) {
       const far = foe ? Math.hypot(foe.x - f.body.x, foe.z - f.body.z) - step.gap : step.max
@@ -306,7 +342,7 @@ function walkUnder(f: BendFighter, dt: number, wishX: number, wishZ: number): vo
 /** Jump while riding: the slab hops. Returns whether it did. */
 export function hopRide(f: BendFighter): boolean {
   const s = f.state
-  if (s.id !== 'stone-ride' || s.follow || !s.plan || f.hopY > 0) return false
+  if (!isRide(s.id) || s.follow || !s.plan || f.hopY > 0) return false
   if (s.frame < markFrame(s.plan, 'go') || s.frame > markFrame(s.plan, 'brake')) return false
   f.hopV = SHAPE.ride.hop
   return true
@@ -319,8 +355,11 @@ export function hopRide(f: BendFighter): boolean {
 export function askedMove(s: BendState, ctx: BendCtx, moves: readonly BendMoveId[], jump: boolean): BendMoveId | null {
   const last = moves.length ? moves[moves.length - 1] : null
   if (!isHeld(s, ctx)) return last === 'break-free' ? null : last
-  return jump || moves.includes('tidal-rush') || moves.includes('break-free') ? 'break-free' : last
+  return jump || FREES.some((id) => moves.includes(id)) ? 'break-free' : last
 }
+
+/** The button that tears free while held: the fourth of the last group, whatever it does otherwise. */
+export const FREES: readonly BendMoveId[] = ['break-free', ...Object.values(BEND_KITS).map((k) => k.order[12])]
 
 export interface BlowEffect {
   /** the move the blow broke, or null */

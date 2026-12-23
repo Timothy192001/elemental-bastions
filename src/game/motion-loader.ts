@@ -276,6 +276,13 @@ function bodyReady(b: Body, mine = turn): Promise<boolean> {
   })())
 }
 
+/** The body alone, however far the packs are (their clips flow in by themselves). False when it cannot be worn. */
+export async function forgeWorn(id: string): Promise<boolean> {
+  await (begun ?? loadForge(false))
+  const b = bodies.find((x) => x.who.id === id)
+  return !!b && (await bodyReady(b))
+}
+
 /** Everything a fight with this body needs is in: the body itself and the packs. False when it cannot be worn. */
 export async function forgeReady(id: string | null): Promise<boolean> {
   await (begun ?? loadForge(false))
@@ -370,7 +377,9 @@ export function forgeStatus(): ForgeStatus {
   const real = k.kit.real.size
   const bad = bodies.find((b) => b.state === 'bad')
   const said = sayForge({
+    // (their bodies are fetched only when somebody wears them)
     body: main ? main.who.name : null,
+    waiting: !main && bodies.some((b) => b.state !== 'bad'),
     trouble: bad && !main ? bad.note : null,
     others: bodies.filter((b) => b !== main && b.state !== 'bad' && b.state !== 'loading').map((b) => b.who.name),
     packs: good.length, left: drop.notes.filter((n) => / was left out\./.test(n)).length + lost.length, real, extra: main?.remark,

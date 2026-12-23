@@ -6,13 +6,14 @@
 // the body plays the exported clip when there is one, else the library's stand-in. The frames below are the timing
 // without an export; motion-plans.ts replaces them by the clip's own marks.
 
-import type { RoleId } from './motion-roles.ts'
+import { FIRE_AIR_FOLLOW, FIRE_AIR_MOVES } from './bending-fireair-moves.ts'
+import type { ExtraId, RoleId } from './motion-roles.ts'
 import type { BendMark, BendMoveId, BendPlan } from './bending-moves.ts'
 
 export interface BendFollow {
   name: string
   note: string
-  role: RoleId
+  role: RoleId | ExtraId
   /** the mark a nameless effect frame of the clip stands for: its blow */
   main: BendMark
   plan: BendPlan
@@ -57,8 +58,13 @@ export const BEND_FOLLOW: Partial<Record<BendMoveId, BendFollow>> = {
   }),
 }
 
+for (const id of Object.keys(FIRE_AIR_MOVES) as (keyof typeof FIRE_AIR_MOVES)[]) {
+  const f = FIRE_AIR_FOLLOW[id]
+  if (f) BEND_FOLLOW[id] = { name: f.name, note: f.note, role: f.role, main: f.main, plan: f.plan }
+}
+
 /** Marks that only prepare: a follow-up may not cut in before the move has done something. */
-const LEAD: readonly BendMark[] = ['gather', 'plant', 'stomp', 'lunge', 'raise', 'gauntlets', 'ride', 'immune', 'crack']
+const LEAD: readonly BendMark[] = ['gather', 'plant', 'stomp', 'lunge', 'raise', 'gauntlets', 'ride', 'immune', 'vulnerable', 'crack', 'down']
 
 /**
  * The frames of a plan in which the same button flows on into the follow-up: from just after its (last) blow, until

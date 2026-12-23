@@ -1,7 +1,7 @@
 // Trial 2's buttons and bars from tools/bend-hud-lab (dev server).
 //   node tools/shots/bend-hud.cjs            pictures per device and state -> OUT/bend-hud-<screen>-<state>.png
 //   CHECK=1 node tools/shots/bend-hud.cjs    real touches (two fingers at once), keys and a fake controller: PASS / FAIL
-// Env: PORT (47321), OUT (shots), ONLY (a part of a picture's name).
+// Env: KIT (fire | air; left out: earth and water), PORT (47321), OUT (shots), ONLY (a part of a picture's name).
 const { chromium } = require('playwright')
 const port = process.env.PORT || 47321
 const out = process.env.OUT || 'shots'
@@ -87,7 +87,7 @@ async function open(b, s) {
   if (s.settings) await c.addInitScript((set) => localStorage.setItem('eb_settings', JSON.stringify({ ...set, version: 2 })), s.settings)
   const p = await c.newPage()
   p.on('pageerror', (e) => errors.push(`${s.name}: ${e}`))
-  await p.goto(`http://127.0.0.1:${port}/tools/bend-hud-lab/`)
+  await p.goto(`http://127.0.0.1:${port}/tools/bend-hud-lab/${process.env.KIT ? `?kit=${process.env.KIT}` : ''}`)
   await p.waitForFunction(() => window.ready, null, { timeout: 60000 })
   await p.evaluate(({ notch, pad, shoulder }) => {
     lab.auto(false)

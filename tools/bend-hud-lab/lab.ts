@@ -4,8 +4,8 @@
 // `window.lab` drives it for tools/shots/bend-hud.cjs. Not in the build.
 import '/src/style.css'
 import { BendHud } from '../../src/game/bending-hud.ts'
-import { BendInput, bendHint } from '../../src/game/bending-input.ts'
-import { BEND_ORDER, type BendFamily, type BendMoveId } from '../../src/game/bending-moves.ts'
+import { BendInput, bendHint, bendKit, useBendKit } from '../../src/game/bending-input.ts'
+import { type BendFamily, type BendMoveId } from '../../src/game/bending-moves.ts'
 import { askedMove } from '../../src/game/bending-fight.ts'
 import { hudState, newBend, press, stepBend, thaw, type BendCtx } from '../../src/game/bending.ts'
 import { DuelHud } from '../../src/game/duel-hud.ts'
@@ -47,6 +47,9 @@ onSettingsChange(applySettings)
 const radar = new Minimap(hudEl, { playerFaction: 'earth' })
 const duel = new DuelHud(hudEl)
 
+// ?kit=fire | air: their buttons
+useBendKit(new URLSearchParams(location.search).get('kit') as 'fire' | 'air' | null ?? 'stone')
+const BEND_ORDER = bendKit().order
 const bend = new BendInput()
 const hud = new BendHud(hudEl, bend)
 const state = newBend()
@@ -83,7 +86,7 @@ function step(dt: number): void {
 
 let shown = true
 function draw(dt: number): void {
-  const v = hudState(state, ctx)
+  const v = hudState(state, ctx, BEND_ORDER)
   Object.assign(v, fake)
   hud.update({ ...v, device: device ?? bend.device(), padStyle: padStyle(input.padName) }, dt)
   padHud.update(input.padActive, input.padName, 'Blast', 'Wall')

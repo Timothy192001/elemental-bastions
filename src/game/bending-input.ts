@@ -11,10 +11,19 @@
 // `take().punch` and `take().jump` are the same presses seen here, for the Break-Free.
 
 import type { BendDeny } from './bending.ts'
-import { BEND_MOVES, BEND_ORDER, FAMILY_NAME, familyMoves, type BendFamily, type BendMoveId } from './bending-moves.ts'
+import { BEND_KITS, BEND_MOVES, BEND_ORDER, FAMILY_NAME, familyMoves, type BendButtons, type BendFamily, type BendKitId, type BendMoveId } from './bending-moves.ts'
 import { BUTTON, PAD_NAMES, type PadStyle } from './gamepad.ts'
 
 export type BendDevice = 'keys' | 'pad' | 'touch'
+
+/** The moves under the fingers now: those of the player's element, on the same keys whoever they are (bending-moves.ts). */
+let KIT: BendButtons = BEND_KITS.stone
+export function useBendKit(id: BendKitId): void {
+  KIT = BEND_KITS[id]
+}
+export const bendKit = (): BendButtons => KIT
+/** The button that also breaks free: the fourth of the last group. */
+export const freeMove = (): BendMoveId => KIT.order[12]
 
 // ---- keyboard -----------------------------------------------------------------------------------------------------
 
@@ -22,7 +31,7 @@ export type BendDevice = 'keys' | 'pad' | 'touch'
  * KeyboardEvent.code (the key's place, so it works on every layout): the first is the one shown. Earth is on the number
  * row, Stone and Water under the left hand beside WASD; the rest of the number row is a second set.
  */
-export const BEND_KEYS: Record<BendMoveId, readonly string[]> = {
+const KEYS: Partial<Record<BendMoveId, readonly string[]>> = {
   splitstone: ['Digit1'],
   'stone-wall': ['Digit2'],
   'slab-shot': ['Digit3'],
@@ -40,12 +49,16 @@ export const BEND_KEYS: Record<BendMoveId, readonly string[]> = {
   // no key of its own: the Tidal Rush key or Space, while held
   'break-free': [],
 }
+// (Fire and Air: the same places)
+for (const kit of [BEND_KITS.fire, BEND_KITS.air]) kit.order.forEach((id, i) => (KEYS[id] ??= KEYS[BEND_ORDER[i]]))
+export const BEND_KEYS = KEYS as Record<BendMoveId, readonly string[]>
 
-const KEY_TO_MOVE = new Map<string, BendMoveId>()
-for (const id of BEND_ORDER) for (const code of BEND_KEYS[id]) KEY_TO_MOVE.set(code, id)
+const KEY_TO_PLACE = new Map<string, number>()
+BEND_ORDER.forEach((id, i) => BEND_KEYS[id].forEach((code) => KEY_TO_PLACE.set(code, i)))
 
 export function keyMove(code: string): BendMoveId | null {
-  return KEY_TO_MOVE.get(code) ?? null
+  const i = KEY_TO_PLACE.get(code)
+  return i === undefined ? null : KIT.order[i]
 }
 
 /** What a key says on a US keyboard ('KeyZ' = Z). `BendInput.keyCap` knows better where the browser tells the layout. */
@@ -64,10 +77,13 @@ export type PadFace = 'A' | 'B' | 'X' | 'Y' | 'RT'
 
 export const PAD_FACES: readonly PadFace[] = ['A', 'B', 'X', 'Y', 'RT']
 /** Hold this shoulder for that family. */
-export const SHOULDER_OF: Record<BendFamily, HeldShoulder> = { earth: 'LB', stone: 'LT', water: 'RB' }
-const FAMILY_OF: Record<HeldShoulder, BendFamily> = { LB: 'earth', LT: 'stone', RB: 'water' }
-/** The two moves that also have a face button of their own, with no shoulder held. */
-export const PAD_ALONE: Partial<Record<BendMoveId, PadFace>> = { dodge: 'B', 'slab-shot': 'Y' }
+export const SHOULDER_OF: Record<BendFamily, HeldShoulder> = {
+  earth: 'LB', stone: 'LT', water: 'RB', fist: 'LB', kick: 'LT', blaze: 'RB', gust: 'LB', wind: 'LT', storm: 'RB',
+}
+const familyOf = (h: HeldShoulder): BendFamily => KIT.families[SHOULDERS.indexOf(h)]
+/** The two moves that also have a face button of their own, with no shoulder held: the Dodge and the plain shot (a slab,
+ *  a fireball, a blade of wind). */
+export const PAD_ALONE: Partial<Record<BendMoveId, PadFace>> = { dodge: 'B', 'slab-shot': 'Y', 'fire-ball': 'Y', 'air-blade': 'Y' }
 
 const FACE_AT: Record<PadFace, number> = { A: BUTTON.a, B: BUTTON.b, X: BUTTON.x, Y: BUTTON.y, RT: BUTTON.rt }
 const SHOULDER_AT: Record<HeldShoulder, number> = { LB: BUTTON.lb, LT: BUTTON.lt, RB: BUTTON.rb }
@@ -77,7 +93,7 @@ const SHOULDERS: readonly HeldShoulder[] = ['LB', 'LT', 'RB']
  * A jump / X punch / B Dodge / Y Slab Shot (`stepBendPad`). */
 export function padMove(shoulder: PadShoulder, face: PadFace): BendMoveId | null {
   if (!shoulder) return null
-  return familyMoves(FAMILY_OF[shoulder])[PAD_FACES.indexOf(face)] ?? null
+  return familyMoves(familyOf(shoulder))[PAD_FACES.indexOf(face)] ?? null
 }
 
 export interface BendPadState {
@@ -118,13 +134,13 @@ export function stepBendPad(s: BendPadState, down: readonly boolean[], prev: rea
     const i = FACE_AT[face]
     if (!down[i]) s.taken[face] = false
     if (!down[i] || prev[i]) continue
-    const id = caught && (face === 'A' || padMove(s.shoulder, face) === 'tidal-rush') ? 'break-free' : padMove(s.shoulder, face)
+    const id = caught && (face === 'A' || padMove(s.shoulder, face) === freeMove()) ? 'break-free' : padMove(s.shoulder, face)
     if (id) {
       s.taken[face] = true
       out.moves.push(id)
     } else if (face === 'A') out.jump = true
     else if (face === 'X' || face === 'RT') out.punch = true
-    else out.moves.push(face === 'B' ? 'dodge' : 'slab-shot')
+    else out.moves.push(face === 'B' ? 'dodge' : KIT.order[2])
   }
   out.punchHeld = (!!down[BUTTON.rt] && !s.taken.RT) || (!!down[BUTTON.x] && !s.taken.X)
   out.jumpHeld = !!down[BUTTON.a] && !s.taken.A
@@ -136,7 +152,7 @@ export function padCaps(id: BendMoveId, style: PadStyle): { shoulder: string; fa
   const n = PAD_NAMES[style]
   const face = (f: PadFace): string => n[f.toLowerCase() as 'a' | 'b' | 'x' | 'y' | 'rt']
   for (const h of SHOULDERS) {
-    const i = familyMoves(FAMILY_OF[h]).indexOf(id)
+    const i = familyMoves(familyOf(h)).indexOf(id)
     if (i < 0) continue
     const own = PAD_ALONE[id]
     return { shoulder: n[h.toLowerCase() as 'lb' | 'lt' | 'rb'], face: face(PAD_FACES[i]), alone: own ? face(own) : null }
@@ -200,7 +216,7 @@ const HELD_WORD = { ice: 'Frozen!', stun: 'Stunned!' } as const
  * `mark` wraps the name of each button (the HUD draws them as keys). */
 export function heldLine(held: 'ice' | 'stun', device: BendDevice, style: PadStyle, cap: (code: string) => string = keyCap, mark: (name: string) => string = (s) => s): string {
   const how =
-    device === 'touch' ? 'Tap Break Free' : device === 'pad' ? `Press ${mark(PAD_NAMES[style].a)} to break free` : `Press ${mark(cap(BEND_KEYS['tidal-rush'][0]))} or ${mark('Space')} to break free`
+    device === 'touch' ? 'Tap Break Free' : device === 'pad' ? `Press ${mark(PAD_NAMES[style].a)} to break free` : `Press ${mark(cap(BEND_KEYS[freeMove()][0]))} or ${mark('Space')} to break free`
   return `${HELD_WORD[held]} ${how}`
 }
 
@@ -216,7 +232,7 @@ export function breakingLine(held: 'ice' | 'stun'): string {
 export function bendHint(device: BendDevice, style: PadStyle): string {
   const n = PAD_NAMES[style]
   if (device === 'touch') return 'Left thumb runs, drag on the right to look. The tabs change your moves; Dodge is always there.'
-  if (device === 'pad') return `Hold ${n.lb}, ${n.lt} or ${n.rb} and press a face button (or ${n.rt}) for a move. With none held: ${n.a} jumps, ${n.b} dodges, ${n.x} punches, ${n.y} throws a slab.`
+  if (device === 'pad') return `Hold ${n.lb}, ${n.lt} or ${n.rb} and press a face button (or ${n.rt}) for a move. With none held: ${n.a} jumps, ${n.b} dodges, ${n.x} punches, ${n.y} throws ${{ 'slab-shot': 'a slab', 'fire-ball': 'a fireball' }[KIT.order[2] as string] ?? 'a blade of wind'}.`
   return 'WASD runs, Shift sprints, the mouse looks. Click punches, Space jumps. Every key below is one move.'
 }
 
@@ -224,14 +240,14 @@ export function bendHint(device: BendDevice, style: PadStyle): string {
 export function bendGuide(device: BendDevice, style: PadStyle): [label: string, text: string][] {
   const button = (id: BendMoveId): string => {
     if (device === 'keys') return keyCap(BEND_KEYS[id][0])
-    if (device === 'touch') return FAMILY_NAME[BEND_MOVES[id].family]
+    if (device === 'touch') return id === 'dodge' ? 'always there' : FAMILY_NAME[BEND_MOVES[id].family]
     const c = padCaps(id, style)
     return `${c.shoulder} + ${c.face}`
   }
   return [
     ['Goal:', 'Knock the other bender out. A move costs stamina, and stamina comes back between moves.'],
     ['Controls:', bendHint(device, style)],
-    ...BEND_ORDER.map((id): [string, string] => [`${BEND_MOVES[id].name} (${button(id)}):`, BEND_MOVES[id].note]),
+    ...KIT.order.map((id): [string, string] => [`${BEND_MOVES[id].name} (${button(id)}):`, BEND_MOVES[id].note]),
     ['Cover:', 'Walls stop what flies at them, yours and theirs alike, until they break. What runs along the ground goes under your own.'],
     ['Ice:', `${heldLine('ice', device, style)}.`],
   ]
@@ -385,7 +401,7 @@ export class BendInput {
     if (id) {
       e.preventDefault()
       e.stopImmediatePropagation()
-      if (!e.repeat) this.push(this.caught && id === 'tidal-rush' ? 'break-free' : id)
+      if (!e.repeat) this.push(this.caught && id === freeMove() ? 'break-free' : id)
       return
     }
     if (e.repeat) return

@@ -17,7 +17,7 @@ import { BODY_BONES, boneName, glbProblem, readGlb, rigProblem } from './bending
 import type { BendPart } from './bending-look.ts'
 import { fitPictures } from './bending-pictures.ts'
 import { BEND_IDLE, BEND_MOVES, BEND_ORDER, FPS, choosePlan, cleanClipName, clipAt, defaultPlan, frameTime, markFrame, type BendMark, type BendMoveId, type BendPlan, type ClipInfo } from './bending-moves.ts'
-import { CaptainAnimator, CaptainLod, HandRig, captainClips, type BendShow, type Captain } from './captain.ts'
+import { CaptainAnimator, CaptainLod, HandRig, captainClips, dressBody, levelBody, type BendShow, type Captain } from './captain.ts'
 import type { ElementId } from './elements.ts'
 import { KATA_HIT } from './move-anim.ts'
 import { measureBody } from './motion-body.ts'
@@ -425,8 +425,14 @@ function dress(file: { scene: THREE.Group; animations: THREE.AnimationClip[] }, 
   restPose(skeleton)
   tidyScene(scene, skeleton)
   const extra = standUp(scene, skeleton, meshes)
-  for (const m of underCloth(skeleton, meshes)) drawBehind(m)
+  const under = underCloth(skeleton, meshes)
+  for (const m of under) drawBehind(m)
+  // (parts of one material are joined below: what is marked in one has to be there in all)
+  for (const m of meshes)
+    if (under.has(m.material as THREE.Material) && !m.geometry.getAttribute('aUnder'))
+      m.geometry.setAttribute('aUnder', new THREE.BufferAttribute(new Float32Array(m.geometry.getAttribute('position').count), 1))
   addClothBones(skeleton, meshes)
+  levelBody(scene)
 
   const proto = new THREE.Group()
   proto.name = 'v68'
@@ -726,14 +732,24 @@ export function v68Body(): Captain | null {
 /** The same for any dropped-in character; `id`: the captain whose place it takes (its blows and its colour). */
 export function freshBody(v: DropBody, id: ElementId = 'earth'): Captain {
   const root = cloneSkinned(v.proto) as THREE.Group
-  const material = v.flash.clone()
+  // each body has materials of its own: it is hit, marked, lit and faded by itself
+  const own = new Map<THREE.Material, THREE.MeshStandardMaterial>()
+  const mine = (from: THREE.Material): THREE.MeshStandardMaterial => {
+    let m = own.get(from)
+    if (!m) {
+      own.set(from, (m = from.clone() as THREE.MeshStandardMaterial))
+      if (from.userData.under) drawBehind(m) // (a copied material leaves its shader patch behind)
+    }
+    return m
+  }
+  const material = mine(v.flash)
   material.emissive = new THREE.Color(0x000000)
   // one skeleton for all its meshes (each clone comes with its own: a bone texture apiece)
   const kept: THREE.Skeleton[] = []
   root.traverse((o) => {
     const m = o as THREE.SkinnedMesh
     if (!m.isMesh) return
-    if (m.material === v.flash) m.material = material
+    if (!Array.isArray(m.material)) m.material = mine(m.material)
     if (!m.isSkinnedMesh) return
     const same = kept.find((s) => s.bones.length === m.skeleton.bones.length && s.bones.every((b, i) => b === m.skeleton.bones[i]) && s.boneInverses.every((b, i) => b.equals(m.skeleton.boneInverses[i])))
     if (same) m.bind(same, m.bindMatrix)
@@ -750,7 +766,7 @@ export function freshBody(v: DropBody, id: ElementId = 'earth'): Captain {
       })
     }
   }
-  if (v.flash.userData.under) drawBehind(material) // (a copied material leaves its shader patch behind)
+  dressBody(root, own.values())
   root.updateMatrixWorld(true)
   const hands = (['l', 'r'] as const).map((side) => HandRig.build(root, side)).filter((h): h is HandRig => h !== null)
   const animator = new CaptainAnimator(root, v.clips, id)

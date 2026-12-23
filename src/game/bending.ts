@@ -418,7 +418,7 @@ export interface BendHudState {
   doing: string | null
 }
 
-export function hudState(s: BendState, ctx: BendCtx): BendHudState {
+export function hudState(s: BendState, ctx: BendCtx, order: readonly BendMoveId[] = BEND_ORDER): BendHudState {
   const held = s.frozen > 0 ? 'ice' : ctx.stun >= BENDING.held.stun ? 'stun' : null
   const follows = !held && s.stamina >= (followNow(s)?.cost ?? Infinity)
   return {
@@ -429,7 +429,7 @@ export function hudState(s: BendState, ctx: BendCtx): BendHudState {
     denied: s.denied,
     deniedT: s.deniedT,
     doing: s.id ? (s.follow ? BEND_FOLLOW[s.id]?.name : undefined) ?? BEND_MOVES[s.id].name : null,
-    moves: BEND_ORDER.map((id) => ({
+    moves: order.map((id) => ({
       id,
       next: id === s.id && follows ? BEND_FOLLOW[id]?.name ?? null : null,
       cd: cooldownShare(s, id),
