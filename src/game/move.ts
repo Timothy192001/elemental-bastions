@@ -46,6 +46,14 @@ export const MOVE = {
   stopTime: 0.34,
   stopMin: 28,
   turnTime: 0.3,
+  // A body has weight: the push is strongest off the mark and eases into the top speed, a brake bites at once and lets
+  // go softly (times the rates above: at a standstill, at full speed; they come out at the same times). A turn of up to
+  // `carve` radians is run as an arc at (nearly) full speed, a sharper one is a plant: down, round and off again.
+  pushOff: [1.35, 0.68],
+  brakeOff: [0.72, 1.32],
+  carve: 1.95,
+  carveFrom: 1.2, // m/s: slower than this there is no arc to run
+  carveScrub: 0.14, // speed given up in the middle of a right-angle turn
   // Look plan Step 46: air steering is 60% of the ground's (groundAccel 30)
   airAccel: 18,
   // Step 46.1: a short hang at the top of a jump: gravity times hangG while the rise or fall is slower than hangV
@@ -165,13 +173,15 @@ export interface FlightProfile {
   vyAccel: number
   // it starts off a pillar (Earth): PILLAR's limits hold
   pillar?: boolean
+  // the air carries it by its speed (Air): it sinks at `slow` hanging still and only at `sink` from `full` m/s on
+  wing?: { slow: number; full: number }
 }
 
 export const FLIGHT: Record<'fire' | 'water' | 'earth' | 'air', FlightProfile> = {
   // Fire: jets from hands and feet. Climbs hard and fast, short fuel.
   fire: { kind: 'jet', duration: 2.2, speed: 12, accel: 28, lift: 6, climb: 6.5, sink: -3, ceiling: 7, vyAccel: 30 },
-  // Air: glider. An updraft throws you up as it opens, then it barely sinks; fastest and longest.
-  air: { kind: 'glide', duration: 5, speed: 13, accel: 18, lift: 9, climb: 0, sink: -1.2, ceiling: 0, vyAccel: 14 },
+  // Air: flat on the wind. An updraft throws you up, then the speed itself carries you (`wing`); fastest and longest.
+  air: { kind: 'glide', duration: 5, speed: 13, accel: 24, lift: 9, climb: 0, sink: -1, ceiling: 0, vyAccel: 14, wing: { slow: -1.7, full: 9 } },
   // Water: a water spout rises under you and carries you at hover height.
   water: { kind: 'spout', duration: 3.2, speed: 8.5, accel: 20, lift: 5, climb: 5, sink: -3, ceiling: 4.5, vyAccel: 16 },
   // Earth: rides a floating slab of rock, skimming the ground; the start throws you up off a pillar.
@@ -409,11 +419,14 @@ function approachVel(s: MoveState, wx: number, wz: number, up: number, down: num
 function groundVel(s: MoveState, wx: number, wz: number, dt: number): void {
   const want = Math.hypot(wx, wz)
   const cur = Math.hypot(s.vx, s.vz)
-  const up = Math.max(MOVE.groundAccel, want / MOVE.runRamp)
+  // how far on the way to the wished speed: the push falls off as it gets there
+  const push = MOVE.pushOff[0] + (MOVE.pushOff[1] - MOVE.pushOff[0]) * Math.min(1, cur / Math.max(0.05, want))
+  const up = Math.max(MOVE.groundAccel, want / MOVE.runRamp) * push
   if (want < 0.05) {
     // a stop: skid down from the speed it began at
     if (s.brakeFrom <= 0) s.brakeFrom = cur
-    const down = Math.min(MOVE.groundDecel, Math.max(MOVE.stopMin, s.brakeFrom / MOVE.stopTime))
+    const bite = MOVE.brakeOff[0] + (MOVE.brakeOff[1] - MOVE.brakeOff[0]) * Math.min(1, cur / Math.max(0.05, s.brakeFrom))
+    const down = Math.min(MOVE.groundDecel, Math.max(MOVE.stopMin, s.brakeFrom / MOVE.stopTime)) * bite
     approachVel(s, wx, wz, up, down, dt)
     if (Math.hypot(s.vx, s.vz) < 1e-3) s.brakeFrom = 0
     return
@@ -421,6 +434,20 @@ function groundVel(s: MoveState, wx: number, wz: number, dt: number): void {
   s.brakeFrom = 0
   // turning or slowing while still moving: brake hard enough to reverse a run in turnTime
   const down = Math.max(MOVE.groundDecel, (2 * Math.max(want, cur)) / MOVE.turnTime)
+  if (cur > MOVE.carveFrom) {
+    const off = Math.atan2(s.vz * wx - s.vx * wz, s.vx * wx + s.vz * wz)
+    const a = Math.abs(off)
+    if (a > 0.02 && a < MOVE.carve) {
+      // an arc: the way turns as hard as the feet can push sideways, the speed is kept but for a little
+      const to = off - Math.sign(off) * Math.min(a, (down / cur) * dt)
+      const scrub = 1 - MOVE.carveScrub * Math.min(1, a / (Math.PI / 2))
+      const v = approach(cur, want * scrub, (want * scrub > cur ? up : down * 0.6) * dt)
+      const w = Math.atan2(wx, wz) - to
+      s.vx = Math.sin(w) * v
+      s.vz = Math.cos(w) * v
+      return
+    }
+  }
   approachVel(s, wx, wz, up, down, dt)
 }
 
@@ -604,6 +631,13 @@ function endFlight(s: MoveState): void {
 /** Stop flying now (an air slam dives out of flight, a stagger knocks you out of it). */
 export function stopFlight(s: MoveState): void {
   if (s.flying) endFlight(s)
+}
+
+/** How fast a flight may sink at `speed` m/s over the ground (m/s, below 0): a wing is carried by its speed. */
+export function sinkAt(f: FlightProfile, speed: number): number {
+  if (!f.wing) return f.sink
+  const u = Math.min(1, Math.max(0, speed) / f.wing.full)
+  return f.wing.slow + (f.sink - f.wing.slow) * u * (2 - u)
 }
 
 /** Seconds of flight left on the meter (0 if this fighter cannot fly). */
@@ -817,7 +851,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
   const airDashing = (s.dodgeT >= 0 && s.dodgeAir) || s.dashT >= 0
   if (!s.grounded && !airDashing) {
     if (s.flying && fl) {
-      const target = Math.min(fl.climb, Math.max(fl.sink, (fl.ceiling - s.y) * 3))
+      const target = Math.min(fl.climb, Math.max(sinkAt(fl, Math.hypot(s.vx, s.vz)), (fl.ceiling - s.y) * 3))
       s.vy = approach(s.vy, target, fl.vyAccel * dt)
     } else {
       const g = (s.vy > 0 ? MOVE.gravity : MOVE.fallGravity) * (Math.abs(s.vy) < MOVE.hangV ? MOVE.hangG : 1) * (s.flipT >= 0 ? FLIP.float : 1)

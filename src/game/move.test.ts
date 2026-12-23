@@ -192,6 +192,38 @@ function flight(s: MoveState, dt = DT, extra?: (t: number) => Partial<MoveIntent
   for (let i = 0; i < 30; i++) stepMove(c, intent({ wantX: 7 }), DT)
   for (let i = 0; i < 6; i++) stepMove(c, intent({ wantZ: 7 }), DT)
   assert.ok(c.vz > 2 && c.vx < 6, 'cutting to the side redirects quickly')
+  // a right-angle turn is run as an arc: the speed is kept, and it is over in about a quarter second
+  const arc = makeMoveState()
+  for (let i = 0; i < 30; i++) stepMove(arc, intent({ wantX: 7 }), DT)
+  let slowest = 7
+  let turned = 0
+  while (arc.vx > 0.05 && turned < 1) {
+    stepMove(arc, intent({ wantZ: 7 }), DT)
+    slowest = Math.min(slowest, Math.hypot(arc.vx, arc.vz))
+    turned += DT
+  }
+  assert.ok(slowest > 5.9, `keeps its speed round a corner (${slowest.toFixed(2)})`)
+  assert.ok(turned < 0.3, `and is as quick about it as ever (${turned.toFixed(2)} s)`)
+  // turning back is a plant: down to nothing, never round in a circle
+  const back = makeMoveState()
+  for (let i = 0; i < 30; i++) stepMove(back, intent({ wantX: 7 }), DT)
+  let low = 7
+  for (let i = 0; i < 24; i++) {
+    stepMove(back, intent({ wantX: -7 }), DT)
+    low = Math.min(low, Math.hypot(back.vx, back.vz))
+    assert.ok(Math.abs(back.vz) < 1e-6, 'straight back')
+  }
+  assert.ok(low < 1 && back.vx < -6.9)
+  // the push is hardest off the mark, the brake bites first and lets go softly
+  const go = makeMoveState()
+  const v: number[] = [0]
+  for (let i = 0; i < 8; i++) v.push((stepMove(go, intent({ wantX: 7 }), DT), go.vx))
+  assert.ok(v[1] - v[0] > (v[8] - v[7]) * 1.3, 'eases into its speed')
+  for (let i = 0; i < 20; i++) stepMove(go, intent({ wantX: 7 }), DT)
+  const b: number[] = [go.vx]
+  while (go.vx > 0.8) b.push((stepMove(go, intent(), DT), go.vx))
+  const n = b.length - 1
+  assert.ok(b[0] - b[1] > (b[n - 1] - b[n]) * 1.2, 'and out of it')
 }
 
 // --- Dodge roll ---
@@ -344,7 +376,12 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   assert.ok(s.flying, 'air glide lasts')
   assert.ok(peak > 2 && peak < 4.5, `glide rides an updraft but does not keep climbing (got ${peak.toFixed(2)})`)
   assert.ok(s.vz > 11, `glide is fast (got ${s.vz.toFixed(1)})`)
-  assert.ok(s.vy < 0 && s.vy > -2, `glide sinks slowly (vy ${s.vy.toFixed(2)})`)
+  assert.ok(s.vy < 0 && s.vy > -1.05, `glide sinks slowly (vy ${s.vy.toFixed(2)})`)
+  // its speed carries it: hanging still it sinks faster, and it answers the stick at once
+  const still = fly('air', 2.5).s
+  assert.ok(still.flying && still.vy < s.vy - 0.4, `less lift without speed (vy ${still.vy.toFixed(2)})`)
+  for (let i = 0; i < 0.35 / DT; i++) stepMove(still, intent({ jumpHeld: true, flight: FLIGHT.air, wantX: 6 }), DT)
+  assert.ok(still.vx > 7, `a third of a second to get going (${still.vx.toFixed(1)})`)
 }
 
 {

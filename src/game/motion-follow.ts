@@ -14,7 +14,7 @@ export const FOLLOW = {
   /** a turn: radians the shoulders are late per rad/s, at most */
   late: { speed: 11, damp: 0.5, turn: 0.022, most: 0.12 },
   /** the knees take the weight: the spring, and how far down each thing takes the hips (m) */
-  give: { speed: 10.5, damp: 0.62, most: 0.07, go: 0.012, stop: 0.03, end: 0.024, blow: 0.034, step: 0.018 },
+  give: { speed: 10.5, damp: 0.62, most: 0.12, go: 0.012, stop: 0.03, end: 0.024, blow: 0.034, step: 0.018, land: 0.085, evade: 0.042, plant: 0.04 },
   /** working hard: seconds until it tells, until it is over; how much quicker and deeper the breath gets */
   effort: { build: 9, rest: 7, quick: 0.75, deep: 1.5 },
 } as const

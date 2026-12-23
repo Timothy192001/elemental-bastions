@@ -98,6 +98,8 @@ export interface MotionInput {
   /** 0 = at ease .. 1 = ready to fight */
   ready: number
   guard: boolean
+  /** bending the knees to jump: about to leave the ground */
+  crouch?: boolean
   /** the direction to look, against the way the body faces (radians; + = left, + = up) */
   lookYaw: number
   lookPitch: number

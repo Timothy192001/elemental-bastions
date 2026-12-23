@@ -61,6 +61,7 @@ export function applyMapTerrain(def: MapDef): void {
   LAGOON.z = LAGOON_DRY.z = BASE_POS.water.z
   LAGOON.r = def.lagoon?.r ?? 0
   LAGOON_DRY.r = def.lagoon?.dry ?? 0
+  planked = !!def.fortress
   setGroundShapes(def.fortress ? fortressGround(fortressFeatures(def.fortress)) : def.trial ? trialGround(trialLayout()) : [])
 }
 
@@ -74,6 +75,8 @@ const shapeGrid = new Map<number, Shaped[]>()
 let groundCliff: Extract<GroundShape, { t: 'cliff' }> | null = null
 let groundValley: Extract<GroundShape, { t: 'valley' }> | null = null
 let shapeCount = 0
+/** a fortress's planks and paving lie on `heightAt` */
+let planked = false
 const cellKey = (ix: number, iz: number) => (ix + 2048) * 4096 + (iz + 2048)
 
 /** The shapes on the ground now (for tests and the painter). */
@@ -345,6 +348,22 @@ export function slopeAt(x: number, z: number, step = 0.5): number {
   const dx = (heightAt(x + step, z) - heightAt(x - step, z)) / (2 * step)
   const dz = (heightAt(x, z + step) - heightAt(x, z - step)) / (2 * step)
   return Math.hypot(dx, dz)
+}
+
+/** How far the drawn ground may be off `heightAt` for feet to follow it, fading out up to the second (a step in the ground: the edge of a wall, a moat) (m). */
+export const FOOT_GROUND = [0.14, 0.3] as const
+
+/**
+ * The ground under a boot. Bodies move on `heightAt`, the eye sees the mesh (`surfaceAt`): on a round rise the two are
+ * centimetres apart, and boots set on the first float or sink. A fortress lays its planks and paving on `heightAt`
+ * itself, so there the higher of the two counts.
+ */
+export function footGround(x: number, z: number): number {
+  const h = heightAt(x, z)
+  const d = surfaceAt(x, z) - h
+  if (d < 0 && planked) return h
+  const a = Math.abs(d)
+  return a <= FOOT_GROUND[0] ? h + d : a >= FOOT_GROUND[1] ? h : h + d * ((FOOT_GROUND[1] - a) / (FOOT_GROUND[1] - FOOT_GROUND[0]))
 }
 
 /** Metres between the drawn ground mesh's vertices (world.ts builds the mesh from heightAt at this spacing). */
