@@ -1,6 +1,7 @@
 // The second jump's element boost and the third jump's wide flips, in the real game (run `npm run build` first): strips
 // from a camera that stands still, and what the numbers say. Each check says PASS or FAIL.
 //   node tools/shots/jump.cjs      ONLY=earth,fire,air,water   WHAT=boost,front,back,left,right   MODE=siege | trial2 ...
+//   CLOSE=1  the camera goes along beside the flips, near enough to see the knees, with the frames of TIMES=0.03,0.1,...
 //   SHOTS=<folder>  one picture a moment (tools/shots/jump-sheet.py lays them out)   QUALITY=high  PORT (47495)  ROOT (dist)
 const { chromium } = require('playwright')
 const http = require('http')
@@ -13,7 +14,7 @@ const els = (env.ONLY || 'earth,fire,air,water').split(',')
 const what = (env.WHAT || 'boost,front,back,left,right').split(',')
 const WAY = { front: [1, 0], back: [-1, 0], left: [0, -1], right: [0, 1] }
 const BOOST = [0.05, 0.12, 0.2, 0.3, 0.42, 0.6, 0.85]
-const FLIP = [0.05, 0.14, 0.23, 0.32, 0.41, 0.5, 0.6, 0.72]
+const FLIP = env.TIMES ? env.TIMES.split(',').map(Number) : env.CLOSE ? [0.03, 0.08, 0.14, 0.2, 0.27, 0.34, 0.42, 0.5, 0.58, 0.66, 0.76, 0.86] : [0.05, 0.14, 0.23, 0.32, 0.41, 0.5, 0.6, 0.72]
 const [W, H] = (env.SIZE || '900x640').split('x').map(Number)
 let bad = 0
 const say = (who, ok, note = '') => { if (!ok) bad++; console.log(`${ok ? 'PASS' : 'FAIL'} ${who} ${note}`) }
@@ -45,8 +46,9 @@ async function one(browser, port, el) {
   const pic = async (name) => {
     if (!env.SHOTS) return
     fs.mkdirSync(env.SHOTS, { recursive: true })
-    await B(() => { const G = window.__bastions; G.frameCost(1, false, G.filmClock()) })
-    await page.screenshot({ path: path.join(env.SHOTS, `${el}-${name}.jpg`), quality: 88, timeout: 180000 })
+    // (read in the same breath as it is drawn: a screenshot later may find the canvas cleared)
+    const url = await B(() => { const G = window.__bastions; G.frameCost(1, false, G.filmClock()); return document.querySelector('canvas').toDataURL('image/jpeg', 0.9) })
+    fs.writeFileSync(path.join(env.SHOTS, `${el}-${name}.jpg`), Buffer.from(url.split(',')[1], 'base64'))
   }
   for (const w of what) {
     const [f, s] = WAY[w] || [0, 0]
@@ -81,10 +83,17 @@ async function one(browser, port, el) {
     const from = await go(1 / 60, stick)
     const dirs = from.flip.dir
     let over = false
+    const knees = []
     for (const to of FLIP) {
-      while (t < to - 1e-6) { r = await go(1 / 60, stick); t += 1 / 60; over = over || r.flip.over }
+      while (t < to - 1e-6) { r = await go(1 / 60, stick); t += 1 / 60; over = over || r.flip.over; if (r.flip.going) knees.push(r.flip.knees) }
+      if (env.CLOSE) {
+        // (heights over the ground, as pinCamera takes them)
+        const y = r.y + 0.95
+        await B((c) => { window.__bastions.pinCamera(...c); window.__bastions.camStep(1) }, f ? [[r.x - 3.3, y + 0.25, r.z + 0.5 * f], [r.x, y, r.z]] : [[r.x - 0.5 * s, y + 0.25, r.z - 3.3], [r.x, y, r.z]])
+      }
       await pic(`${w}-${to.toFixed(2)}`)
     }
+    if (knees[0]) console.log(`     knees, left/right, every other frame: ${knees.filter((_, i) => i % 2 === 0).map((k) => k.join('/')).join(' ')}`)
     say(`${el} flip ${w}`, dirs === w && over, `over ${over}, ${Math.hypot(r.x - from.x, r.z - from.z).toFixed(2)} m in ${t.toFixed(2)} s`)
   }
   await page.close()
