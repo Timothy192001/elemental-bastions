@@ -2828,7 +2828,7 @@ export function dressBody(root: THREE.Object3D, mats: Iterable<THREE.MeshStandar
   const fadeU = (root.userData.fadeU = { value: 1 })
   for (const mat of mats) {
     if (!mat.isMeshStandardMaterial) continue
-    if (/^(coat|under|wrap|leather|guard|trim)/.test(mat.name)) addMarks(mat, marksU)
+    if (/^(coat|under|wrap|leather|guard|armour|trim)/.test(mat.name)) addMarks(mat, marksU)
     // (buttons, piping and buckles are all edge at this size: a rim turns them into a row of white dots)
     addRim(mat, /^(trim|metal|gold|buckle)/.test(mat.name) ? { value: new THREE.Vector4(0, 0, 0, 0) } : rimU, fadeU)
   }
@@ -2838,8 +2838,8 @@ export function dressBody(root: THREE.Object3D, mats: Iterable<THREE.MeshStandar
 export function dressGear(root: THREE.Object3D, mats: Iterable<THREE.MeshStandardMaterial>): void {
   const { marksU, rimU, fadeU } = root.userData as Record<string, { value: never } | undefined>
   for (const mat of mats) {
-    if (marksU && /cloth/.test(mat.name)) addMarks(mat, marksU)
-    if (rimU && fadeU) addRim(mat, /metal/.test(mat.name) ? { value: new THREE.Vector4(0, 0, 0, 0) } : rimU, fadeU)
+    if (marksU && /cloth|^(wrap|leather|armour|trim)/.test(mat.name)) addMarks(mat, marksU)
+    if (rimU && fadeU) addRim(mat, /metal|^trim/.test(mat.name) ? { value: new THREE.Vector4(0, 0, 0, 0) } : rimU, fadeU)
   }
 }
 
@@ -3057,11 +3057,45 @@ const HARM_PARTS: [RegExp, number, number | null][] = [
   [/leather$/, 0x1b1714, null],
   // character-forge's fighters: the cloth, and the plates over it
   [/^(coat|under|wrap)$/, 0x1a191d, null],
-  [/^guard$/, 0x141416, 0.52],
+  [/^(guard|armour)$/, 0x141416, 0.52],
 ]
 const HARM_FRAG = `
   float ebHl = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
   diffuseColor.rgb = uHarm * (0.35 + 2.4 * ebHl);`
+
+// (a part's own colour may be painted on its corners as well: only how light it is counts)
+const HARM_SHADE = `
+  #ifdef USE_COLOR
+  diffuseColor.rgb *= dot(vColor.rgb, vec3(0.299, 0.587, 0.114));
+  #endif`
+
+/** The Harmonist's black on one material, once (a part that has none keeps its own look). */
+export function blacken(mat: THREE.MeshStandardMaterial): void {
+  if (mat.userData.harm) return
+  mat.userData.harm = true
+  const part = HARM_PARTS.find(([re]) => re.test(mat.name ?? ''))
+  if (!part) return
+  const tint = new THREE.Color(part[1])
+  const prev = mat.onBeforeCompile
+  const prevKey = mat.customProgramCacheKey()
+  mat.onBeforeCompile = (sh, r) => {
+    prev.call(mat, sh, r)
+    sh.uniforms.uHarm = { value: tint }
+    sh.fragmentShader = 'uniform vec3 uHarm;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + HARM_FRAG).replace('#include <color_fragment>', HARM_SHADE)
+  }
+  mat.customProgramCacheKey = () => prevKey + '|eb-harm-black'
+  // drop the Earth / Water lacquer tints (finishElement): the black replaces them
+  mat.color.setRGB(1, 1, 1)
+  if (part[2] !== null) {
+    mat.metalness = 0
+    mat.metalnessMap = null
+    mat.roughness = part[2]
+    mat.roughnessMap = null
+    // the dusk sky is bright blue: a full-strength reflection turned the black plates navy
+    mat.envMapIntensity = 0.35
+  }
+  mat.needsUpdate = true
+}
 
 /** Dress a captain in the Harmonist's black outfit (once) and set its medallion and moves to `el`. */
 export function harmonizeCaptain(c: Captain, el: ElementId): void {
@@ -3073,30 +3107,7 @@ export function harmonizeCaptain(c: Captain, el: ElementId): void {
       const m = o as THREE.Mesh
       if (m.isMesh && m.material && !Array.isArray(m.material)) mats.add(m.material as THREE.MeshStandardMaterial)
     })
-    for (const mat of mats) {
-      const part = HARM_PARTS.find(([re]) => re.test(mat.name ?? ''))
-      if (!part) continue
-      const tint = new THREE.Color(part[1])
-      const prev = mat.onBeforeCompile
-      const prevKey = mat.customProgramCacheKey()
-      mat.onBeforeCompile = (sh, r) => {
-        prev.call(mat, sh, r)
-        sh.uniforms.uHarm = { value: tint }
-        sh.fragmentShader = 'uniform vec3 uHarm;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + HARM_FRAG)
-      }
-      mat.customProgramCacheKey = () => prevKey + '|eb-harm-black'
-      // drop the Earth / Water lacquer tints (finishElement): the black replaces them
-      mat.color.setRGB(1, 1, 1)
-      if (part[2] !== null) {
-        mat.metalness = 0
-        mat.metalnessMap = null
-        mat.roughness = part[2]
-        mat.roughnessMap = null
-        // the dusk sky is bright blue: a full-strength reflection turned the black plates navy
-        mat.envMapIntensity = 0.35
-      }
-      mat.needsUpdate = true
-    }
+    for (const mat of mats) blacken(mat)
   }
   root.userData.harmEl = el
   c.animator.element = el

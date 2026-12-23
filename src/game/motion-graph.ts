@@ -48,7 +48,7 @@ export const GRAPH = {
   /** hips turned toward the way a figure runs while its chest stays on the foe: sideways this much (radians), running
    *  backward its back this much, changing over past these angles from straight ahead; how quickly. A cast that turns
    *  the chest further than `twist` against them takes them along, to `most` */
-  hips: { side: 0.6, back: 0.42, swap: [1.75, 2], ease: 0.12, twist: 0.85, most: 0.95 },
+  hips: { side: 0.6, back: 0.42, swap: [1.75, 2], ease: 0.12, twist: 0.7, most: 0.95 },
   /** a figure carried faster than the second (m/s) gives its legs back wholly, slower than the first not at all */
   carried: { from: 0.35, to: 1.3, ease: 0.1 },
   /** lean into a change of speed and into a turn (how far: body-physics.ts): how quickly the push is felt and followed, how far it
@@ -1206,7 +1206,8 @@ class Graph implements FullGraph {
       const twist = wrap(this.chest - this.hip.x) + this.hip.x - to
       if (Math.abs(twist) > H.twist) to = clamp(to + Math.sign(twist) * (Math.abs(twist) - H.twist), -H.most, H.most)
     }
-    springTo(this.hip, to, H.ease, h)
+    // (a strike is short: hips that come after it too late leave the chest off its line)
+    springTo(this.hip, to, this.over.on ? H.ease * 0.6 : H.ease, h)
   }
 
   /** Everything the graph times itself moves on. */
