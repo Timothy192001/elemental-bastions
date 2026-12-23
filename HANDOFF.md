@@ -41,6 +41,14 @@ The game today is still “break the three rival cores.” The work from here is
   - **Third jump:** open and wide instead of tucked, the turn eased at both ends (`flip-arc.ts`), 0.66 s, 2.5 m further than the run; ribbons behind hands and feet. The export's `flip.*` clips are not played any more.
   - **Not changed:** the Online 1v1 view's own picture (netcode was left alone; the server's boost and flip follow the new speeds). Nobody has played it by hand yet.
   - **Check:** `tools/shots/jump.cjs`.
+- **2026-12-23 — Fire, Lightning and Air redrawn everywhere (branch `claude/elemental-visuals-upgrade-gstyvd`).** Pictures: `docs/master-plan/fire-lightning-air-*.jpg`.
+  - **Looks only:** no rule, control, HUD or sound changed; Earth, Stone, Water and Ice are drawn as before (the shared shaders kept their water and earth branches).
+  - **One family:** `element-glsl.ts` (a noise texture made at load, colours by heat, blending that covers and glows). Used by the bending moves, blasts, fists and kicks, the older kit bots still use, the guard walls, the Awakening's aura, the tornado.
+  - **Fire:** white core, orange body, crimson torn edge; swirling embers, curling smoke, light on the ground on every tier, scorch with glowing cracks. The kit's Fire Wall is a real curtain now.
+  - **Lightning:** `arc-path.ts` / `arc-visuals.ts`: branching strokes, corona, small arcs that jump round it, arcs over the ground, blue light.
+  - **Air:** helical bands and lines, shock fronts (`shock-rings.ts`), dust and leaves wound up, a crisp blade.
+  - **Not done:** the Harmony Storm's orbiting fireballs keep their old shader. Nobody has looked at it on a real phone yet; frame times here are from a software renderer.
+  - **Check:** `tools/shots/element-show.cjs` (a real match), `tools/shots/bend-lab.cjs`.
 - **2026-12-23 — Five-hit punch and kick chains, and the element behind every blow (same branch; Tim: "one more core combat upgrade").** Picture: `docs/combat/chains.jpg` (a row per element, the five blows).
   - **Chains:** tap or hold Punch: five blows an element, character-forge's kicks among them, a finisher at the end; damage per second as before (`combo.ts`). A blow that lands stops the moment: a kick longer than a fist, the finisher longest.
   - **Everybody:** the player in every mode, bots (longer with their skill, up to five for Shogun), Trial 2's foe (stays on you while its chain runs; `bending-ai.ts` `chaining`), and Online 1v1 (the server's own blows; the flat picture draws each as a sweep in the element's colour).
