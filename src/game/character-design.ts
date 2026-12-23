@@ -21,8 +21,8 @@ export const DESIGN_KEY = 'eb_character'
 export const DESIGN_ELS: readonly ElementId[] = ['earth', 'water', 'fire', 'air']
 export const OUTFITS: readonly { id: OutfitTier; name: string; note: string }[] = [
   { id: 'robes', name: 'Robes', note: 'The clothes of your element, as they are.' },
-  { id: 'battlegear', name: 'Battlegear', note: 'A leather cuirass, hip guards and shin guards over the robes.' },
-  { id: 'samurai', name: 'Samurai Armor', note: 'Laced armour plate: cuirass, shoulder guards, skirt plates, shins.' },
+  { id: 'battlegear', name: 'Battlegear', note: 'Fitted tunic and trousers, shoulder plates and forged bracers.' },
+  { id: 'samurai', name: 'Samurai Armor', note: 'Laced armour plate: cuirass, shoulder guards, skirt plates, greaves.' },
 ]
 export const GAUNTLETS: readonly { id: Gauntlets; name: string }[] = [
   { id: 'own', name: 'With outfit' },
