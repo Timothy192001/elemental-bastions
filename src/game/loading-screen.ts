@@ -138,13 +138,14 @@ function flyTitle(el: HTMLElement): void {
   })
 }
 
-/** Open the screen onto what is under it (which takes input from now on); resolves once it is gone. */
-export function liftLoad(): Promise<void> {
+/** Open the screen onto what is under it (which takes input from now on); resolves once it is gone.
+ *  `fly` false: the menu's heading is covered, so the title does not fly to it. */
+export function liftLoad(fly = true): Promise<void> {
   const el = root()
   if (!el || !up) return Promise.resolve()
   up = false
   setBar(1)
-  flyTitle(el)
+  if (fly) flyTitle(el)
   el.classList.add('ebl-out')
   return new Promise((res) =>
     setTimeout(() => {

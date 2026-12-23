@@ -1,13 +1,12 @@
 // The four factions' stat bars and what they do in a fight. Pure: no DOM, no Three.
-import type { FactionId, StatBlock, StatId } from './types.ts'
+import { clamp, type FactionId, type StatBlock, type StatId } from '../../core/index.ts'
 
-export const FACTION_IDS: readonly FactionId[] = ['stone', 'gale', 'tide', 'flame']
 export const STAT_IDS: readonly StatId[] = ['power', 'defense', 'agility', 'health', 'recovery', 'endurance']
 
 /** Every faction spends the same number of points. */
 export const STAT_TOTAL = 420
 
-export const FACTION_STATS: Record<FactionId, StatBlock> = {
+export const FACTION_STATS: Readonly<Record<FactionId, Readonly<StatBlock>>> = {
   stone: { power: 85, defense: 95, agility: 45, health: 70, recovery: 60, endurance: 65 },
   gale: { power: 55, defense: 45, agility: 95, health: 50, recovery: 95, endurance: 80 },
   tide: { power: 45, defense: 70, agility: 65, health: 95, recovery: 85, endurance: 60 },
@@ -66,10 +65,10 @@ export interface FactionMultipliers {
 /** A bar as a multiplier; `lowerIsBetter` turns it round, so a high bar shrinks the number. */
 export function statMultiplier(value: number, lowerIsBetter = false): number {
   const change = (value - MULTIPLIER.neutral) * MULTIPLIER.perPoint * (lowerIsBetter ? -1 : 1)
-  return 1 + Math.min(MULTIPLIER.limit, Math.max(-MULTIPLIER.limit, change))
+  return 1 + clamp(change, -MULTIPLIER.limit, MULTIPLIER.limit)
 }
 
-export function multipliersFrom(s: StatBlock): FactionMultipliers {
+export function multipliersFrom(s: Readonly<StatBlock>): FactionMultipliers {
   return {
     damage: statMultiplier(s.power),
     damageTaken: statMultiplier(s.defense, true),
@@ -88,4 +87,4 @@ export const FACTION_MULTIPLIERS: Record<FactionId, Readonly<FactionMultipliers>
   flame: multipliersFrom(FACTION_STATS.flame),
 }
 
-export const statTotal = (s: StatBlock): number => STAT_IDS.reduce((sum, id) => sum + s[id], 0)
+export const statTotal = (s: Readonly<StatBlock>): number => STAT_IDS.reduce((sum, id) => sum + s[id], 0)

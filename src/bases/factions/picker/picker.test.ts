@@ -1,20 +1,27 @@
 // node --experimental-strip-types --disable-warning=ExperimentalWarning src/bases/factions/picker/picker.test.ts
 import assert from 'node:assert/strict'
 import {
-  DEFAULT_STATS, FACTIONS, FACTION_INFO, FILL_TIME, PickSession, STATS, STAT_TOTAL, barAt, keyAct, lowerIn, resolveStats, statTotal, strongIn,
+  FACTIONS, FACTION_INFO, FILL_TIME, PickSession, STATS, barAt, keyAct, lowerIn, resolveStats, strongIn,
 } from './factions.ts'
+import { FACTION_IDS } from '../../core/index.ts'
+import { FACTION_STATS, STAT_IDS, STAT_TOTAL, statTotal } from '../stats/index.ts'
 import { createFactionPicker, emblemSvg } from './index.ts'
 
 // the table, in the order the bars are drawn
-const row = (f: (typeof FACTIONS)[number]) => STATS.map(({ key }) => DEFAULT_STATS[f][key])
+const row = (f: (typeof FACTIONS)[number]) => STATS.map(({ key }) => FACTION_STATS[f][key])
 assert.deepEqual(row('stone'), [85, 95, 45, 70, 60, 65])
 assert.deepEqual(row('gale'), [55, 45, 95, 50, 95, 80])
 assert.deepEqual(row('tide'), [45, 70, 65, 95, 85, 60])
 assert.deepEqual(row('flame'), [95, 65, 70, 60, 45, 85])
-for (const f of FACTIONS) assert.equal(statTotal(DEFAULT_STATS[f]), STAT_TOTAL, f)
+for (const f of FACTIONS) assert.equal(statTotal(FACTION_STATS[f]), STAT_TOTAL, f)
+
+// a card for every faction and a bar for every stat; with nothing passed in, the picker shows the live table
+assert.deepEqual([...FACTIONS].sort(), [...FACTION_IDS].sort())
+assert.deepEqual(STATS.map((x) => x.key), STAT_IDS)
+assert.deepEqual(resolveStats(), FACTION_STATS)
 
 // strong and lower
-const lists = (f: (typeof FACTIONS)[number]) => [strongIn(DEFAULT_STATS[f]), lowerIn(DEFAULT_STATS[f])]
+const lists = (f: (typeof FACTIONS)[number]) => [strongIn(FACTION_STATS[f]), lowerIn(FACTION_STATS[f])]
 assert.deepEqual(lists('stone'), [['Defense', 'Power'], ['Agility', 'Recovery / Strategy']])
 assert.deepEqual(lists('tide'), [['Health', 'Recovery / Strategy'], ['Power', 'Endurance']])
 assert.deepEqual(lists('flame'), [['Power', 'Endurance'], ['Recovery / Strategy', 'Health']])
@@ -23,8 +30,8 @@ assert.deepEqual(lists('gale'), [['Agility', 'Recovery / Strategy', 'Endurance']
 // a host's numbers go over the defaults, and never change them
 const t = resolveStats({ stone: { power: 130, agility: -4, health: Number.NaN, endurance: 71.6 } })
 assert.deepEqual(t.stone, { power: 100, defense: 95, agility: 0, health: 70, recovery: 60, endurance: 72 })
-assert.deepEqual(t.tide, { ...DEFAULT_STATS.tide })
-assert.equal(DEFAULT_STATS.stone.power, 85)
+assert.deepEqual(t.tide, { ...FACTION_STATS.tide })
+assert.equal(FACTION_STATS.stone.power, 85)
 
 // bars: start where they were, end on the number, never past it
 for (let i = 0; i < STATS.length; i++) {

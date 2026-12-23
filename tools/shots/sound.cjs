@@ -29,7 +29,7 @@ const say = (ok, what, more = '') => { if (!ok) bad++; console.log(`${ok ? 'PASS
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error' || /AudioContext/.test(m.text())) errors.push(m.text().slice(0, 200)) })
-  await page.addInitScript(() => { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low', comboAssist: false, autoBlock: false })) })
+  await page.addInitScript(() => { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low', comboAssist: false, autoBlock: false })) })
   const B = (f, a) => page.evaluate(f, a)
   await page.goto(`http://127.0.0.1:${server.address().port}/`)
   await page.waitForFunction(() => window.__bastions && !window.__bastions.loadInfo().up, null, { timeout: 300000, polling: 200 })

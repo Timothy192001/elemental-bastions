@@ -91,6 +91,8 @@ import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
 import { sphereSeen, stepFade } from './lod.ts'
+import { askFirstFaction, closeFactionPicker, factionPickerOpen, openFactionPicker } from '../bases/factions/choice.ts'
+import { loadBasesSave } from '../bases/factions/save/index.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
 import { getDesign, isPlain, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
 import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
@@ -103,6 +105,7 @@ import {
   onSettingsChange,
   openSettings,
   setDesignerOpener,
+  setFactionOpener,
   setSettingsAccent,
   type Settings,
 } from './settings.ts'
@@ -1918,6 +1921,7 @@ export class Game {
     choices.before(makeAccountCard())
     choices.before(makeDesignerCard((back) => this.design(back)))
     setDesignerOpener(() => this.design())
+    setFactionOpener(() => openFactionPicker({ reduceMotion: this.reduceMotion }))
     const strip = el<HTMLElement>('corestrip')
     for (const id of ORDER) {
       const def = ELEMENTS[id]
@@ -2362,6 +2366,7 @@ export class Game {
 
   start(id: ElementId, setup: unknown = this.setup): void {
     if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
+    closeFactionPicker() // (only a test hook gets here with it up)
     this.element = id
     this.setup = normalizeSetup(setup, id)
     saveMatchSetup(this.setup)
@@ -2713,7 +2718,7 @@ export class Game {
 
   /** Is a settings panel or help card open over the match? (The world holds still under it.) */
   private overlayOpen(): boolean {
-    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen()
+    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen() || factionPickerOpen()
   }
 
   // ---------------- the character designer (character-designer.ts, gear.ts) ----------------
@@ -15186,6 +15191,15 @@ export class Game {
   }
 
   /**
+   * First launch (main.ts, just before the loading screen lifts): the Faction Picker over the menu. Not when the player
+   * is already on the way into a match. Whether it is up.
+   */
+  firstFaction(): boolean {
+    if (this.phase !== 'menu' || this.launching || this.setupPanel?.isOpen) return false
+    return askFirstFaction({ reduceMotion: this.reduceMotion })
+  }
+
+  /**
    * Every match start (Tim 16 Dec: "a visual ... and in the background it's loading everything up ... for every
    * mode"): the screen goes up, then the map is built, the warm-up finished, the captains the match needs
    * loaded, the match set up and its shaders compiled, and a few frames drawn while the captains come in;
@@ -16154,11 +16168,13 @@ export class Game {
         },
         /** menu: open the setup for side `id` in the remembered mode (what the old bastion buttons did; scripts) */
         menuSide(id: ElementId) {
+          closeFactionPicker() // a script did not come to answer it
           self.openSetup(id)
           return true
         },
         /** menu: open a game mode's setup, as its tile does */
         menuMode(m: ModeId) {
+          closeFactionPicker()
           self.openMode(m)
           return true
         },
@@ -16961,6 +16977,8 @@ export class Game {
         },
         /** The character designer: open it, set a design (the player's fighter changes at once), what it shows and what is worn. */
         openDesigner: () => self.design(),
+        /** Elemental Bases: the faction in the save, and whether the Faction Picker is up. */
+        factionInfo: () => ({ faction: loadBasesSave().faction, open: factionPickerOpen() }),
         setDesign(id: ElementId, d: unknown) {
           setDesign(id, normalizeDesign(d))
           if (self.phase !== 'menu') void self.changeClothes()

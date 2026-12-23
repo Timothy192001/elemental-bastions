@@ -61,6 +61,8 @@ export interface StatBlock {
   endurance: number
 }
 
+export type StatId = keyof StatBlock
+
 export interface Resources {
   gold: number
   essence: number
@@ -69,7 +71,7 @@ export interface Resources {
 /** Goes up whenever `SaveShape` changes in a way older saves need converting for. */
 export const SAVE_VERSION = 1
 
-/** What a save holds. A skeleton: later steps add their own fields. */
+/** What a save holds. A skeleton: `BasesSave` (`factions/save/`) is what is stored; later steps add their own fields. */
 export interface SaveShape {
   /** The `SAVE_VERSION` that wrote it; a plain number, since an older save is read before it is converted. */
   version: number

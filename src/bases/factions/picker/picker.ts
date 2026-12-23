@@ -1,19 +1,20 @@
+import type { FactionId } from '../../core/index.ts'
 import { emblemSvg } from './emblems.ts'
 import {
   FACTIONS, FACTION_INFO, FILL_TIME, PickSession, STATS, barAt, keyAct, lowerIn, resolveStats, strongIn,
-  type Faction, type StatOverrides,
+  type StatOverrides,
 } from './factions.ts'
 import { addStyles } from './styles.ts'
 
 export interface FactionPickerProps {
   /** Called once each time the picker is opened and a faction confirmed. The picker has closed by then. */
-  onChoose: (faction: Faction) => void
-  /** Stat numbers over the built-in table. */
+  onChoose: (faction: FactionId) => void
+  /** Stat numbers over the live table (`../stats/`). */
   stats?: StatOverrides
   /** Holds the player's 3D fighter (a canvas, or a box around one). Borrowed while open, put back on close. */
   previewMount?: HTMLElement
   /** The selection changed (and once on opening): dress the previewed fighter in this faction. */
-  onPreview?: (faction: Faction) => void
+  onPreview?: (faction: FactionId) => void
   /** Closed without choosing. */
   onCancel?: () => void
   /** Bars jump to their values. Left out: the device's own setting. */
@@ -24,7 +25,7 @@ export interface FactionPickerProps {
 
 export interface OpenOptions {
   /** The player's faction now. Marked on its card and selected; without it this is a first choice. */
-  current?: Faction
+  current?: FactionId
   /** Whether it can be closed without choosing. By default only when there is a `current` faction. */
   canCancel?: boolean
 }
@@ -33,9 +34,9 @@ export interface FactionPicker {
   open(options?: OpenOptions): void
   /** Closes without choosing. */
   close(): void
-  select(faction: Faction): void
+  select(faction: FactionId): void
   readonly isOpen: boolean
-  readonly selected: Faction
+  readonly selected: FactionId
   /** Takes the overlay off the page for good. */
   destroy(): void
 }
@@ -53,7 +54,7 @@ export function createFactionPicker(props: FactionPickerProps): FactionPicker {
   let session = new PickSession(FACTIONS[0])
   let isOpen = false
   let canCancel = false
-  let current: Faction | undefined
+  let current: FactionId | undefined
   let frame = 0
   let returnFocus: HTMLElement | null = null
   let mountHome: { parent: Node; next: Node | null } | null = null
@@ -73,7 +74,7 @@ export function createFactionPicker(props: FactionPickerProps): FactionPicker {
   const cards = make('div', 'ebfp-cards')
   cards.setAttribute('role', 'radiogroup')
   cards.setAttribute('aria-label', 'Faction')
-  const cardOf = {} as Record<Faction, { button: HTMLButtonElement; now: HTMLElement }>
+  const cardOf = {} as Record<FactionId, { button: HTMLButtonElement; now: HTMLElement }>
   for (const f of FACTIONS) {
     const info = FACTION_INFO[f]
     const button = make('button', 'ebfp-card')
@@ -172,7 +173,7 @@ export function createFactionPicker(props: FactionPickerProps): FactionPicker {
     props.onPreview?.(f)
   }
 
-  function select(f: Faction): void {
+  function select(f: FactionId): void {
     if (!isOpen || f === session.selected) return
     session.selected = f
     show()

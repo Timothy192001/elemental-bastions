@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
+import { FACTION_IDS, type StatBlock } from '../../core/index.ts'
 import {
-  FACTION_IDS, FACTION_MULTIPLIERS, FACTION_STATS, MULTIPLIER, SIGNATURE_STATS, STAT_IDS, STAT_TOTAL,
+  FACTION_MULTIPLIERS, FACTION_STATS, MULTIPLIER, SIGNATURE_STATS, STAT_IDS, STAT_TOTAL,
   STRENGTHS, WEAKNESSES, multipliersFrom, statMultiplier, statTotal,
 } from './index.ts'
-import type { StatBlock } from './index.ts'
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-9
 const inRange = (m: number) => m >= 1 - MULTIPLIER.limit - 1e-9 && m <= 1 + MULTIPLIER.limit + 1e-9
@@ -51,7 +51,7 @@ assert.equal(statMultiplier(MULTIPLIER.neutral), 1)
 assert.ok(near(statMultiplier(1000), 1.2) && near(statMultiplier(-1000), 0.8))
 assert.ok(near(statMultiplier(1000, true), 0.8) && near(statMultiplier(-1000, true), 1.2))
 for (const v of [0, 100, -500, 500]) {
-  const s = Object.fromEntries(STAT_IDS.map((k) => [k, v])) as StatBlock
+  const s = Object.fromEntries(STAT_IDS.map((k) => [k, v])) as unknown as StatBlock
   assert.ok(Object.values(multipliersFrom(s)).every(inRange), `bars of ${v} stay within 20%`)
 }
 

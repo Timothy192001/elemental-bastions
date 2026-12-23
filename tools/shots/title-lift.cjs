@@ -15,7 +15,7 @@ const phone = Math.min(width, height) < 500
   const say = (what, ok, note = '') => { if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', what, note) }
   page.on('pageerror', (e) => say('no page error', false, e.message))
   await page.addInitScript(() => {
-    localStorage.setItem('eb_tutorial_seen', '1')
+    localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}')
     localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low' }))
     window.__bar = []
     addEventListener('DOMContentLoaded', () => {

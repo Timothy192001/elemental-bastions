@@ -1,9 +1,8 @@
 // Run: node --experimental-strip-types --disable-warning=ExperimentalWarning src/bases/factions/save/save.test.ts
 import assert from 'node:assert/strict'
+import { FACTION_IDS, SAVE_VERSION } from '../../core/index.ts'
 import {
-  BASES_FACTIONS,
   BASES_SAVE_KEY,
-  BASES_SAVE_VERSION,
   STARTER_OUTFIT,
   chooseFaction,
   loadBasesSave,
@@ -52,7 +51,7 @@ a.hero.level = 9
 assert.deepEqual(newBasesSave(), starter)
 
 // Every faction can be chosen, and is still chosen after a reload.
-for (const f of BASES_FACTIONS) {
+for (const f of FACTION_IDS) {
   store.delete(BASES_SAVE_KEY)
   assert.deepEqual(chooseFaction(f), { ...starter, faction: f })
   assert.deepEqual(loadBasesSave(), { ...starter, faction: f })
@@ -69,7 +68,7 @@ const played = {
 }
 assert.equal(writeBasesSave(played), true)
 assert.deepEqual(loadBasesSave(), played)
-assert.equal(JSON.parse(store.get(BASES_SAVE_KEY) ?? '').version, BASES_SAVE_VERSION)
+assert.equal(JSON.parse(store.get(BASES_SAVE_KEY) ?? '').version, SAVE_VERSION)
 assert.deepEqual(chooseFaction('gale'), { ...played, faction: 'gale' })
 assert.deepEqual(loadBasesSave(), { ...played, faction: 'gale' })
 

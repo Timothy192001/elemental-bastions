@@ -45,7 +45,7 @@ const say = (ok, where, what, more = '') => {
   page.on('pageerror', (e) => errors.push(e.message + ' ' + (e.stack || '').split('\n').slice(1, 3).join(' ')))
   page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errors.push(m.text().slice(0, 200)) })
   await page.addInitScript((q) => {
-    localStorage.setItem('eb_tutorial_seen', '1')
+    localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}')
     if (!localStorage.getItem('eb_settings')) localStorage.setItem('eb_settings', JSON.stringify({ quality: q }))
   }, env.QUALITY || 'low')
   await page.goto(`http://127.0.0.1:${server.address().port}/`)

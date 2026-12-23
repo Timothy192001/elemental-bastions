@@ -3,38 +3,28 @@
 // only I/O. It has its own localStorage key and never touches the player account (`eb_account`).
 // Tests in save.test.ts.
 
+import { FACTION_IDS, SAVE_VERSION, type FactionId, type Resources, type SaveShape } from '../../core/index.ts'
+
 export const BASES_SAVE_KEY = 'elemental-bases-save-v1'
 
-/** Raise this when the shape changes, and add the step from the old number to MIGRATIONS. */
-export const BASES_SAVE_VERSION = 1
-
-export type BasesFaction = 'stone' | 'tide' | 'flame' | 'gale'
-
-export const BASES_FACTIONS: readonly BasesFaction[] = ['stone', 'tide', 'flame', 'gale']
-
-export interface BasesResources {
-  gold: number
-  essence: number
-}
-
-export interface BasesSave {
-  version: number
+/** The save as stored: core's shape, but the faction may still be open, plus the hero and the base.
+ *  When the shape changes, raise core's SAVE_VERSION and add the step from the old number to MIGRATIONS. */
+export interface BasesSave extends Omit<SaveShape, 'faction'> {
   /** null until the first-launch Faction Picker has been answered. */
-  faction: BasesFaction | null
+  faction: FactionId | null
   hero: { level: number; outfit: string }
   base: { level: number }
-  resources: BasesResources
 }
 
 /** The regular outfit every faction's hero starts in. */
 export const STARTER_OUTFIT = 'starter-regular'
 
-export const STARTER_RESOURCES: Readonly<BasesResources> = { gold: 250, essence: 50 }
+export const STARTER_RESOURCES: Readonly<Resources> = { gold: 250, essence: 50 }
 
 /** A fresh profile, before a faction is chosen. */
-export function newBasesSave(faction: BasesFaction | null = null): BasesSave {
+export function newBasesSave(faction: FactionId | null = null): BasesSave {
   return {
-    version: BASES_SAVE_VERSION,
+    version: SAVE_VERSION,
     faction,
     hero: { level: 1, outfit: STARTER_OUTFIT },
     base: { level: 1 },
@@ -42,8 +32,8 @@ export function newBasesSave(faction: BasesFaction | null = null): BasesSave {
   }
 }
 
-export function isBasesFaction(v: unknown): v is BasesFaction {
-  return typeof v === 'string' && (BASES_FACTIONS as readonly string[]).includes(v)
+export function isFactionId(v: unknown): v is FactionId {
+  return typeof v === 'string' && (FACTION_IDS as readonly string[]).includes(v)
 }
 
 type Raw = Record<string, unknown>
@@ -65,7 +55,7 @@ export type Migrations = Readonly<Record<number, (raw: Raw) => Raw>>
 const MIGRATIONS: Migrations = {}
 
 /** Run every step from the save's own version up to `to`. A save with no version counts as version 1. */
-export function migrateBasesSave(raw: Raw, steps: Migrations = MIGRATIONS, to = BASES_SAVE_VERSION): Raw {
+export function migrateBasesSave(raw: Raw, steps: Migrations = MIGRATIONS, to = SAVE_VERSION): Raw {
   let out = raw
   for (let v = whole(raw.version, 1, 1); v < to; v++) out = steps[v]?.(out) ?? out
   return { ...out, version: to }
@@ -81,8 +71,8 @@ export function normalizeBasesSave(value: unknown): BasesSave | null {
   const resources = record(v.resources) ?? {}
   const outfit = hero.outfit
   return {
-    version: BASES_SAVE_VERSION,
-    faction: isBasesFaction(v.faction) ? v.faction : null,
+    version: SAVE_VERSION,
+    faction: isFactionId(v.faction) ? v.faction : null,
     hero: {
       level: whole(hero.level, 1, 1),
       outfit: typeof outfit === 'string' && /^[a-z0-9_-]{1,40}$/.test(outfit) ? outfit : STARTER_OUTFIT,
@@ -128,7 +118,7 @@ export function needsFactionChoice(): boolean {
 }
 
 /** The Faction Picker's answer: stored at once, everything else in the save kept. */
-export function chooseFaction(faction: BasesFaction): BasesSave {
+export function chooseFaction(faction: FactionId): BasesSave {
   const save: BasesSave = { ...loadBasesSave(), faction }
   writeBasesSave(save)
   return save

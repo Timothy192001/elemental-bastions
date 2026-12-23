@@ -9,7 +9,7 @@ const { chromium } = require('playwright')
   p.on('pageerror', (e) => errors.push(e.message))
   // optional 4th argument: extra settings as JSON, e.g. '{"hudScale":1.25,"fieldOfView":17,"cameraDistance":1.3}'
   const extra = JSON.parse(process.argv[5] || '{}')
-  await p.addInitScript((extra) => { localStorage.setItem('eb_tutorial_seen', '1'); if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low', reduceMotion: true, ...extra })) } }, extra)
+  await p.addInitScript((extra) => { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}'); if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low', reduceMotion: true, ...extra })) } }, extra)
   await p.goto('http://127.0.0.1:47321/')
   await p.waitForFunction(() => window.__bastions)
   const frames = (n) => p.evaluate((n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f) }), n)
