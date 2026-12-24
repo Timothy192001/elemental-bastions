@@ -27,12 +27,16 @@ const GATES = {
   timeouts: 0.05,
   /** Raids held: by cities that use everything, and by those whose garrison is left alone. */
   full: 0.7,
+  /** The same for each single city: none may be the one that always falls. */
+  city: 0.5,
   /** Waves each single city beats on average with everything in use: it has to get as far as the last one. (No player
    *  fights in these raids, so the last wave itself may go either way: that is only marked.) */
   wavesEach: 4,
   idle: 0.1,
   /** Champions beaten by the cities that held (any of the plans). */
   boss: 0.5,
+  /** No free kill: with everything in use a champion stands at least so many seconds, on average, before every city. */
+  bossSeconds: 30,
 } as const
 /** Below these a line is marked, but nothing fails. */
 const WEAK = { pair: 0.35, city: 0.8, gate: 0.25 } as const
@@ -172,6 +176,7 @@ function sieges(all: readonly SiegeResult[], gate: Gate, notes: string[]): void 
   line('kept off the gate', (l) => say(sum(l.map((r) => r.warded)) / sum(l.map((r) => r.warded + r.gateTook))))
   line('champion beaten', (l) => `${l.filter((r) => r.boss?.won).length} of ${l.filter((r) => r.boss).length}`)
   line('in seconds', (l) => mean(l.flatMap((r) => (r.boss?.won ? [r.boss.seconds] : []))).toFixed(0))
+  line('gate after it', (l) => say(mean(l.flatMap((r) => (r.boss ? [r.boss.gate] : [])))))
 
   const full = held(of('full'))
   gate(full >= GATES.full, `a city that uses everything holds only ${say(full)} (at least ${say(GATES.full)})`)
@@ -182,6 +187,9 @@ function sieges(all: readonly SiegeResult[], gate: Gate, notes: string[]): void 
   for (const f of FACTION_IDS) {
     const l = of('full', f)
     gate(waves(l) >= GATES.wavesEach, `${name(f)}'s city beats only ${waves(l).toFixed(1)} waves with everything in use (at least ${GATES.wavesEach})`)
+    gate(held(l) >= GATES.city, `${name(f)}'s city holds only ${say(held(l))} with everything in use (at least ${say(GATES.city)})`)
+    const met = l.flatMap((r) => (r.boss ? [r.boss.seconds] : []))
+    gate(!met.length || mean(met) >= GATES.bossSeconds, `the champion before ${name(f)}'s city is done after ${mean(met).toFixed(0)} s (at least ${GATES.bossSeconds})`)
     if (held(l) < WEAK.city) notes.push(`${name(f)}'s city falls in ${say(1 - held(l))} of its raids with everything in use, after ${waves(l).toFixed(1)} waves on average`)
     const low = mean(l.map((r) => r.gate))
     if (low < WEAK.gate) notes.push(`${name(f)}'s gate has ${say(low)} left on average when its raids end`)

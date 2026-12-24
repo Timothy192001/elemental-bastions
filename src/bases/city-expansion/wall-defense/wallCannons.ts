@@ -45,6 +45,10 @@ export const CANNON_SHELLS: Readonly<Record<FactionId, ShotSpec>> = {
   gale: { faction: 'gale', source: 'cannon', look: 'shock', damage: 48, radius: 7, gravity: CANNON.gravity, size: 0.66, knock: 15, launch: 6 },
 }
 
+/** Seconds to load are this many times `CANNON`'s: Gale's light shells go in quicker, so that it strikes and shoves more
+ *  often where the others strike harder. */
+export const CANNON_LOAD: Readonly<Record<FactionId, number>> = { flame: 1, tide: 1, stone: 1, gale: 0.86 }
+
 export type Gunner = 'player' | number
 
 export interface WallCannon {
@@ -181,7 +185,7 @@ export class WallCannons {
     if (c.load > 0) return false
     const m = muzzleOf(c)
     this.shots.fire(CANNON_SHELLS[this.faction], m.from, m.v)
-    c.loadTime = c.load = c.gunner === 'player' ? CANNON.playerReload : CANNON.reload
+    c.loadTime = c.load = (c.gunner === 'player' ? CANNON.playerReload : CANNON.reload) * CANNON_LOAD[this.faction]
     c.since = 0
     this.early.push({ cannon: c, ...m })
     return true

@@ -8,7 +8,7 @@ export { RampartRoutes, type WayPoint } from './rampartRoutes.ts'
 export { type Vec3, flightAt, landing, lobOver, pitchFor } from './ballistics.ts'
 export { AIMING, WALL_ABILITIES, WallCaster, aimFrom, elevationBonus, rayToGround, type Aim, type AimRay, type HitEffects, type WallAbility } from './elevatedAiming.ts'
 export { SHOTS, SiegeShots, type Impact, type ShotSource, type ShotSpec, type WallBlow, type WallFoe } from './siegeShots.ts'
-export { CANNON, CANNON_NAMES, CANNON_SHELLS, WallCannons, gunnerSpot, muzzleOf, type WallCannon } from './wallCannons.ts'
+export { CANNON, CANNON_LOAD, CANNON_NAMES, CANNON_SHELLS, WallCannons, gunnerSpot, muzzleOf, type WallCannon } from './wallCannons.ts'
 export {
   ORDER_INFO, SOLDIER_ORDERS, orderCall, planOrder,
   type ArmySide, type OrderCall, type OrderPlan, type Post, type RosterEntry, type SoldierOrder, type SoldierRole,
