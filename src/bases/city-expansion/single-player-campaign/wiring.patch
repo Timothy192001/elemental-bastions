@@ -1,0 +1,277 @@
+diff --git a/src/bases/hub/hub.ts b/src/bases/hub/hub.ts
+index ae3a218..c0dbedd 100644
+--- a/src/bases/hub/hub.ts
++++ b/src/bases/hub/hub.ts
+@@ -20,6 +20,8 @@ export interface BaseHubHost {
+   onArenaReturn?: (back: ArenaReturn) => void
+   onAttack?: () => void
+   onDefend?: (stance: StanceId) => void
++  /** The War Gate's campaign button; without it there is none. */
++  onCampaign?: () => void
+   /** A screen was closed with nothing started: the walker's controls can go on. */
+   onClose?: (building: BuildingId) => void
+   /** Better numbers for the War Gate than the base has by itself. */
+@@ -107,6 +109,7 @@ export function createBaseHub(host: BaseHubHost): BaseHub {
+         onChooseAttack: () => (host.onAttack ?? closed('war-gate'))(),
+         onChooseDefend: (stance) => (host.onDefend ?? closed('war-gate'))(stance),
+         onCancel: closed('war-gate'),
++        onCampaign: host.onCampaign,
+       })
+       const own = gateStatusOf(now(), faction)
+       gate.open(host.gateStatus?.(own) ?? own)
+diff --git a/src/bases/integration/city-details/city.ts b/src/bases/integration/city-details/city.ts
+index 9945b77..1f0f1da 100644
+--- a/src/bases/integration/city-details/city.ts
++++ b/src/bases/integration/city-details/city.ts
+@@ -1,6 +1,7 @@
+ // The city in three.js: the ten modules built one after the other on the plan (plan.ts), updated and freed together.
+ import * as THREE from 'three'
+ import { createCityLandmarksSystem, type CityLandmarks } from '../../city-details/banners-emblems-water/index.ts'
++import { campaignPalette } from '../../city-expansion/single-player-campaign/index.ts'
+ import { composeCityScene, type CityScene } from '../../city-details/district-composer/index.ts'
+ import { createCityFloraSystem, type CityFloraSystem } from '../../city-details/flora-foliage/index.ts'
+ import { createCityGroundLayout, type CityGround } from '../../city-details/ground-cobbles-paths/index.ts'
+@@ -136,7 +137,7 @@ export class CityWorld {
+         keep(flora, flora.group, () => flora.dispose())
+       }],
+       ['Hanging the banners', () => {
+-        const landmarks = (this.landmarks = createCityLandmarksSystem({ faction, seed, detail: quality }, { layout, placements: this.plan.landmarks }))
++        const landmarks = (this.landmarks = createCityLandmarksSystem({ faction, seed, detail: quality, palette: campaignPalette() }, { layout, placements: this.plan.landmarks }))
+         keep(landmarks, landmarks.object, () => landmarks.dispose())
+       }],
+       ['Opening the outer quarter', () => {
+diff --git a/src/bases/integration/stage2/fights.ts b/src/bases/integration/stage2/fights.ts
+index 7cdc725..269a912 100644
+--- a/src/bases/integration/stage2/fights.ts
++++ b/src/bases/integration/stage2/fights.ts
+@@ -93,6 +93,8 @@ export interface FightEnd {
+   destroyed: number
+   /** Soldiers of `squads` who fell; nobody when the match did not use them. */
+   fallen?: TroopCounts
++  /** How long the siege took, both stages. */
++  seconds?: number
+ }
+ 
+ export interface Paid {
+diff --git a/src/bases/integration/stage2/in-game.ts b/src/bases/integration/stage2/in-game.ts
+index 0a3e5fe..8f451c2 100644
+--- a/src/bases/integration/stage2/in-game.ts
++++ b/src/bases/integration/stage2/in-game.ts
+@@ -10,15 +10,16 @@ import { joinPurse } from '../../../progression/purse.ts'
+ import { Trail, dyeBody, type TrailAt } from '../../../shop/looks.ts'
+ import { getShop } from '../../../shop/store.ts'
+ import type { ArenaConfig } from '../../arena-gate/index.ts'
++import { createCampaignMap, finishMission, missionResult, type CampaignMap, type CampaignMission, type CampaignVault } from '../../city-expansion/single-player-campaign/index.ts'
+ import { FACTION_NAMES, makeRng, toElement, toFaction, type FactionId, type Resources } from '../../core/index.ts'
+ import type { SiegeSide } from '../../economy/rewards/index.ts'
+ import { openFactionPicker } from '../../factions/choice.ts'
+ import { loadBasesSave } from '../../factions/save/index.ts'
+-import { createBaseHub, type BaseHub } from '../../hub/index.ts'
++import { createBaseHub, gateStatusOf, type BaseHub } from '../../hub/index.ts'
+ import { createMatchQueue, type AiBase as QueuedBase, type MatchQueue } from '../../matchmaking/queue/index.ts'
+ import { getMatchBand } from '../../matchmaking/rating/index.ts'
+ import { SLOT_OF, buyLook, equipLook, heroLook, lookOf, shopPurse, unequipSlot, type HeroLook, type ShardPurse } from '../../progression/cosmetics/index.ts'
+-import type { GateStatus } from '../../war-gate/index.ts'
++import { attackReadiness, type GateStatus } from '../../war-gate/index.ts'
+ import { arenaFight, canPlay, endArena, endSiege, fightSetup, levelMilestones, siegeFight, type BaseFight, type FightEnd, type SiegeFight } from './fights.ts'
+ import { loadProfile, saveProfile, type Profile } from './profile.ts'
+ import { carry, craftExtra, earn, fromHub, gateStatus, heroEdge, learn, settleTime, toHub, unlearn, upgrade, type HeroEdge } from './rules.ts'
+@@ -63,10 +64,11 @@ let host: Stage2Host | null = null
+ let screen: BaseScreen | null = null
+ let hub: BaseHub | null = null
+ let queue: MatchQueue | null = null
++let campaign: CampaignMap | null = null
+ let side: SiegeSide = 'attacker'
+ 
+ /** `queued` until its match starts, then `running`; `over` stays for the end screen's buttons. */
+-let fight: { what: BaseFight; state: 'queued' | 'running' | 'over'; edge: HeroEdge } | null = null
++let fight: { what: BaseFight; state: 'queued' | 'running' | 'over'; edge: HeroEdge; mission?: CampaignMission } | null = null
+ let beat = 0
+ 
+ const faction = (): FactionId | null => loadBasesSave().faction
+@@ -78,7 +80,7 @@ function write(p: Profile, say?: string): void {
+   screen?.refresh(kept ? say : `${say ? `${say} ` : ''}This device does not keep saves: it lasts until the page closes.`)
+ }
+ 
+-const childOpen = (): boolean => !!hub?.isOpen || !!queue?.isOpen || !!host?.over?.()
++const childOpen = (): boolean => !!hub?.isOpen || !!queue?.isOpen || !!campaign?.isOpen || !!host?.over?.()
+ 
+ function theScreen(): BaseScreen {
+   return (screen ??= createBaseScreen({
+@@ -98,6 +100,7 @@ function theHub(): BaseHub {
+     onLaunchArena: launchArena,
+     onAttack: () => search('attacker'),
+     onDefend: () => search('defender'),
++    onCampaign: () => openCampaign(),
+     onClose: () => screen?.refresh(),
+     gateStatus: (own) => gateStatus(read(), host?.gate?.(own) ?? own),
+     reduceMotion: () => !!host?.reduceMotion(),
+@@ -124,19 +127,47 @@ function search(as: SiegeSide): void {
+   queue.open({ rating: getMatchBand(rating, lossStreak).target, faction: f })
+ }
+ 
++const campaignVault: CampaignVault = {
++  pay(gain) {
++    const { profile, added } = earn(read(), gain, 'Campaign')
++    write(profile)
++    return added
++  },
++  addShards: (n) => purse.change(n),
++}
++
++function openCampaign(mission?: CampaignMission): void {
++  const f = faction()
++  if (!f) return
++  campaign ??= createCampaignMap({
++    vault: campaignVault,
++    blocked: () => {
++      const own = faction() ?? 'stone'
++      const { level, title } = attackReadiness(gateStatus(read(), gateStatusOf(toHub(read(), own), own)).attack)
++      return level === 'blocked' ? title : null
++    },
++    onLaunch: (preset, m) => {
++      const own = faction()
++      if (own) void begin(siegeFight(read(), own, 'attacker', preset), m)
++    },
++    onClose: () => screen?.refresh(),
++  })
++  campaign.open(f, mission?.id)
++}
++
+ function launchArena(config: ArenaConfig): void {
+   if (canPlay(config)) return void begin(arenaFight(config, rng()))
+   hub?.finishArena('left')
+   screen?.refresh('Team battles are not open yet. Pick the 1v1 Duel or Free Training.')
+ }
+ 
+-async function begin(what: BaseFight): Promise<boolean> {
++async function begin(what: BaseFight, mission?: CampaignMission): Promise<boolean> {
+   if (!host?.idle()) {
+     hub?.finishArena('left')
+     screen?.refresh('Finish the match you are in first.')
+     return false
+   }
+-  const mine = (fight = { what, state: 'queued' as const, edge: heroEdge(read(), what.faction) })
++  const mine = (fight = { what, state: 'queued' as const, edge: heroEdge(read(), what.faction), mission })
+   const el = toElement(what.faction)
+   await host.launch(el, fightSetup(what, neighbours(el))).catch(() => {})
+   if (fight !== mine || fight.state !== 'queued') return true
+@@ -156,9 +187,15 @@ function settle(end: FightEnd): string {
+   const p = read()
+   const { profile, lines } = what.kind === 'arena' ? endArena(p, what, end, now, purse) : endSiege(p, what, end, now, purse, rng())
+   if (what.kind === 'arena') hub?.finishArena(end.outcome)
+-  const text = lines.join(', ')
+-  write(profile)
+-  return text
++  const { mission } = fight
++  if (!mission || what.kind !== 'siege') {
++    write(profile)
++    return lines.join(', ')
++  }
++  // (the same twelve bases again and again: a mission moves no trophies)
++  write({ ...profile, rating: p.rating })
++  const told = finishMission(mission, missionResult(end.outcome === 'win', end.seconds ?? 0, what.squads, end.fallen), campaignVault)
++  return [...told, ...lines.filter((l) => !l.startsWith('Trophies'))].join(', ')
+ }
+ 
+ /** A button of the base screen. */
+@@ -235,9 +272,10 @@ export const stage2 = {
+   dispose(): void {
+     hub?.destroy()
+     queue?.destroy()
++    campaign?.destroy()
+     screen?.destroy()
+     document.querySelector('.ebhub-foot [data-do="base"]')?.remove()
+-    host = hub = queue = screen = fight = look = null
++    host = hub = queue = campaign = screen = fight = look = null
+   },
+ 
+   /** The base screen, or one of its buildings (the test hook's door). False if nothing opened. */
+@@ -249,6 +287,7 @@ export const stage2 = {
+   close(): void {
+     hub?.close()
+     queue?.close()
++    campaign?.close()
+     screen?.close()
+   },
+ 
+@@ -319,10 +358,11 @@ export const stage2 = {
+   /** Back at the menu: a base fight that was left is settled, and the base opens again. */
+   home(left: FightEnd): boolean {
+     if (!fight || fight.state === 'queued') return false
+-    const { what } = fight
++    const { what, mission } = fight
+     const text = settle(left)
+     fight = null
+     if (host?.idle()) openScreen('grounds', text && (what.kind === 'siege' ? `You gave up the siege: ${text}.` : `${text}.`))
++    if (mission && screen?.isOpen) openCampaign(mission)
+     return true
+   },
+ 
+@@ -345,7 +385,7 @@ export const stage2 = {
+     const f = faction()
+     const profile = read()
+     return {
+-      open: !!screen?.isOpen, tab: screen?.tab ?? null, building: hub?.building ?? null, queue: !!queue?.isOpen,
++      open: !!screen?.isOpen, tab: screen?.tab ?? null, building: hub?.building ?? null, queue: !!queue?.isOpen, campaign: campaign?.isOpen ? campaign.mission : null,
+       fight: fight && { state: fight.state, kind: fight.what.kind, edge: fight.edge, what: fight.what },
+       faction: f && FACTION_NAMES[f], shards: purse.shards(), profile, state: toHub(profile, f ?? 'stone'),
+     }
+diff --git a/src/bases/integration/stage3/stage3.ts b/src/bases/integration/stage3/stage3.ts
+index 91a71d0..e82e1d0 100644
+--- a/src/bases/integration/stage3/stage3.ts
++++ b/src/bases/integration/stage3/stage3.ts
+@@ -460,11 +460,11 @@ export class Stage3 {
+   }
+ 
+   /** For the payout: how much of the base went down, and who of the player's own soldiers fell. */
+-  get outcome(): { destroyed: number; fallen: TroopCounts | undefined } {
++  get outcome(): { destroyed: number; fallen: TroopCounts | undefined; seconds: number } {
+     // (leaving the walk-up is no lost battle for anybody's soldiers)
+     if (!this.match.result) this.match.retreat()
+     const r = this.match.result as MatchResult
+-    return { destroyed: r.destroyed, fallen: r.fallen[this.side] }
++    return { destroyed: r.destroyed, fallen: r.fallen[this.side], seconds: r.stage1Time + r.stage2Time }
+   }
+ 
+   get page(): EndPage {
+diff --git a/src/bases/war-gate/war-gate-ui.ts b/src/bases/war-gate/war-gate-ui.ts
+index 76f0d55..27c15d7 100644
+--- a/src/bases/war-gate/war-gate-ui.ts
++++ b/src/bases/war-gate/war-gate-ui.ts
+@@ -7,6 +7,8 @@ import {
+ export interface WarGateProps extends GateCallbacks {
+   /** Where the overlay goes; the page's body by default. */
+   parent?: HTMLElement
++  /** The single-player campaign: with it the gate has a third button. The gate has closed (`onCancel`) before it is called. */
++  onCampaign?: () => void
+ }
+ 
+ export interface WarGate {
+@@ -59,6 +61,7 @@ const CSS = `
+ .ebwg-root .ebwg-go:active:enabled{transform:translateY(1px)}
+ .ebwg-root .ebwg-go:disabled{background:#3a332b;color:#b9ad93;cursor:default}
+ .ebwg-root .ebwg-cancel{flex:none;padding:0 18px;border:1px solid rgba(243,230,200,.35);background:transparent;font-size:16px}
++.ebwg-root .ebwg-campaign{margin-left:auto;border-color:#ffd166}
+ .ebwg-root button:focus-visible{outline:2px solid #f3e6c8;outline-offset:2px}
+ @media (min-width:901px) and (min-height:561px){
+   .ebwg-top{flex-direction:column;align-items:stretch;justify-content:flex-start;min-height:92px}
+@@ -170,7 +173,8 @@ export function createWarGate(props: WarGateProps): WarGate {
+ 
+   const head = make('div', 'ebwg-head')
+   const cancel = makeButton('ebwg-cancel', 'Back', () => { session?.cancel() })
+-  head.append(make('h2', '', 'Front War Gate'), cancel)
++  const campaign = props.onCampaign && makeButton('ebwg-cancel ebwg-campaign', 'Campaign', () => { if (session?.cancel()) props.onCampaign?.() })
++  head.append(make('h2', '', 'Front War Gate'), ...(campaign ? [campaign] : []), cancel)
+ 
+   const attack = makeSide('ebwg-attack', ['Squad', 'Trophies, win / lose', 'Wait for a rival'], 'Attack Enemy Base', () => { session?.attack() })
+   attack.art.innerHTML = ATTACK_SCENE
+@@ -222,7 +226,7 @@ export function createWarGate(props: WarGateProps): WarGate {
+   }
+ 
+   function trapTab(e: KeyboardEvent): void {
+-    const stops = [cancel, attack.go, ...stanceButtons, defend.go].filter((b) => !b.disabled)
++    const stops = [...(campaign ? [campaign] : []), cancel, attack.go, ...stanceButtons, defend.go].filter((b) => !b.disabled)
+     const at = stops.indexOf(document.activeElement as HTMLButtonElement)
+     e.preventDefault()
+     stops[at < 0 ? 0 : (at + (e.shiftKey ? stops.length - 1 : 1)) % stops.length].focus()
