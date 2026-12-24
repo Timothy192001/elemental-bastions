@@ -4,7 +4,6 @@
 // field and at walking speed (room.ts). Everything a page sends goes through `parsePresence` first.
 import { NET, cleanName } from '../../../net/protocol.ts'
 import { FACTION_IDS, clamp, type FactionId } from '../../core/index.ts'
-import type { HeroCustomization } from '../../hero/index.ts'
 
 /** Goes up whenever an old page and a new server would misunderstand each other. */
 export const PRESENCE_PROTOCOL = 1
@@ -26,12 +25,19 @@ export const PRESENCE = {
   grace: 8,
 } as const
 
+/** Swatch ids, as hero/'s `HeroCustomization` has them. (Written down again: that folder needs a page, the server has none.) */
+export interface PresenceLook {
+  skin: string
+  hair: string
+  accent: string
+}
+
 /** Somebody in the base, and where they stood when this was sent. */
 export interface PresenceWho {
   id: number
   name: string
   f: FactionId
-  look: HeroCustomization
+  look: PresenceLook
   /** the owner of this base */
   host: boolean
   x: number
@@ -44,7 +50,7 @@ export interface PresenceHello {
   v: number
   name: string
   f: FactionId
-  look: HeroCustomization
+  look: PresenceLook
   /** the place of an earlier connection ('' = a new visitor) */
   token: string
   /** the owner's proof that this is their base ('' = a visitor) */

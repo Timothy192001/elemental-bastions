@@ -7,8 +7,7 @@
 import type { Socket } from '../../../net/client.ts'
 import { CLOSE } from '../../../net/protocol.ts'
 import type { FactionId } from '../../core/index.ts'
-import type { HeroCustomization } from '../../hero/index.ts'
-import { PRESENCE, PRESENCE_PROTOCOL, roundTo, type PresenceClientMsg, type PresenceRefusal, type PresenceServerMsg, type PresenceWho } from './protocol.ts'
+import { PRESENCE, PRESENCE_PROTOCOL, roundTo, type PresenceClientMsg, type PresenceLook, type PresenceRefusal, type PresenceServerMsg, type PresenceWho } from './protocol.ts'
 import { Track, type Shown } from './track.ts'
 
 export type PresenceState = 'idle' | 'joining' | 'in' | 'reconnecting' | 'failed'
@@ -29,7 +28,7 @@ export interface Visitor extends Shown {
   readonly id: number
   readonly name: string
   readonly faction: FactionId
-  readonly look: Readonly<HeroCustomization>
+  readonly look: Readonly<PresenceLook>
   readonly host: boolean
 }
 /** Where the player is (`WalkerState` fits). */
@@ -47,7 +46,7 @@ export interface PresenceClientOptions {
   base: string
   name: string
   faction: FactionId
-  look?: HeroCustomization
+  look?: PresenceLook
   /** the owner's key to their own base */
   key?: string
   socket?: (url: string) => Socket
