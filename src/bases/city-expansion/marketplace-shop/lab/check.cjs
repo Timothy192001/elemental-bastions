@@ -18,9 +18,9 @@ async function run(browser, name) {
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon|404/.test(m.text())) errors.push(m.text()) })
   const load = async (q = '') => { await page.goto(LAB + q); await page.waitForFunction(() => window.marketLab) }
   const press = (key) => page.click(`[data-key="${key}"]`)
-  const line = () => page.textContent('.ebmk-say')
-  const purse = () => page.$$eval('.ebmk-purse b', (b) => b.map((x) => Number(x.textContent.replace(/,/g, ''))))
-  const card = (key) => page.$eval(`[data-key="${key}"]`, (b) => b.closest('.ebmk-card').innerText)
+  const line = () => page.textContent('.ebms-say')
+  const purse = () => page.$$eval('.ebms-purse b', (b) => b.map((x) => Number(x.textContent.replace(/,/g, ''))))
+  const card = (key) => page.$eval(`[data-key="${key}"]`, (b) => b.closest('.ebms-card').innerText)
   const shot = async (n) => { if (out) fs.mkdirSync(out, { recursive: true }), await page.screenshot({ path: `${out}/${name}-${n}.jpg`, type: 'jpeg', quality: 88 }) }
 
   await load(`?faction=${faction}&gold=800&essence=150&shards=30`)
@@ -28,17 +28,17 @@ async function run(browser, name) {
     await press(`tab:${tab}`)
     const r = await page.evaluate(() => {
       const wrong = []
-      const main = document.querySelector('.ebmk-main')
+      const main = document.querySelector('.ebms-main')
       if (main.scrollWidth > main.clientWidth) wrong.push('scrolls sideways')
       if (main.clientHeight < innerHeight * 0.45) wrong.push(`shelf only ${main.clientHeight} high`)
-      for (const b of document.querySelectorAll('.ebmk-root button')) {
+      for (const b of document.querySelectorAll('.ebms-root button')) {
         b.scrollIntoView({ block: 'nearest' })
         const q = b.getBoundingClientRect()
         if (q.height < 43.5 || q.width < 43.5) wrong.push(`${b.textContent} is ${q.width}x${q.height}`)
         if (b.scrollWidth > b.clientWidth + 1) wrong.push(`${b.textContent} is cut`)
         if (!b.contains(document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2))) wrong.push(`${b.textContent} is covered`)
       }
-      for (const e of document.querySelectorAll('.ebmk-card *, .ebmk-purse span')) if (e.getBoundingClientRect().right > innerWidth) wrong.push(`${e.textContent} runs off`)
+      for (const e of document.querySelectorAll('.ebms-card *, .ebms-purse span')) if (e.getBoundingClientRect().right > innerWidth) wrong.push(`${e.textContent} runs off`)
       main.scrollTop = 0
       return wrong
     })
@@ -59,10 +59,10 @@ async function run(browser, name) {
   say('what is refused says why and does nothing', /Needs Citadel Vault level 2/.test(blocked) && (await purse())[0] === 560, blocked)
   await press('tab:ammo')
   await press('many:max')
-  await page.click('.ebmk-card .ebmk-do >> nth=0')
+  await page.click('.ebms-card .ebms-do >> nth=0')
   say('as much ammunition as goes', /Bought 46 /.test(await line()), await line())
   await press('tab:looks')
-  await page.click('.ebmk-card .ebmk-do >> nth=0')
+  await page.click('.ebms-card .ebms-do >> nth=0')
   say('a look bought and put on', (await purse())[2] === 16 && /is yours, and on/.test(await line()), await line())
   await press('tab:sell')
   await press('many:1')
@@ -80,9 +80,9 @@ async function run(browser, name) {
   await page.keyboard.press('ArrowRight')
   say('arrow keys walk the shelves', await page.evaluate(() => window.marketLab.isOpen && document.activeElement.dataset.key === 'tab:buildings'))
   for (let i = 0; i < 9; i++) await page.keyboard.press('Tab')
-  say('Tab stays on the screen', await page.evaluate(() => !!document.activeElement.closest('.ebmk-root')))
+  say('Tab stays on the screen', await page.evaluate(() => !!document.activeElement.closest('.ebms-root')))
   await page.keyboard.press('Escape')
-  say('Escape closes it', await page.evaluate(() => !window.marketLab.isOpen && !document.querySelector('.ebmk-root').getClientRects().length))
+  say('Escape closes it', await page.evaluate(() => !window.marketLab.isOpen && !document.querySelector('.ebms-root').getClientRects().length))
 
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('full') }; window.marketLab.open('materials') })
   await press('many:1')

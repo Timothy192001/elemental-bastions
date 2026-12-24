@@ -5,7 +5,8 @@ import { city } from '../../../integration/city-details/index.ts'
 import { BaseWalker, WALKER, buildShapes, touching, type Shape } from '../../../walker/index.ts'
 import { createOnboardingTour, type OnboardingTour, type TourEnd } from '../index.ts'
 import { tourSpots } from '../onboardingSteps.ts'
-import type { BaseLayout } from '../../../layout/index.ts'
+import { CITY_SEED } from '../../../integration/city-details/plan.ts'
+import { starterBaseLayout } from '../../../layout/index.ts'
 
 // (the check finds its way about by what stops the walker)
 let shapes: Shape[] = []
@@ -56,7 +57,8 @@ city.init({
   reduceMotion: () => false,
   idle: () => true,
   walk: {
-    begin(root: HTMLElement, layout: BaseLayout) {
+    begin(root: HTMLElement) {
+      const layout = starterBaseLayout(faction, CITY_SEED)
       lab.spots = tourSpots(layout)
       lab.tour = createOnboardingTour({ layout, parent: root, onEnd: (how) => lab.ends.push(how) })
     },

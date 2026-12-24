@@ -23,7 +23,7 @@ world.scene.add(hero.root)
 const { layout } = world.plan
 const spots = yardSpots(layout)!
 const drills = createTrainingDrills({
-  hero, faction, layout, camera, parent: app, groundAt: (x, z) => world.groundAt(x, z),
+  hero, faction, layout, camera, parent: app, groundAt: world.floor.body,
   onClose: (at) => {
     Object.assign(walker.state, at)
     walker.orbit.yaw = at.yaw
@@ -32,7 +32,7 @@ const drills = createTrainingDrills({
 })
 const prompt = new WalkerPrompt(app, () => walker.tap())
 const walker: BaseWalker = new BaseWalker({
-  colliders: world.colliders(), points: withDrillPoint(world.plan.points, layout), spawn: layout.spawn, groundAt: world.groundAt,
+  colliders: world.colliders(), points: withDrillPoint(world.plan.points, layout), spawn: layout.spawn, groundAt: world.floor.body,
   onPrompt: prompt.show,
   onInteract: (zone) => {
     if (zone === DRILL_ZONE && drills.open(walker.state)) {

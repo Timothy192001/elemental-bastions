@@ -23,4 +23,4 @@ const PATHS: Readonly<Record<BuildingId | SaleId, string>> = {
 }
 
 export const iconSvg = (id: BuildingId | SaleId): string =>
-  `<svg class="ebmk-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[id]}"/></svg>`
+  `<svg class="ebms-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[id]}"/></svg>`

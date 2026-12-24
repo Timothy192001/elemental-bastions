@@ -1,4 +1,4 @@
-// The Marketplace's screen (prefix ebmk-): five shelves, one purse. It shows what `view` gives and hands every press to
+// The Marketplace's screen (prefix ebms-): five shelves, one purse. It shows what `view` gives and hands every press to
 // `act`; it holds no state of the player's. Every text on it comes from the game's own tables, never from a player.
 import { FACTION_COLORS, FACTION_NAMES, type FactionId, type Resources } from '../../core/index.ts'
 import { BUILDING_IDS, BUILDING_NAMES, type BuildingId } from '../../economy/upgrades/index.ts'
@@ -73,12 +73,12 @@ interface Button {
 
 // (aria-disabled, not `disabled`: that would throw the focus off the button the moment the gold runs out)
 const button = (b: Button): string =>
-  `<button type="button" class="ebmk-do" data-key="${b.key}" aria-label="${b.label}${b.no ? `: ${b.no}` : ''}"${b.no ? ' aria-disabled="true"' : ''}>${b.text}</button>`
+  `<button type="button" class="ebms-do" data-key="${b.key}" aria-label="${b.label}${b.no ? `: ${b.no}` : ''}"${b.no ? ' aria-disabled="true"' : ''}>${b.text}</button>`
 
 function card(o: { mark: string; name: string; have?: string; note: string; price: string; small?: string; button?: Button; on?: boolean }): string {
   const small = o.button?.no ? `<small class="no">${o.button.no}</small>` : o.small ? `<small>${o.small}</small>` : ''
-  return `<section class="ebmk-card${o.on ? ' on' : ''}">${o.mark}<div><h3>${o.name}</h3><p>${o.note}</p></div><span class="ebmk-have">${o.have ?? ''}</span>
-    <div class="ebmk-pay"><span>${o.price}${small}</span>${o.button ? button(o.button) : ''}</div></section>`
+  return `<section class="ebms-card${o.on ? ' on' : ''}">${o.mark}<div><h3>${o.name}</h3><p>${o.note}</p></div><span class="ebms-have">${o.have ?? ''}</span>
+    <div class="ebms-pay"><span>${o.price}${small}</span>${o.button ? button(o.button) : ''}</div></section>`
 }
 
 export function createShopModal(props: ShopModalProps): ShopModal {
@@ -90,31 +90,31 @@ export function createShopModal(props: ShopModalProps): ShopModal {
   let focusWas: HTMLElement | null = null
 
   const root = document.createElement('div')
-  root.className = 'ebmk-root'
+  root.className = 'ebms-root'
   root.hidden = true
   root.setAttribute('role', 'dialog')
   root.setAttribute('aria-modal', 'true')
   root.setAttribute('aria-label', 'Marketplace')
-  root.innerHTML = `<div class="ebmk-top"><h2>Marketplace</h2><div class="ebmk-purse"></div><button type="button" data-key="close">Close</button></div>
-    <div class="ebmk-tabs" role="tablist" aria-label="Shelves">${TAB_IDS.map((t) => `<button type="button" role="tab" id="ebmk-tab-${t}" aria-controls="ebmk-main" data-key="tab:${t}">${SHOP_TABS[t]}</button>`).join('')}</div>
-    <div class="ebmk-main" id="ebmk-main" role="tabpanel"></div><div class="ebmk-say" role="status"></div>`
-  const main = root.querySelector<HTMLElement>('.ebmk-main')!
-  const purse = root.querySelector<HTMLElement>('.ebmk-purse')!
-  const line = root.querySelector<HTMLElement>('.ebmk-say')!
+  root.innerHTML = `<div class="ebms-top"><h2>Marketplace</h2><div class="ebms-purse"></div><button type="button" data-key="close">Close</button></div>
+    <div class="ebms-tabs" role="tablist" aria-label="Shelves">${TAB_IDS.map((t) => `<button type="button" role="tab" id="ebms-tab-${t}" aria-controls="ebms-main" data-key="tab:${t}">${SHOP_TABS[t]}</button>`).join('')}</div>
+    <div class="ebms-main" id="ebms-main" role="tabpanel"></div><div class="ebms-say" role="status"></div>`
+  const main = root.querySelector<HTMLElement>('.ebms-main')!
+  const purse = root.querySelector<HTMLElement>('.ebms-purse')!
+  const line = root.querySelector<HTMLElement>('.ebms-say')!
   ;(props.parent ?? document.body).append(root)
 
   /** How many a press trades: the chosen number, or as many as go (at least 1, so the card can say why not). */
   const count = (most: number): number => (many === 'max' ? Math.max(1, most) : many)
 
   const bar = (text: string): string =>
-    `<div class="ebmk-bar"><p>${text}</p><div class="ebmk-many" role="group" aria-label="How many at once">${MANY.map((n) =>
+    `<div class="ebms-bar"><p>${text}</p><div class="ebms-many" role="group" aria-label="How many at once">${MANY.map((n) =>
       `<button type="button" data-key="many:${n}" aria-pressed="${n === many}">${n === 'max' ? 'Max' : `×${n}`}</button>`).join('')}</div></div>`
 
-  const grid = (cards: string[]): string => `<div class="ebmk-grid">${cards.join('')}</div>`
+  const grid = (cards: string[]): string => `<div class="ebms-grid">${cards.join('')}</div>`
 
   function buildings({ market }: ShopView): string {
-    return `<div class="ebmk-bar"><p>Materials from your store room can stand in for up to half of an upgrade's gold, at the full price you paid.</p>
-      <div class="ebmk-many"><button type="button" data-key="materials" aria-pressed="${useMaterials}">Use materials: ${useMaterials ? 'on' : 'off'}</button></div></div>` +
+    return `<div class="ebms-bar"><p>Materials from your store room can stand in for up to half of an upgrade's gold, at the full price you paid.</p>
+      <div class="ebms-many"><button type="button" data-key="materials" aria-pressed="${useMaterials}">Use materials: ${useMaterials ? 'on' : 'off'}</button></div></div>` +
       grid(BUILDING_IDS.map((id) => {
         const o = upgradeOffer(market, id, useMaterials)
         const level = market.profile.levels[id]
@@ -142,14 +142,14 @@ export function createShopModal(props: ShopModalProps): ShopModal {
 
   function looks({ market, faction, shards }: ShopView): string {
     const { cosmetics } = market.profile
-    return '<div class="ebmk-bar"><p>For your hero. Looks cost Cosmetic Shards, never gold or essence, and change nothing in a fight.</p></div>' +
+    return '<div class="ebms-bar"><p>For your hero. Looks cost Cosmetic Shards, never gold or essence, and change nothing in a fight.</p></div>' +
       grid(looksOf(faction).filter((l) => l.shards !== undefined || isUnlocked(cosmetics, l.id)).map((l) => {
         const on = isEquipped(cosmetics, l.id)
         const mine = isUnlocked(cosmetics, l.id)
         const price = l.shards ?? 0
         const short = price - shards
         return card({
-          mark: `<i class="ebmk-dot" style="background:${hex(l.swatch)}"></i>`, name: l.name, note: `${KIND_NAMES[l.kind]}. ${l.note}`, on,
+          mark: `<i class="ebms-dot" style="background:${hex(l.swatch)}"></i>`, name: l.name, note: `${KIND_NAMES[l.kind]}. ${l.note}`, on,
           price: on ? 'Worn' : mine ? 'Yours' : `${price} Shards`,
           button: mine
             ? { key: `look:${l.id}`, text: on ? 'Take off' : 'Put on', label: `${on ? 'Take off' : 'Put on'} ${l.name}` }
@@ -190,11 +190,11 @@ export function createShopModal(props: ShopModalProps): ShopModal {
     root.querySelector('h2')!.textContent = `${FACTION_NAMES[v.faction]} Marketplace`
     purse.innerHTML = `<span><b>${num(wallet.gold)}</b> / ${num(cap.gold)} gold</span><span><b>${num(wallet.essence)}</b> / ${num(cap.essence)} essence</span><span><b>${num(v.shards)}</b> Shards</span>`
     for (const t of TAB_IDS) {
-      const b = root.querySelector<HTMLElement>(`#ebmk-tab-${t}`)!
+      const b = root.querySelector<HTMLElement>(`#ebms-tab-${t}`)!
       b.setAttribute('aria-selected', String(t === tab))
       b.tabIndex = t === tab ? 0 : -1
     }
-    main.setAttribute('aria-labelledby', `ebmk-tab-${tab}`)
+    main.setAttribute('aria-labelledby', `ebms-tab-${tab}`)
     const at = main.scrollTop
     main.innerHTML = SHELVES[tab](v)
     main.scrollTop = at
@@ -202,7 +202,7 @@ export function createShopModal(props: ShopModalProps): ShopModal {
     if (held) (root.querySelector<HTMLElement>(`[data-key="${held}"]`) ?? tabButton()).focus({ preventScroll: true })
   }
 
-  const tabButton = (): HTMLElement => root.querySelector<HTMLElement>(`#ebmk-tab-${tab}`)!
+  const tabButton = (): HTMLElement => root.querySelector<HTMLElement>(`#ebms-tab-${tab}`)!
 
   function show(next: ShopTab): void {
     tab = next

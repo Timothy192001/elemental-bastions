@@ -3,7 +3,7 @@
 ![Computer, phone sideways, phone upright](preview.jpg)
 
 Walk up to a merchant's counter and a shop opens: building upgrades, wall cannon ammunition, looks, materials, and a shelf
-to sell on. CSS prefix `ebmk-`, z-index 40. **The game does not open it yet**: this step was to change no existing file.
+to sell on. CSS prefix `ebms-`, z-index 40. **The game does not open it yet**: this step was to change no existing file.
 The change that puts it in is ready:
 
 ```bash
@@ -74,5 +74,5 @@ The second needs `npm run dev` and trades in a real page on four screens. By eye
 `/src/bases/city-expansion/marketplace-shop/lab/?faction=tide&gold=800&essence=150&shards=30&tab=sell` (it overwrites this
 browser's base save).
 
-Still to do, in files that were off limits: the test into `npm test` (`package.json`); the folder, `ebmk-` and
+Still to do, in files that were off limits: the test into `npm test` (`package.json`); the folder, `ebms-` and
 `elemental-bases-market-v1` into `CLAUDE.md`.

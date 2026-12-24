@@ -75,7 +75,7 @@
        }
        // each door
 -      const points = { army: '.ebtr-root', blacksmith: '.ebbs-root', arena: '.ebag-root', 'war-gate': '.ebwg-root', base: '.ebst-root' }
-+      const points = { army: '.ebtr-root', blacksmith: '.ebbs-root', arena: '.ebag-root', 'war-gate': '.ebwg-root', base: '.ebst-root', market: '.ebmk-root' }
++      const points = { army: '.ebtr-root', blacksmith: '.ebbs-root', arena: '.ebag-root', 'war-gate': '.ebwg-root', base: '.ebst-root', market: '.ebms-root' }
        const seen = new Set()
        for (const [label, x, z] of await page.evaluate(() => window.__bastions.cityPoints())) {
          await page.evaluate(([x, z]) => { window.__bastions.cityWarp(x, z, 0); window.__bastions.cityRun(0.2) }, [x, z])
