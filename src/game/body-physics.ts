@@ -13,7 +13,7 @@ export const BODY = {
    *  softly) */
   lean: { push: 0.0105, brake: 0.0062, side: 0.0072, most: 0.17, sideMost: 0.27 },
   /** the trunk by speed: sat up a little at a jog, laid into a sprint (radians, + = forward) */
-  posture: { jog: -0.07, sprint: 0.045 },
+  posture: { jog: -0.02, sprint: 0.026 },
   /** uphill the body leans into the slope, downhill it sits back (radians per metre risen a metre; at most) */
   slope: { up: 0.3, down: 0.22, most: 0.15 },
   /** a landing: the fall that is hardly felt and the one that takes the body all the way down (m/s), the least it shows,

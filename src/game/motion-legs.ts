@@ -663,6 +663,7 @@ export class Legs {
   /** where the balls of both feet are shown (figure space: left x, y, z, right x, y, z), after `update` */
   readonly balls = new Float32Array(6)
   private readonly j = makeJoints()
+  private readonly clearance = new Float32Array(2)
   private readonly soles: Soles
   private readonly drop: Spring = { x: 0, v: 0 }
   private readonly swayX: Spring = { x: 0, v: 0 }
@@ -813,6 +814,7 @@ export class Legs {
     }
     this.fresh = false
     this.hips(pose, w, hipX, hipZ)
+    if (w.kind === GAIT) this.reachDown()
     for (let i = 0; i < 2; i++) {
       const b = LEG_BONES[i]
       const a = b.foot * 3
@@ -1031,14 +1033,39 @@ export class Legs {
     const ball = y + t[1] + G[12] - gx * (t[0] + G[11]) - gz * (t[2] + G[13])
     const toe = y + G[21] - gx * G[20] - gz * G[22]
     const low = Math.min(heel, ball, toe)
-    const deep = w.kind === CLIP ? 0.006 : 0.002
-    const fix = Math.max(0, (w.kind === AIR ? under : 0) - low - deep)
+    const fix = Math.max(0, (w.kind === AIR ? under : 0) - low)
     // a foot that stands is brought down onto the ground when the blend leaves it hanging
     const hang = f.held && low > 0 ? Math.max(0, low - (w.kind === CLIP ? 0.012 : 0.002)) : 0
     springTo(f.hang, hang, 0.09, dt)
+    const settle = Math.min(f.hang.x, Math.max(0, low))
+    this.clearance[i] = Math.max(0, low - settle)
     t[0] += x
-    t[1] += y + f.gy + fix - Math.min(f.hang.x, Math.max(0, low))
+    t[1] += y + f.gy + fix - settle
     t[2] += z
+  }
+
+  /** The sprint clips have long suspended strides. Reach down with the nearer boot
+   * before the final sole correction, so the entire trunk doesn't drop a handspan
+   * between steps. Shorten only the free leg's reach as it extends. */
+  private reachDown(): void {
+    const P = this.j.pos
+    for (let i = 0; i < 2; i++) {
+      if (this.feet[i].held) continue
+      const low = this.clearance[i]
+      const down = Math.max(0, low - 0.012) * ramp(this.clearance[1 - i] - low, -0.25, 0)
+      if (down < 1e-4) continue
+      const t = TARGET[i]
+      const hip = LEG_BONES[i].thigh * 3
+      t[1] -= down
+      const x = t[0] - P[hip]
+      const z = t[2] - P[hip + 2]
+      const reach = this.rest.leg * LEGS.drop.reach
+      const span = Math.sqrt(Math.max(0.04, reach * reach - (P[hip + 1] - t[1]) ** 2))
+      const k = Math.min(1, span / (Math.hypot(x, z) || 1))
+      const shorten = (1 - k) * ramp(down, 0, 0.14)
+      t[0] -= x * shorten
+      t[2] -= z * shorten
+    }
   }
 
   /** Lower the hips so that both legs reach, and let them follow the feet at rest. */

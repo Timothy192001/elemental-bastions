@@ -46,10 +46,10 @@ export class CharacterFlair {
     const w = this.of(cap, element)
     const drive = cap.animator.motion
     w.yaw = yaw
-    const posed = !!drive && w.stance.update(dt, drive.body, busyBody(s, w.hits))
+    if (drive) w.stance.update(dt, drive.body, busyBody(s, w.hits))
+    cap.animator.groundBoots(dt, s)
     w.hits = s.hits
     if (!w.rig || !drive || cap.animator.lite) return
-    if (posed) cap.root.updateMatrixWorld(true)
     const e = cap.root.matrixWorld.elements
     const g = AIR.calm + AIR.gust * gustAt(e[12], e[14], this.time)
     this.wind.x = WIND.dirX * g + s.gustX

@@ -1,7 +1,26 @@
 import assert from 'node:assert/strict'
-import { GROUNDING, bootLook, bridgeLength, groundBounce, hueToward, partDark, pressure, shadowOffset, type RGB } from './grounding.ts'
+import { GROUNDING, bootLook, soleShift, bridgeLength, groundBounce, hueToward, partDark, pressure, shadowOffset, type RGB } from './grounding.ts'
 
 const { ankle, ball, boot } = GROUNDING
+
+// Each clearance is relative to its own patch of ground, including on a step.
+// Check the lower boot after lifting both by the same world-space correction.
+for (const hz of [30, 60, 120]) {
+  let previous = 0
+  for (const [left, right] of [[-0.12, 0.04], [0.12, -0.008], [0.03, 0.06], [0.2, 0.09], [0, 0]]) {
+    const shift = soleShift(left, right, true, previous, 1 / hz)
+    const height = Math.min(left, right) + shift
+    assert.ok(height >= 0 && height < 0.01)
+    assert.equal(shift, soleShift(right, left, true, previous, 1 / hz))
+    previous = shift
+  }
+  const landing = soleShift(-0.07, 0.1, true, 0, 1 / hz)
+  assert.ok(landing >= 0.07, 'no penetration on first contact')
+  const easing = soleShift(-0.065, 0.1, true, landing, 1 / hz)
+  assert.ok(easing < landing && easing > soleShift(-0.065, 0.1, true, 0, 1 / hz))
+  assert.equal(soleShift(0.3, 0.4, false, landing, 1 / hz), 0, 'leave a jump in the air')
+  assert.ok(soleShift(-0.01, 0.4, false, 0, 1 / hz) >= 0.01, 'clear a rising slope in flight')
+}
 
 // a boot flat on the ground is as dark as it gets, crisp, and even from heel to toe
 {

@@ -25,7 +25,7 @@ export const DRIVE = {
   /** how much a clip may be slowed or hurried on its way to the strike; past that its lead-in is cut or it waits */
   pace: [0.7, 1.7],
   /** a strike swings into the blow and settles out of it: this much faster at the blow than at the ends */
-  whip: 0.3,
+  whip: 0.42,
   /** an exported clip whose wind-up would be cut by more than this share leaves the kata to play, which strikes early */
   rushed: 0.45,
   /** above this speed (m/s) an arm move leaves the legs to the walk, wholly by the second number */

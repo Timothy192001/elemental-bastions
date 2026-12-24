@@ -144,7 +144,7 @@ class Walk {
       })
       if (!whole) return
       const walker = new BaseWalker({
-        colliders: this.world.colliders(), points: this.world.plan.points, spawn,
+        colliders: this.world.colliders(), points: this.world.plan.points, spawn, groundAt: this.world.plan.heightAt,
         onPrompt: (p) => this.prompt.show(p),
         onInteract: (zoneId) => this.enter(zoneId),
       })
@@ -235,7 +235,7 @@ class Walk {
     placeWalker(walker, hero?.root ?? NOBODY, this.camera)
     if (hero) {
       walker.locomotion(hero.state)
-      hero.state.baseY = 0
+      hero.state.groundAt = world.plan.heightAt
       hero.update(dt, 0)
     }
     if (this.pin) {
