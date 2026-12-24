@@ -1,0 +1,43 @@
+# Lessons learned
+
+What earlier sessions paid for, one line each. Read it before you start; the rules it grew into are the playbook in
+`AGENTS.md`.
+
+**Adding one.** When you fix a bug or a bottleneck that has come back, or that the next session could walk into again,
+add one line at the end of its section, in the same PR as the fix:
+
+`- YYYY-MM-DD: what goes wrong and why -> what to do instead (file, test or PR that shows it)`
+
+Only what you have seen and checked, never a guess. Look first whether a line already says it, and make that one better.
+If two PRs both add a line, keep both. A lesson that a test can hold belongs in a test too; name it in the line.
+
+## Plugins and parallel work
+
+- 2026-12-24: sessions working at once collided in `src/game/game.ts` -> a feature is a folder with a `register.ts`, found by its path (#241).
+- 2026-12-24: the registry only logs a bad default export, so a typo ships as a feature that is silently missing -> `tests/feature-plugins.vitest.ts` checks every folder in `npm test`.
+- 2026-12-24: feature PRs left "add my test to `package.json`" to whoever merges, and nobody did: eight test files in `src/features/` never ran in CI -> whoever merges a wave adds the lines its PRs ask for.
+- 2026-12-24: of two script keys with one name in `package.json` only the last counts, silently -> look for the name before you add it.
+
+## Phone screens
+
+- 2026-12-24: a button placed a fixed way up from the page's edge ends up under a row that has grown to two lines -> lay it out from its neighbour, not from the edge (#241, `tools/shots/menu-overlap.cjs`).
+- 2026-12-24: controls that were clear at 844x390 lay over each other at 390x844, and buttons added soon after did it again -> measure both, on every screen you touch (#249, `tools/visual-critic/`).
+- 2026-12-24: a panel's `keydown` listener left on after closing blocks walking -> capture phase while open, removed on close; try WASD after closing.
+
+## Speed
+
+- 2026-12-24: anything that changes a shader's program key in a match (number of lights, shadows on or off, a new material) freezes phones -> keep lights in the scene at intensity 0, compile in the warm-up (`tools/shots/tier-switch.cjs` must count 0).
+- 2026-12-24: two `onBeforeCompile` materials with the same function text share one program, and one of them gets the wrong look -> give each its own `customProgramCacheKey`.
+- 2026-12-24: triangles without area, once lit, are white-hot squares under the bloom -> drop them when building geometry (`solidOnly` in `src/game/bending-crag.ts`).
+
+## Random numbers
+
+- 2026-12-24: an extra draw from a shared random stream moves everything placed after it -> a new kind of thing gets a seeded stream of its own (`bloomRand` in `src/game/nature.ts`).
+
+## Tests and tools
+
+- 2026-12-24: headless Chromium may not run `requestAnimationFrame` while a script waits, so a still clock proves nothing -> step the game with `__bastions.advanceSim(seconds)`.
+- 2026-12-24: importing `vitest` anywhere in `src` brings in `@types/node`, whose `assert` narrows types and breaks the typecheck of the plain node tests -> Vitest files live in `tests/`, as `*.vitest.ts`.
+- 2026-12-24: Vitest 4 crashes npm 10 on install ("reading 'edgesOut'"), and CI has npm 10 -> stay on Vitest 3.2 until that is gone.
+- 2026-12-24: a test whose imports use constructor parameter properties fails under `--experimental-strip-types` -> run that one with `--experimental-transform-types`.
+- 2026-12-24: two files in `src` that both `declare global { ... lab }` break the typecheck -> set `window.lab` with a cast.
