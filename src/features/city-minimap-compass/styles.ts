@@ -30,6 +30,9 @@ const CSS = `
 .ebcx-on .ebgd-root .ebgd-hint{top:var(--ebcx-under)!important}
 .ebcx-on.ebcs-touring .ebtt-card{top:calc(var(--ebcx-row) + 52px)!important}
 body:has(.ebcx-on) .ebcs-say{top:calc(var(--ebcx-under) + 4px)!important}
+@media (min-width:601px){.ebcx-on.ebcs-touring .ebtt-card{top:calc(var(--ebcx-under) + 4px)!important}}
+/* the tour tells how to walk itself */
+.ebcx-on.ebcs-touring .ebct-hint{display:none}
 /* (a little to the left: the waypoint's chip under the map reaches further in than the map) */
 @media (min-width:601px) and (max-width:950px){.ebcx-on .ebgd-root .ebgd-hint{left:calc(50% - 62px);max-width:calc(100vw - 2*(var(--ebcx-size) + 58px + max(10px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px))))!important}}
 @media (min-width:1000px) and (min-height:560px){.ebcx-on{--ebcx-size:136px}}
