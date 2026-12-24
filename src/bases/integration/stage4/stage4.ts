@@ -2,6 +2,7 @@
 // the player is away, the title screen's way into the base, the guide for new players, and a second copy of the save.
 // game.ts calls `stage4` and nothing else of this folder: `init` once, `ready` when the loading screen lifts, `update`
 // every frame, `dispose` to take it all off the page.
+import type { ModeId } from '../../../game/modes.ts'
 import type { Crowd } from '../../../game/crowd.ts'
 import type { Socket } from '../../../net/client.ts'
 import { duelServer } from '../../../net/config.ts'
@@ -38,6 +39,7 @@ export interface Stage4Host {
   /** nothing may pop up now */
   busy(): boolean
   openSettings(): void
+  openMode(mode: ModeId, faction: FactionId): void
   /** what other players call this one */
   name(): string
   /** the stance chosen at the War Gate */
@@ -241,7 +243,12 @@ export const stage4 = {
     host = h
     addStyles()
     const healed = heal()
-    menu = mountBasesMenu(h.menu, { enterBase, openSettings: () => h.openSettings(), reduceMotion: () => h.reduceMotion() })
+    menu = mountBasesMenu(h.menu, {
+      enterBase,
+      openMode: (mode, faction) => h.openMode(mode, faction),
+      openSettings: () => h.openSettings(),
+      reduceMotion: () => h.reduceMotion(),
+    })
     const b = document.createElement('button')
     b.type = 'button'
     b.className = 'ebs4-link'

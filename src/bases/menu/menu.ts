@@ -1,7 +1,8 @@
 // The title screen of Elemental Bases: the name, Continue / New game, the modes and Settings. It lies over the live main
 // menu (src/hub), whose fighter stays in the picture; "Modes" takes it away and shows that menu whole, and "Home" there
 // brings it back. It never enters a base or opens Settings by itself: the host does.
-import { FACTION_COLORS, FACTION_IDS, toElement, type FactionId } from '../core/index.ts'
+import { MODE_ORDER, MODES, type ModeId } from '../../game/modes.ts'
+import { FACTION_COLORS, FACTION_IDS, FACTION_NAMES, toElement, type FactionId } from '../core/index.ts'
 import { createFactionPicker, emblemSvg, type FactionPicker } from '../factions/picker/index.ts'
 import { loadBasesSave, writeBasesSave } from '../factions/save/index.ts'
 import { applyBrand, GAME_NAME, TAGLINE } from './brand.ts'
@@ -12,6 +13,7 @@ export interface BasesMenuHost {
   /** Into the base. `fresh`: a new game, so forget what the page still holds of an older base. False: it did not open. */
   enterBase(faction: FactionId, o: { fresh: boolean }): boolean | void
   openSettings(): void
+  openMode(mode: ModeId, faction: FactionId): void
   reduceMotion?(): boolean
 }
 
@@ -38,11 +40,33 @@ export function mountBasesMenu(menu: HTMLElement, host: BasesMenuHost): BasesMen
   root.setAttribute('aria-modal', 'true')
   root.setAttribute('aria-label', GAME_NAME)
   root.innerHTML = `<div class="ebmn-col"><h1>${GAME_NAME}</h1><p class="ebmn-tag">${TAGLINE}</p>
-    <div class="ebmn-signs" aria-hidden="true">${FACTION_IDS.map((f) => `<span data-sign="${f}" style="--e:${hex(FACTION_COLORS[f].accent)}">${emblemSvg(f)}</span>`).join('')}</div>
+    <div class="ebmn-signs" role="group" aria-label="Preview hero and choose a classic match faction"></div>
     <p class="ebmn-line" role="status"></p>
-    <div class="ebmn-acts"></div></div>`
+    <div class="ebmn-acts"></div>
+    <section class="ebmn-classic" aria-labelledby="ebmn-classic-heading">
+      <h2 id="ebmn-classic-heading">Classic matches</h2>
+      <div class="ebmn-games"></div>
+    </section></div>`
   const line = root.querySelector<HTMLElement>('.ebmn-line')!
   const acts = root.querySelector<HTMLElement>('.ebmn-acts')!
+
+  // The preview follows the hub selection. Changing it never rewrites a base.
+  const signs = root.querySelector<HTMLElement>('.ebmn-signs')!
+  const choice = (f: FactionId) => menu.querySelector<HTMLButtonElement>(`.ebhub-els [data-el="${toElement(f)}"]`)
+  const selected = () => FACTION_IDS.find(f => choice(f)?.getAttribute('aria-checked') === 'true') ?? 'flame'
+  for (const f of FACTION_IDS) {
+    const b = button(`hero-${f}`, FACTION_NAMES[f], () => choice(f)?.click())
+    b.style.setProperty('--e', hex(FACTION_COLORS[f].accent))
+    b.innerHTML = `${emblemSvg(f)}${FACTION_NAMES[f]}`
+    signs.append(b)
+  }
+
+  const classic = root.querySelector<HTMLElement>('.ebmn-classic')!
+  const games = root.querySelector<HTMLElement>('.ebmn-games')!
+  for (const id of MODE_ORDER) {
+    const label = id === 'duel' ? '1v1 Duel' : MODES[id].name
+    games.append(button(`classic-${id}`, label, () => host.openMode(id, selected())))
+  }
 
   let asking = false
   let drawn = ''
@@ -60,6 +84,8 @@ export function mountBasesMenu(menu: HTMLElement, host: BasesMenuHost): BasesMen
 
   /** Draw what the save says now; nothing to do while it says the same. */
   function refresh(): void {
+    const hero = selected()
+    for (const b of signs.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.act === `hero-${hero}`))
     const save = loadBasesSave()
     const key = `${asking} ${saveLine(save)}`
     if (key === drawn) return
@@ -67,11 +93,11 @@ export function mountBasesMenu(menu: HTMLElement, host: BasesMenuHost): BasesMen
     if (save.faction !== faction) {
       faction = save.faction
       // the fighter on the stage puts on the new faction
-      if (faction) menu.querySelector<HTMLElement>(`.ebhub-els [data-el="${toElement(faction)}"]`)?.click()
+      if (faction) choice(faction)?.click()
     }
     root.style.setProperty('--c', faction ? hex(FACTION_COLORS[faction].accent) : '#e2b84a')
-    for (const s of root.querySelectorAll<HTMLElement>('[data-sign]')) s.classList.toggle('on', s.dataset.sign === faction)
     line.textContent = asking ? `Start over? This base is lost for good: ${saveLine(save)}. Coins, looks and mode records stay.` : saveLine(save)
+    classic.hidden = asking
     const list = asking ? [] : menuActs(save)
     acts.className = `ebmn-acts${asking ? ' two' : list.length === 3 ? ' pair' : ''}`
     acts.replaceChildren(
@@ -163,7 +189,7 @@ export function mountBasesMenu(menu: HTMLElement, host: BasesMenuHost): BasesMen
   const watch = new MutationObserver(() => {
     if (isOpen() && document.body.dataset.state === 'menu') refresh()
   })
-  watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-state', 'hidden'] })
+  watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-state', 'hidden', 'aria-checked'] })
 
   menu.prepend(root)
   open()

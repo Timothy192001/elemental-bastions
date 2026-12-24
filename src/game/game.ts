@@ -1934,7 +1934,9 @@ export class Game {
       },
       onBack: () => {
         this.menu.classList.remove('ebq-open')
-        document.querySelector<HTMLButtonElement>(`#choices .choice[data-mode="${this.setupPanel?.mode ?? this.setup.mode}"]`)?.focus({ preventScroll: true })
+        const mode = this.setupPanel?.mode ?? this.setup.mode
+        const back = this.menu.classList.contains('ebmn-on') ? `[data-act="classic-${mode}"]` : `#choices .choice[data-mode="${mode}"]`
+        this.menu.querySelector<HTMLButtonElement>(back)?.focus({ preventScroll: true })
       },
       // Trial 2: the character dropped into the game (V68.glb), or one picked on this device
       character: {
@@ -1987,6 +1989,7 @@ export class Game {
     // the title screen, online sieges, the defense while away, the guide and the save's copy (Stage 4)
     stage4.init({
       menu: this.menu,
+      openMode: (mode, faction) => this.openMode(mode, toElement(faction)),
       reduceMotion: () => this.reduceMotion,
       idle: () => this.phase === 'menu' && !this.launching,
       busy: () => this.phase !== 'menu' || this.launching || loadingUp() || this.overlayOpen() || !!document.querySelector('.ebi'),
