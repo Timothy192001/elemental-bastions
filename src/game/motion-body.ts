@@ -263,16 +263,16 @@ export class MotionBody {
       this.graph.refresh()
     }
     this.graph.update(dt, input, place)
-    this.write(this.graph.pose)
+    this.write(this.graph.pose, this.graph.loose)
     this.root.position.set(0, this.graph.lift, 0)
   }
 
   /** The pose on the bones, fingers apart (`writeFingers`). */
-  write(pose: Pose): void {
+  write(pose: Pose, loose = 0): void {
     // (a copy: the graph blends on from its own pose, not from what the arms were given here)
     const r = this.shown
     r.set(pose.rot)
-    easeArms(r, this.rest)
+    easeArms(r, this.rest, loose)
     for (let i = 1; i < FINGER_START; i++) this.bones[i]?.quaternion.set(r[i * 4], r[i * 4 + 1], r[i * 4 + 2], r[i * 4 + 3])
     // loose cloth is posed from where it rests on this body
     const c = this.rest.cloth
