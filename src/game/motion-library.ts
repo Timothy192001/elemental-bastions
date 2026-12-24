@@ -16,6 +16,7 @@ import { makePose } from './motion-pose.ts'
 import { BONE, BONE_COUNT, FINGER_START, type RigRest } from './motion-rig.ts'
 import { EXTRAS, extraFor, guessRole, idleRole, isRole, roleById, ROLES, twinRole, type ExtraId, type RoleId } from './motion-roles.ts'
 import type { ClipMark, Manifest, ManifestClip, MotionClip, MotionLibrary } from './motion-types.ts'
+import { CALM_CLIP, calmClip } from './calm-stance.ts'
 import { makePoundClip, makeSlamClip } from './seismic-slam-clip.ts'
 import { POUND_CLIP } from './pound-pose.ts'
 import { SLAM_CLIP, SLAM_FRAME } from './seismic-slam-move.ts'
@@ -437,6 +438,7 @@ export function buildLibrary(rest: RigRest, sources: readonly LibrarySource[], m
         m = motionClip(shown(fit(c, e.rest), rest, role), rest, { role, from: e.from, strike: null, ...factsFor(e, c.duration) })
       } else if (isRole(name.replace(/~mirror$/i, ''))) m = get(name.replace(/~mirror$/i, '') as RoleId)
       else if (key === SLAM_CLIP.toLowerCase()) m = blow(makeSlamClip, frameTime(SLAM_FRAME.land))
+      else if (key === CALM_CLIP.toLowerCase()) m = motionClip(calmClip(get('walk.f').clip, rest), rest, { ...known(get('walk.f'), null), strike: 0, fx: [] })
       else if (key === POUND_CLIP.toLowerCase()) m = blow(makePoundClip, 0)
       else {
         const s = SIGNATURE_CLIPS.find((o) => o.name.toLowerCase() === key)

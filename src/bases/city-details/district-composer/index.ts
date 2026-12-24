@@ -10,6 +10,7 @@ export {
   PROP_RADIUS,
   boxesFor,
   collectColliders,
+  distanceToRoad,
   planCity,
   resolveBlueprint,
   validateBlueprint,

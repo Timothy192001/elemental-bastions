@@ -100,6 +100,8 @@ export interface MotionInput {
   guard: boolean
   /** bending the knees to jump: about to leave the ground */
   crouch?: boolean
+  /** at home, nobody to fight (the city): it stands and walks at ease, tall, and starts and stops without a lunge */
+  calm?: boolean
   /** the direction to look, against the way the body faces (radians; + = left, + = up) */
   lookYaw: number
   lookPitch: number
@@ -144,6 +146,8 @@ export interface MotionGraph {
   readonly lift: number
   /** what it is doing, for tests and the lab: `idle`, `loco`, `start`, `stop`, `pivot`, `air`, `move:earth.wall`... */
   readonly state: string
+  /** how much the arms only hang and swing now (0..1): somebody at ease (arm-bend.ts) */
+  readonly loose: number
   /** the clip that leads the upper body this tick, and its second (effects an export marks go off by this) */
   readonly shown: { clip: MotionClip | null; t: number }
   /** how far the body's own travel should carry the figure this tick, in its own space: left, up, forward (m), yaw.

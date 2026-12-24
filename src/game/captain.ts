@@ -242,6 +242,8 @@ export interface CaptainState {
   // Where the player looks relative to the body (radians, + = to the figure's left), and terrain
   // height under a world point for planting the feet (both optional: bots skip them).
   lookYaw: number
+  /** at home, nobody to fight: stands and walks at ease (the motion library's bodies) */
+  calm?: boolean
   groundAt: ((x: number, z: number) => number) | null
   baseY: number
   // Bending: holding a charge, a one-tick cast (a kata clip name, '' = none) and the seconds until
