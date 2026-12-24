@@ -48,6 +48,8 @@ export const MATCH = {
   breachAt: 9,
   toPlace: 5,
   stamina: { max: 100, back: 6 },
+  /** A player's squads with nothing to do look for work this often. */
+  idle: 3,
   /** The computer looks at the siege this often. */
   look: 0.25,
   /** Blows on the hero by a soldier. */
@@ -329,6 +331,8 @@ export class SiegeMatch {
     this.readScene()
     const res = issueCommand(this.commander, this.scene, r)
     if (res.ok) {
+      if (this.o.player === 'attacker') for (const id of res.squads) this.told.set(id, r)
+      if (this.o.player === 'attacker') this.last = r
       for (const id of res.squads) {
         const b = this.bands.get(id)
         if (b) b.channel = null
@@ -339,6 +343,33 @@ export class SiegeMatch {
       } else if (!r.squads) focusTurret(this.counter, this.counterField, null)
     }
     return res
+  }
+
+  /** What the player last told each squad, and anybody. */
+  private readonly told = new Map<string, CommandRequest>()
+  private last: CommandRequest | null = null
+  private idleT = 0
+
+  /**
+   * A player has a fight of their own: a squad does not stand about for want of a word. One that comes up from the
+   * reserve does as the last order said; one that has carried its order to attack out goes for the wall.
+   */
+  private carryOn(dt: number): void {
+    if (this.o.player !== 'attacker' || !this.last || this.stage !== 'outer') return
+    this.idleT += dt
+    if (this.idleT < MATCH.idle) return
+    this.idleT = 0
+    for (const s of this.scene.squads) {
+      const o = this.commander.orders.get(s.id)
+      if (o && o.task !== 'hold') continue
+      const mine = this.told.get(s.id)
+      const r = mine ?? this.last
+      if (r.command === 'regroup' || r.command === 'scatter' || (mine && r.command === 'follow-hero')) continue
+      const again: CommandRequest = mine ? { command: 'attack-wall', squads: [s.id] } : { ...r, squads: [s.id] }
+      const res = issueCommand(this.commander, this.scene, again)
+      if (!res.ok && !mine) issueCommand(this.commander, this.scene, { command: 'attack-wall', squads: [s.id] })
+      this.told.set(s.id, again)
+    }
   }
 
   /** Inside the walls an order is a place to go. */
@@ -477,6 +508,7 @@ export class SiegeMatch {
     this.think(dt)
     this.readScene()
     for (const e of stepCommands(this.commander, this.scene, dt)) this.tell('commands', e)
+    this.carryOn(dt)
     this.stepDefence(dt)
     for (const b of this.of('attack')) this.lead(b)
     for (const b of this.of('defend')) this.guide(b)

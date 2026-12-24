@@ -58,7 +58,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   const phase = () => page.evaluate(() => document.body.dataset.state)
   // (nothing is drawn while the clock runs: the software renderer takes a second a frame)
   const step = (s) => page.evaluate((n) => { const b = window.__bastions; b.filmLook(true); const t = performance.now(); b.advanceSim(n); return performance.now() - t }, s)
-  const drawn = async (n) => { await page.evaluate(() => window.__bastions.filmLook(false)); await frames(n) }
+  const drawn = async (n) => { await page.evaluate(() => window.__bastions.playOut(2.5, 1 / 30)); await page.evaluate(() => window.__bastions.filmLook(false)); await frames(n) }
   const frames = (n) => page.evaluate((k) => new Promise((done) => { const f = () => (k-- > 0 ? requestAnimationFrame(f) : done()); f() }), n)
   await page.goto(url)
   await page.waitForFunction(() => window.__bastions && document.getElementById('boot').hidden, null, { polling: 200 })

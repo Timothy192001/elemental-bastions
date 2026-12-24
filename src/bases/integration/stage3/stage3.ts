@@ -99,7 +99,7 @@ export function siegeOf(f: SiegeFight, levels: { walls: number; turrets: number 
 }
 
 /** A turret's shot is made for a squad: what of a blow the player's hero feels, and the most of their health at once. */
-export const HERO = { taken: 0.7, most: 0.22 } as const
+export const HERO = { taken: 0.35, most: 0.18 } as const
 
 export interface EndPage { kicker: string; title: string; body: string; rows: { label: string; value: string }[] }
 
