@@ -59,3 +59,10 @@ box.set(HUB_KEY, '{')
 assert.deepEqual(readChoice(), start)
 
 console.log('hub: ok')
+
+// on a phone held sideways the elements stand on top of the row under them, however tall it gets ("Gale" lay over "Your
+// Base" while they stood a fixed way up from the page's edge); measured in the built game by tools/shots/menu-overlap.cjs
+const { readFileSync } = (await import('node:fs' as string)) as { readFileSync(path: URL, how: string): string }
+const low = readFileSync(new URL('./hub.ts', import.meta.url), 'utf8').split('@media (max-height:500px){')[1].split('\n}')[0]
+assert.match(low, /\.ebhub-foot\{position:relative\}/)
+assert.match(low, /\.ebhub-els\{position:absolute;[^}]*bottom:calc\(100% \+ \d+px\)/)
