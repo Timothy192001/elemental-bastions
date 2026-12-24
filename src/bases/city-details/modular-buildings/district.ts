@@ -5,7 +5,7 @@ import { makeRng, type FactionId } from '../../core/index.ts'
 import type { Point } from '../../layout/geometry.ts'
 import { metaOf, partMaterial, releaseShape, setGlow, solidsAt, takeShape, type BuildingMeta } from './building.ts'
 import { DETAILS, resolveSpec, specKey, type BuildingOptions, type BuildingSpec, type PrefabId } from './spec.ts'
-import { glowMaterial } from './surfaces.ts'
+import { clothClock, glowMaterial } from './surfaces.ts'
 import type { BuildingTheme } from './themes.ts'
 
 export interface DistrictLot {
@@ -132,8 +132,10 @@ export class BuildingDistrict extends THREE.Group {
     })
   }
 
-  /** Call now and then (every frame is fine) with the camera's place in the world: distant buildings get plainer models. */
-  update(eye: THREE.Vector3): void {
+  /** Call now and then (every frame is fine) with the camera's place in the world: distant buildings get plainer models.
+   *  With a clock (seconds) their cloth stirs in the wind. */
+  update(eye: THREE.Vector3, time?: number): void {
+    if (time !== undefined) clothClock.value = time
     this.worldToLocal(this.eye.copy(eye))
     for (const b of this.batches) {
       let changed = false

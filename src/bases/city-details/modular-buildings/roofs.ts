@@ -1,7 +1,7 @@
 // Roofs: hollow slopes with turned-up corners, rafters under the eaves, rolled hips, stacked ridges and end ornaments.
 import type { BuildingTheme } from './themes.ts'
 import type { V2, V3 } from './mesh-kit.ts'
-import { emblemOutline, mix, type Site } from './fittings.ts'
+import { emblemOutline, mix, wallPanel, windowIn, type Hole, type Site } from './fittings.ts'
 
 export type RoofKind = 'hip' | 'gable' | 'hall' | 'spire'
 
@@ -259,6 +259,42 @@ export function skirtRoof(s: Site, w: number, d: number, y: number, back: number
   for (let i = 1; i < line.length; i++) k.bar('roof', [line[i - 1], line[i]], 0.2, 0.2, t.ridge, { bevel: 0.05 })
   k.shade = kept
   return r.y + h
+}
+
+/** A dormer looking along +z out of a roof whose walls end at y: its own little gable over a lit window, `deep` enough to
+ *  run into the slope behind it. */
+export function dormer(s: Site, x: number, y: number, z: number, w = 1.5, high = 1.3, deep = 3.4): void {
+  const { k, t } = s
+  const kept = k.shade
+  k.shade = null
+  k.at(x, y, z, 0, () => {
+    const hw = w / 2
+    const peak = hw * (0.55 + t.pitch * 0.5)
+    const eave = hw + 0.3
+    const drop = (0.3 / hw) * peak
+    const hole: Hole = { shape: t.window === 'round' ? 'octagon' : t.window, x: 0, y: 0.36, w: w - 0.62, h: high - 0.42 }
+    wallPanel(s, 'plaster', -hw, hw, 0, high, t.plaster, hole)
+    windowIn(s, hole, { sill: k.far ? 'none' : 'stone', lit: 0.9 })
+    k.face('plaster', [[-hw, high, 0], [hw, high, 0], [0, high + peak, 0]], [0, 0, 1], t.plaster, 0.92)
+    for (const e of [-1, 1]) {
+      k.face('plaster', [[e * hw, 0, 0], [e * hw, high, 0], [e * hw, high, -deep], [e * hw, 0, -deep]], [e, 0, 0], t.plaster, 0.85)
+      const low: V3 = [e * eave, high - drop, 0.32]
+      const top: V3 = [0, high + peak, 0.32]
+      const long = deep + 0.32
+      const run = Math.hypot(eave, peak + drop)
+      k.grid('roof', k.far ? 1 : 4, k.far ? 1 : 3, (u, f) => [e * eave * (1 - f), high - drop + (peak + drop) * f + 0.12, 0.32 - u * long], (u, f) => [u * long, f * run], [e, 1, 0], t.roof, (_u, f) => 0.86 + 0.14 * f)
+      if (k.far) continue
+      k.face('wood', [low, top, [0, top[1], -deep], [e * eave, low[1], -deep]], [-e, -1, 0], t.timber, 0.6)
+      k.face('wood', [[low[0], low[1], 0.32], [low[0], low[1] + 0.12, 0.32], [low[0], low[1] + 0.12, -deep], [low[0], low[1], -deep]], [e, 0, 0], t.timber)
+      k.bar('wood', [[low[0] + e * 0.04, low[1] - 0.02, 0.33], [0, top[1] + 0.02, 0.33]], 0.08, 0.24, t.timber, { ends: true, bevel: 0.02 })
+      k.box('wood', e * (hw - 0.07), 0, 0.04, 0.16, high, 0.12, t.timber, { bevel: 0.03, flat: true })
+    }
+    k.bar('roof', [[0, high + peak + 0.16, 0.42], [0, high + peak + 0.16, -deep]], 0.26, 0.2, t.ridge, { bevel: 0.06, ends: true })
+    if (k.far) return
+    k.box('wood', 0, high - 0.08, 0.05, w, 0.16, 0.14, t.timber, { bevel: 0.03, under: true, flat: true })
+    if (!k.level) k.at(0, high + peak * 0.42, 0.06, 0, () => k.plate('metal', emblemOutline(t.emblem, 0.15), 0, 0.05, t.metal))
+  })
+  k.shade = kept
 }
 
 /** A lean-to roof against the wall z = 0: `w` wide, `out` deep, its top at y, falling by `h`. Returns the eave's height. */

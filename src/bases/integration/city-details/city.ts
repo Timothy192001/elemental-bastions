@@ -355,7 +355,7 @@ export class CityWorld {
       if (wasOpen !== this.gateOpen) this.onColliders?.()
     }
     walls.update(this.time)
-    houses.update(eye)
+    houses.update(eye, this.time)
     props.update(this.time, camera)
     if (this.current === 'city') this.flora.update(dt, look.wind * 0.6)
     landmarks.update(dt)
