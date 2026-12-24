@@ -1,7 +1,7 @@
 // The walkable city (src/bases/integration/city-details) in the built game (npm run build first). PASS / FAIL: its door
 // in the main menu, every module in the scene, walking, the War Gate, a building's screen and back, leaving.
-// env: ROOT (dist), FACTION (tide), PHONE=1 (844x390 touch; PORTRAIT=1 upright), OUT=<folder> (pictures), QUALITY, TIME, VIEWS=a,b (only
-// these pictures, no checks)
+// env: ROOT (dist), FACTION (tide), PHONE=1 (844x390 touch; PORTRAIT=1 upright), OUT=<folder> (pictures), QUALITY,
+// TIME, VIEWS=a,b (only these pictures, no checks), SIDE=city (the pictures in the Giant City; else the outpost)
 const { chromium } = require('playwright')
 const http = require('http')
 const fs = require('fs')
@@ -31,6 +31,8 @@ const VIEWS = {
   citadel: { from: [-1.5, 2.6, -11], to: [1, 6, -34] },
   yards: { from: [8, 6, -4], to: [25, 0.6, -17] },
   outer: { from: [3, 4.2, 43], to: [-8, 2, 66] },
+  homes: { from: [-forge * 12, 3, 28], to: [-forge * 24, 3.2, 33] },
+  lodge: { from: [5, 3, -22], to: [-1, 3.6, -34] },
   close: { from: [forge * 17.9, 1.6, 14.9], to: [forge * 20.6, 1.2, 13] },
 }
 
@@ -56,7 +58,7 @@ const VIEWS = {
   const shot = async (n) => {
     if (!env.OUT) return
     fs.mkdirSync(env.OUT, { recursive: true })
-    await page.screenshot({ path: path.join(env.OUT, `${faction}-${n}${phone ? (env.PORTRAIT ? '-upright' : '-phone') : ''}.jpg`), type: 'jpeg', quality: 84 })
+    await page.screenshot({ path: path.join(env.OUT, `${faction}-${env.SIDE ? env.SIDE + '-' : ''}${n}${phone ? (env.PORTRAIT ? '-upright' : '-phone') : ''}.jpg`), type: 'jpeg', quality: 84 })
   }
   const frames = (n) => page.evaluate((k) => new Promise((go) => { const f = () => (k-- > 0 ? requestAnimationFrame(f) : go()); f() }), n)
   const show = async (n) => {
@@ -90,6 +92,7 @@ const VIEWS = {
     await page.evaluate(() => window.__bastions.cityHold(true))
     await page.waitForTimeout(700)
     if (env.VIEWS) await page.evaluate(() => document.querySelector('.ebct-hint').remove())
+    if (env.VIEWS && env.SIDE === 'city') await page.click('.ebct-top [data-do="city"]')
     if (env.VIEWS) for (const n of env.VIEWS.split(',')) await show(n)
     else {
       say('the hero is there, in their own city', i.hero && i.citizens >= 8, JSON.stringify({ hero: i.hero, citizens: i.citizens }))
