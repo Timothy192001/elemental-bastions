@@ -2,6 +2,7 @@
 // the player is away, the title screen's way into the base, the guide for new players, and a second copy of the save.
 // game.ts calls `stage4` and nothing else of this folder: `init` once, `ready` when the loading screen lifts, `update`
 // every frame, `dispose` to take it all off the page.
+import type { ModeId } from '../../../game/modes.ts'
 import type { Crowd } from '../../../game/crowd.ts'
 import type { Socket } from '../../../net/client.ts'
 import { duelServer } from '../../../net/config.ts'
@@ -15,7 +16,7 @@ import { createQueueScreen, hearQueue, type QueueScreen, type SearchLink, type S
 import { getMatchBand } from '../../matchmaking/rating/index.ts'
 import { mountBasesMenu, type BasesMenu } from '../../menu/index.ts'
 import { SIEGE_PROTOCOL } from '../../online/index.ts'
-import { createBaseGuide, guidePoints, type BaseGuide } from '../../onboarding/index.ts'
+import { createBaseGuide, type BaseGuide } from '../../onboarding/index.ts'
 import type { SiegeTier } from '../../perf/index.ts'
 import type { StanceId } from '../../war-gate/index.ts'
 import { city, type CityHost } from '../city-details/index.ts'
@@ -38,6 +39,7 @@ export interface Stage4Host {
   /** nothing may pop up now */
   busy(): boolean
   openSettings(): void
+  openMode(mode: ModeId, faction: FactionId): void
   /** what other players call this one */
   name(): string
   /** the stance chosen at the War Gate */
@@ -182,7 +184,7 @@ function guideKey(e: KeyboardEvent): void {
 }
 
 const walk: NonNullable<CityHost['walk']> = {
-  begin(root, layout) {
+  begin(root, points) {
     const b = document.createElement('button')
     b.type = 'button'
     b.dataset.do = 'defense'
@@ -190,7 +192,7 @@ const walk: NonNullable<CityHost['walk']> = {
     b.addEventListener('click', () => void defense?.open())
     root.querySelector('[data-do="base"]')?.before(b)
     guide = createBaseGuide({
-      points: guidePoints(layout),
+      get points() { return points() },
       faction: () => loadBasesSave().faction,
       openFactionPicker: () => openFactionPicker({ reduceMotion: host?.reduceMotion() }),
       reduceMotion: () => !!host?.reduceMotion(),
@@ -241,7 +243,12 @@ export const stage4 = {
     host = h
     addStyles()
     const healed = heal()
-    menu = mountBasesMenu(h.menu, { enterBase, openSettings: () => h.openSettings(), reduceMotion: () => h.reduceMotion() })
+    menu = mountBasesMenu(h.menu, {
+      enterBase,
+      openMode: (mode, faction) => h.openMode(mode, faction),
+      openSettings: () => h.openSettings(),
+      reduceMotion: () => h.reduceMotion(),
+    })
     const b = document.createElement('button')
     b.type = 'button'
     b.className = 'ebs4-link'

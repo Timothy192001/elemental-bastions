@@ -5,7 +5,7 @@ import { FACTION_IDS, FACTION_NAMES, makeRng, type FactionId } from '../../core/
 import { basePlacements, CENTERPIECE, type LandmarkPlacements } from '../../city-details/banners-emblems-water/index.ts'
 import { FACTION_CITY_BLUEPRINTS, duplicateBlueprintWithOverrides, type CityBlueprint, type DensityTier } from '../../city-details/district-composer/index.ts'
 import { siteFromLayout, type FloraSite } from '../../city-details/flora-foliage/index.ts'
-import { cityGroundPlan, cityHeight, citySolids, groundTheme, type CityGroundPlan } from '../../city-details/ground-cobbles-paths/index.ts'
+import { cityGroundPlan, citySolids, groundTheme, type CityGroundPlan } from '../../city-details/ground-cobbles-paths/index.ts'
 import { cityPlaces, type CityPlaces } from '../../city-details/lighting-atmosphere/index.ts'
 import { SMITH, starterCitizenWaypoints, type CitizenWaypoint } from '../../city-details/living-citizens/index.ts'
 import type { DistrictLot, PrefabId } from '../../city-details/modular-buildings/index.ts'
@@ -76,7 +76,7 @@ export function cityLots(layout: BaseLayout): DistrictLot[] {
   const lots: DistrictLot[] = [
     { prefab: 'watch-gate-annex', x: 0, z: -34, yaw: 0, floors: 5 },
     // mirrored on the far side, so its workshop wing always lies away from the anvil
-    { prefab: 'craftsman-guildhall', x: forge * 31, z: mid, yaw: inward(forge), variant: forge < 0 ? 1 : 0 },
+    { prefab: 'craftsman-guildhall', x: forge * 31, z: mid, yaw: inward(forge), variant: forge < 0 ? 1 : 0, floors: 3 },
   ]
   for (const side of [-1, 1]) {
     lots.push(
@@ -147,6 +147,7 @@ export function cityProps(layout: BaseLayout, taken: Taken, seed: number, ground
 
   const anvil = middleOf(layout.solids.find((s) => s.id === 'anvil')!)
   put('anvil', anvil.x, anvil.z, (f * Math.PI) / 2, 0, true)
+  put('barrel', f * 22.05, anvil.z + 1.9, 0, 1) // open water barrel beside the quenching stone
   put('quench-trough', f * 20.6, anvil.z + 1.9, 0)
   put('weapon-rack', f * 17.2, anvil.z + 2.6, Math.PI)
   put('armor-rack', f * 24.2, anvil.z + 2.2, Math.PI)
@@ -246,8 +247,10 @@ export const isFaction = (v: unknown): v is FactionId => (FACTION_IDS as readonl
 
 export function planCityDetails(faction: FactionId, seed: number = CITY_SEED): CityPlanFull {
   const layout = starterBaseLayout(faction, seed)
-  const ground = cityGroundPlan(faction, seed, groundTheme(faction).channel, { layout })
-  const heightAt = (x: number, z: number): number => cityHeight(ground, x, z)
+  const ground = cityGroundPlan(faction, seed, groundTheme(faction).channel, { layout, canalsAt: [], plazaSteps: 0 })
+  ground.roads = []
+  ground.plaza.balustrade = false
+  const heightAt = (): number => 0
   const taken = new Taken(layout)
 
   const lots = cityLots(layout)
@@ -265,15 +268,13 @@ export function planCityDetails(faction: FactionId, seed: number = CITY_SEED): C
   /** The layout as the next module should see it: with all that stands by now. */
   const seen = (): BaseLayout => ({ ...layout, solids: [...stays, ...taken.shapes.map((area, i): Solid => ({ id: `taken-${i}`, zone: 'spawn-plaza', area, height: 2 }))] })
 
-  const at = basePlacements(seen())
-  const lift = <T extends { x: number; z: number; y?: number }>(p: T): T => ({ ...p, y: heightAt(p.x, p.z) })
-  const landmarks: LandmarkPlacements = {
-    centerpiece: at.centerpiece && lift(at.centerpiece),
-    guardians: at.guardians.map(lift),
-    war: at.war.map(lift),
-    pennants: at.pennants.map(lift),
-    buntings: at.buntings.map((b) => ({ ...b, y: heightAt(b.x, b.z) })),
+  // Reserve the archery lanes and forge canopy supports before scattering props and trees.
+  const yard = zoneOf(layout, 'training-ground').centre
+  taken.add(corners(Math.sign(yard.x) * 33.8, yard.z, 0, -1, 1, -5, 5))
+  for (const u of [-1, 1]) for (const v of [-1, 1]) {
+    taken.add(ring(hearth.x - f * 1.95 + u * 3.1, hearth.z + v * 3.25, 0.38))
   }
+  const landmarks = basePlacements(seen())
   if (landmarks.centerpiece) taken.add(ring(landmarks.centerpiece.x, landmarks.centerpiece.z, CENTERPIECE.reach))
   for (const p of landmarks.guardians) taken.add(ring(p.x, p.z, 1.1))
   for (const p of [...landmarks.war, ...landmarks.pennants]) taken.add(ring(p.x, p.z, 0.35, 6))
@@ -281,14 +282,15 @@ export function planCityDetails(faction: FactionId, seed: number = CITY_SEED): C
   const props = cityProps(layout, taken, seed, heightAt)
 
   const own = cityPlaces(seen(), seed)
+  // Keep trees off the plaza.
+  taken.add(ring(0, 2, 14.5, 24))
   const places: CityPlaces = {
     ...own,
     fires: [
-      ...own.fires.map((p) => (p.kind === 'lantern' ? { ...p, y: heightAt(p.x, p.z) } : p)),
+      ...own.fires,
       { id: 'forge-hearth', kind: 'hearth', x: hearth.x, y: 0, z: hearth.z, yaw: (-f * Math.PI) / 2, scale: 1, phase: 3 },
     ],
     vents: [{ x: hearth.x + f * 0.32, y: 5.7, z: hearth.z, scale: 1 }],
-    plaza: { ...own.plaza, y: heightAt(own.plaza.x, own.plaza.z) },
   }
   for (const p of places.fires) if (p.kind === 'lantern') taken.add(ring(p.x, p.z, 0.4, 6))
 
@@ -303,4 +305,33 @@ export function planCityDetails(faction: FactionId, seed: number = CITY_SEED): C
     ],
     taken: taken.shapes,
   }
+}
+
+/** The markets have different counters. Keep the workers and the crossing routes with their stalls. */
+export function outpostWaypoints(plan: CityPlanFull): CitizenWaypoint[] {
+  let vendor = 0
+  const points = plan.waypoints.map((w) => {
+    if (w.role === 'merchant') {
+      const i = vendor++
+      return { ...w, x: i % 2 ? 3.6 : -3.6, z: i < 2 ? 1.38 : -1.38, yaw: i < 2 ? 0 : Math.PI }
+    }
+    if (w.id.startsWith('cross-front')) return { ...w, x: Math.sign(w.x) * 9 }
+    // Two extra corners carry the route past the far side of the stalls.
+    if (w.id === 'cross-back') return { ...w, links: ['market-west', 'market-east'] }
+    if (w.id.startsWith('plaza-')) return { ...w, x: Math.sign(w.x) * 8.5 }
+    if (w.id.startsWith('merchant-')) return { ...w, x: Math.sign(w.x) * 12, z: 5 + (w.z - 7) * 0.3 }
+    return w
+  })
+  return [
+    ...points,
+    { id: 'market-west', activity: 'pass', x: -9, z: -6, links: ['cross-front-1'] },
+    { id: 'market-east', activity: 'pass', x: 9, z: -6, links: ['cross-front1'] },
+  ]
+}
+
+export function outpostLots(plan: CityPlanFull): DistrictLot[] {
+  return [
+    { prefab: 'barracks-lodge', x: 0, z: -33.6 },
+    ...plan.lots.filter((lot) => lot.prefab === 'craftsman-guildhall').map((lot) => ({ ...lot, floors: 2 })),
+  ]
 }

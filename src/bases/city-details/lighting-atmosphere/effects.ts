@@ -31,6 +31,8 @@ export interface AirUniforms {
   uSmokeK: THREE.IUniform<number>
   uCam: THREE.IUniform<THREE.Vector3>
   uDrift: THREE.IUniform<THREE.Vector3>
+  uClimate: THREE.IUniform<THREE.Vector3>
+  uFloor: THREE.IUniform<number>
   uMote: THREE.IUniform<THREE.Color>
   /** amount, glow, size, mist share. */
   uMoteK: THREE.IUniform<THREE.Vector4>
@@ -61,6 +63,8 @@ export function airUniforms(noise: THREE.Texture, windYaw: number): AirUniforms 
     uSmokeK: { value: 1 },
     uCam: { value: new THREE.Vector3() },
     uDrift: { value: new THREE.Vector3() },
+    uClimate: { value: new THREE.Vector3() },
+    uFloor: { value: 0 },
     uMote: color(),
     uMoteK: { value: new THREE.Vector4() },
     uBeam: { value: new THREE.Vector3(0, 1, 0) },
@@ -332,7 +336,7 @@ export function makeMotes(u: AirUniforms, count: number, seed: number): THREE.Me
   for (let i = 0; i < count; i++) {
     home.push(rnd() * MOTE_BOX.x, rnd() * MOTE_BOX.y, rnd() * MOTE_BOX.z)
     // the first number decides who is mist: spread evenly, so the share holds at any count
-    salt.push((i + 0.5) / count, rnd(), rnd(), rnd())
+    salt.push((0.5 + i * 0.618034) % 1, rnd(), rnd(), rnd())
   }
   const m = material(
     'city-motes',
@@ -342,6 +346,8 @@ export function makeMotes(u: AirUniforms, count: number, seed: number): THREE.Me
     attribute vec4 aSalt;
     uniform vec3 uCam;
     uniform vec3 uDrift;
+    uniform vec3 uClimate; // flame, tide, gale
+    uniform float uFloor;
     uniform vec4 uMoteK;
     varying vec2 vP;
     varying float vMist;
@@ -355,6 +361,8 @@ export function makeMotes(u: AirUniforms, count: number, seed: number): THREE.Me
       float w = uTime * (0.35 + aSalt.y * 0.5) + aSalt.z * 6.28;
       vec3 sway = vec3(sin(w), sin(w * 0.7 + 2.0) * 0.6, cos(w * 0.9)) * (0.25 + aSalt.w * 0.5);
       vec3 p = aHome + uDrift + sway;
+      p.y -= uClimate.y * uTime * (0.52 + aSalt.w * 0.53);
+      p.x += uClimate.z * uTime * aSalt.y;
       p.xz = mod(p.xz - uCam.xz + box.xz * 0.5, box.xz) - box.xz * 0.5;
       p.y = mod(p.y, box.y);
       // out before the box's edge, so nothing appears or vanishes in view
@@ -365,19 +373,21 @@ export function makeMotes(u: AirUniforms, count: number, seed: number): THREE.Me
       edge *= smoothstep(0.0, 0.012, abs(aSalt.x - uMoteK.w));
       p.xz += uCam.xz;
       // mist keeps to the ground, and does not climb
-      p.y = mix(p.y, 0.35 + aSalt.y * 0.7, vMist);
+      p.y = mix(p.y, 0.35 + aSalt.y * 0.7, vMist) + uFloor;
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
       float d = length(mv.xyz);
       float size = mix(uMoteK.z * (0.55 + aSalt.w * 0.9), 3.4 + aSalt.w * 2.6, vMist);
-      mv.xy += position.xy * vec2(size, size * mix(1.0, 0.34, vMist));
+      float ribbon = uClimate.z * step(0.86, aSalt.y) * (1.0 - vMist);
+      mv.xy += position.xy * mix(vec2(size, size * mix(1.0, 0.34, vMist)), vec2(2.7, 0.32), ribbon);
       float twinkle = 0.55 + 0.45 * sin(uTime * (1.4 + aSalt.y * 2.6) + aSalt.z * 40.0);
-      vLevel = edge * mix(twinkle * smoothstep(0.7, 1.8, d), 0.15 * smoothstep(3.0, 9.0, d), vMist);
+      vLevel = edge * mix(twinkle * smoothstep(0.7 + 2.3 * ribbon, 1.8 + 5.2 * ribbon, d), 0.15 * smoothstep(3.0, 9.0, d), vMist);
       vClear = clearOf(d);
       gl_Position = projectionMatrix * mv;
     }`,
     /* glsl */ `
     uniform vec4 uMoteK;
     uniform vec3 uMote;
+    uniform vec3 uClimate;
     uniform vec3 uSunCol;
     uniform vec3 uSky;
     varying vec2 vP;
@@ -389,11 +399,24 @@ export function makeMotes(u: AirUniforms, count: number, seed: number): THREE.Me
       vec3 light = uSunCol * 0.3 + uSky * 0.6;
       if (vMist > 0.5) {
         float n = texture2D(uNoise, vP * vec2(0.22, 0.12) + vSalt.xy + uTime * 0.012).r;
-        float a = smoothstep(1.0, 0.1, r) * smoothstep(0.25, 0.75, n);
+        float a = (1.0 - smoothstep(0.1, 1.0, r)) * smoothstep(0.25, 0.75, n);
         paint(mix(uFog, uMote * light, 0.35), a * vLevel * min(1.0, uMoteK.x * 1.6), 0.0);
         return;
       }
-      float spot = smoothstep(1.0, 0.0, r);
+      if (uClimate.z > 0.5 && vSalt.x >= 0.86) {
+        float curl = vP.y - 0.36 * sin(4.0 * vP.x + vSalt.y * 25.0 - uTime);
+        float line = 1.0 - smoothstep(0.0, 0.115, abs(curl));
+        float wake = 1.0 - smoothstep(0.0, 0.24, abs(curl - 0.32 * vP.x));
+        paint(uMote, (line + 0.35 * wake) * (1.0 - vP.x * vP.x) * vLevel * 0.29, 0.54);
+        return;
+      }
+      float spot = 1.0 - smoothstep(0.0, 1.0, r);
+      if (uClimate.y > 0.5) {
+        float crystal = 1.0 - smoothstep(0.02, 0.13, min(abs(vP.x), abs(vP.y)));
+        paint(uMote, spot * vLevel * (0.75 + crystal * 0.45), 0.27);
+        return;
+      }
+      spot = mix(spot, 1.0 - smoothstep(0.0, 1.0, length(vP * vec2(1.7, 1.0))), uClimate.x);
       vec3 c = uMote * mix(light, vec3(3.2), uMoteK.y);
       paint(c, spot * spot * vLevel * min(1.0, uMoteK.x * 1.5), uMoteK.y);
     }`,

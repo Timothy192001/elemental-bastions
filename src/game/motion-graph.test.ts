@@ -357,6 +357,35 @@ for (const name in scenes)
   assert.equal(runs['cast into cast into cast 60'].states.length, 5)
 }
 
+// Base walk, jog, Shift and Trial 2 sprint. Measure the final skeleton, including
+// the start clip, over several strides with each source of clips.
+for (const speed of [1.4, 3.9, 3.9 * 1.32, SPRINT]) {
+  const f = new Fighter(60)
+  f.go(0.4).set({ sprint: speed === SPRINT, ready: 0 })
+  let opposite = 0
+  let samples = 0
+  for (let n = 0; n < 150; n++) {
+    f.tick(0, 1, speed, 0)
+    const p = f.joints.pos
+    const delta = (a: number, b: number, axis: number) => p[a * 3 + axis] - p[b * 3 + axis]
+    const pitch = Math.atan2(delta(BONE.neck, BONE.pelvis, 2), delta(BONE.neck, BONE.pelvis, 1)) * DEG
+    assert.ok(Math.abs(pitch) < (n < 30 ? 13 : 7), `${speed} m/s: pitch ${pitch} at frame ${n}`)
+    if (n === 20) assert.equal(f.g.state, 'loco', 'out of the starting drive')
+    if (n < 40 || speed < 3) continue
+    for (const [arm, elbow, wrist] of [[BONE.armL, BONE.foreL, BONE.handL], [BONE.armR, BONE.foreR, BONE.handR]]) {
+      const a = [0, 1, 2].map((i) => delta(elbow, arm, i))
+      const b = [0, 1, 2].map((i) => delta(wrist, elbow, i))
+      const bend = Math.acos(a.reduce((v, x, i) => v + x * b[i], 0) / (Math.hypot(...a) * Math.hypot(...b))) * DEG
+      assert.ok(bend > 80 && bend < 100 && Math.abs(a[0]) < 0.08, `compact elbow at ${speed}: ${bend} degrees`)
+    }
+    const knees = delta(BONE.calfL, BONE.calfR, 2)
+    if (Math.abs(knees) < 0.2) continue
+    samples++
+    if (knees * delta(BONE.handL, BONE.handR, 2) < 0) opposite++
+  }
+  if (speed >= 3) assert.ok(samples > 40 && opposite > samples * 0.9, `opposite swing at ${speed}: ${opposite}/${samples}`)
+}
+
 // ---- a planted move is its clip: the same pose to a degree, its feet where the clip puts them
 {
   const p = makePose()

@@ -50,13 +50,9 @@ export interface SkyLook {
   lampsOn?: boolean
   // The far land's brightness (backdrop.ts FAR_LOOK: the skyline's colours are unlit). Default 1.
   farDim?: number
-  // Cloud shape in the sky shader (clear midday's cumulus). Defaults keep every other sky as it was:
-  // `cloudEdge` 0.3 (how soft a cloud's edge is: smaller = crisper puffs), `cloudAlpha` 0.8 (how solid),
-  // `cloudLift` 0 (added to the cloud noise where the sky runs two noise layers (phones), which otherwise
-  // show about a third of a desktop's clouds).
+  // Cloud edge softness and opacity.
   cloudEdge?: number
   cloudAlpha?: number
-  cloudLift?: number
 }
 
 export const SKIES: Record<TimeOfDay, SkyLook> = {
@@ -117,7 +113,6 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     haze: 0.08,
     cloudEdge: 0.14,
     cloudAlpha: 0.95,
-    cloudLift: 0.0625,
     // the far ridges' colours are unlit and were made for a low sun: in full daylight they stand as sunlit forest
     // and pale blue mountains, not a dark wall round the field
     farDim: 2.4,
@@ -151,7 +146,6 @@ export const SKIES: Record<TimeOfDay, SkyLook> = {
     farDim: 1.7,
     cloudEdge: 0.16,
     cloudAlpha: 0.92,
-    cloudLift: 0.05,
   },
   // Dawn mist: a pale sun just over the hills on the other side, pink-gold horizon, thick low mist.
   dawn: {

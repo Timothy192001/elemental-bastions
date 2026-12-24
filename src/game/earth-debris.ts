@@ -175,6 +175,9 @@ export class EarthDebris {
           vec3 up = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
           vec3 amb = mix(uGndCol * 0.55, uSkyCol, clamp(dot(n, up) * 0.5 + 0.55, 0.0, 1.0));
           vec3 col = vCol * (amb * 0.42 + uSunCol * (lit * 0.92 + thru * 0.5)) * (0.72 + 0.5 * lump);
+          // Low, rolling dust has a sunlit leading edge and a shaded core.
+          float fringe = smoothstep(0.0, 0.23, dense) * (1.0 - smoothstep(0.23, 0.52, dense));
+          col += vec3(0.49, 0.28, 0.105) * fringe * (lit + thru) * (1.0 - vS.x);
           gl_FragColor = vec4(col, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -245,6 +248,8 @@ export class EarthDebris {
           vec3 col = vCol * (mix(uGndCol * 0.5, uSkyCol * 0.62, n.y * 0.5 + 0.5) + uSunCol * s * 1.15) * (0.8 + 0.2 * vK.y);
           // a splinter of stone flashes as it turns; soil does not
           col += uSunCol * vK.x * pow(max(dot(n, normalize(uSunW + v)), 0.0), 40.0) * 0.5;
+          float rim = pow(1.0 - clamp(dot(v, n), 0.0, 1.0), 3.0);
+          col += uSunCol * rim * vK.x * (0.09 + 0.38 * s);
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

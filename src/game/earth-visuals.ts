@@ -5,6 +5,7 @@
 // Dust and pebbles are earth-debris.ts, the broken ground ground-fracture.ts, the stone's fine detail stone-shade.ts.
 import { powerCount } from './move-power.ts'
 import * as THREE from 'three'
+import { VfxPool } from './vfx-pool.ts'
 import type { FxBus } from './fx.ts'
 import { EARTH, bounce, chunkScale, dustFromGround, gritFromGround, rockTint, share, spikeHeight, spikeLife, spikeOpen, spikeSpot, type EarthTier } from './earth-fx.ts'
 import { constructOn, tall, wide } from './construct-look.ts'
@@ -104,6 +105,10 @@ ${STONE_PARS}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = ebTilt(normal, -vViewPosition, ebSt.x * ebNear * (1.0 - 0.7 * ebSoil));`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        // The fresh side of a split catches a warm grazing highlight.
+        float splitRim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+        float split = clamp(vRock.y + ebSt.y * 0.6, 0.0, 1.0) * (1.0 - ebSoil);
+        reflectedLight.indirectSpecular += vec3(0.54, 0.31, 0.105) * splitRim * split * ebNear;
         ${stoneMineral('ebSt.y', 'vRockM', 'ebNear * (1.0 - ebSoil)')}`)
   }
   mat.customProgramCacheKey = () => 'eb-rock'
@@ -231,9 +236,18 @@ export class EarthVisuals {
   private readonly debris: EarthDebris
   private readonly chunkMesh: THREE.InstancedMesh
   private readonly tintCol = new THREE.Color()
-  private readonly chunks: Chunk[] = []
+  private readonly chunks = new VfxPool<Chunk>(EARTH.chunks.high, () => ({
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ax: 0, ay: 0, az: 0,
+    spin: 0, angle: 0, size: 0, t: 0, resting: false, tint: 0, sx: 1, sy: 1, sz: 1,
+  }))
   private readonly spikeMesh: THREE.InstancedMesh
-  private readonly rings: SpikeRing[] = []
+  private readonly spot = { angle: 0, dist: 0 }
+  private readonly rebound = { vy: 0, keep: 0, rest: false }
+  private readonly rings = new VfxPool<SpikeRing>(MAX_RINGS, () => ({
+    x: 0, z: 0, n: 0, t: 0,
+    ground: new Array(EARTH.spikes.count), angles: new Array(EARTH.spikes.count),
+    dists: new Array(EARTH.spikes.count), tilt: new Array(EARTH.spikes.count), size: new Array(EARTH.spikes.count),
+  }))
   private readonly m4 = new THREE.Matrix4()
   private readonly q = new THREE.Quaternion()
   private readonly q2 = new THREE.Quaternion()
@@ -241,8 +255,6 @@ export class EarthVisuals {
   private readonly up = new THREE.Vector3(0, 1, 0)
   private readonly p = new THREE.Vector3()
   private readonly s = new THREE.Vector3()
-  private chunksShown = 0
-  private spikesShown = 0
   /** Counts for the test hook. */
   readonly made = { chunks: 0, spikes: 0, cracks: 0, craters: 0, dust: 0 }
 
@@ -260,9 +272,8 @@ export class EarthVisuals {
     this.spikeMesh = new THREE.InstancedMesh(spikeGeometry(), spikeMat, EARTH.spikes.count * MAX_RINGS)
     this.spikeMesh.castShadow = true
     this.spikeMesh.userData.construct = 'spike-ring'
-    this.m4.makeScale(0, 0, 0)
     for (const mesh of [this.chunkMesh, this.spikeMesh]) {
-      for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, this.m4)
+      mesh.count = 0
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
       mesh.frustumCulled = false
       scene.add(mesh)
@@ -286,13 +297,7 @@ export class EarthVisuals {
     this.rings.length = 0
     this.marks.clear()
     this.debris.clear()
-    this.m4.makeScale(0, 0, 0)
-    for (const mesh of [this.chunkMesh, this.spikeMesh]) {
-      for (let i = 0; i < mesh.count; i++) mesh.setMatrixAt(i, this.m4)
-      mesh.instanceMatrix.needsUpdate = true
-    }
-    this.chunksShown = 0
-    this.spikesShown = 0
+    this.chunkMesh.count = this.spikeMesh.count = 0
   }
 
   // ---------------- marks on the ground ----------------
@@ -365,26 +370,23 @@ export class EarthVisuals {
     for (let i = 0; i < k; i++) {
       const a = Math.random() * Math.PI * 2
       const sp = speed * (0.4 + Math.random() * 0.8)
-      const c: Chunk = {
-        x,
-        y,
-        z,
-        vx: Math.cos(a) * sp + dirX * speed,
-        vy: up * (0.6 + Math.random() * 0.7),
-        vz: Math.sin(a) * sp + dirZ * speed,
-        ax: Math.random() - 0.5,
-        ay: Math.random() - 0.5,
-        az: Math.random() - 0.5,
-        spin: 4 + Math.random() * 8,
-        angle: Math.random() * 6,
-        size: size * (0.45 + Math.random() * 0.6),
-        t: 0,
-        resting: false,
-        tint,
-        ...chunkShape(Math.random(), Math.random()),
-      }
-      if (this.chunks.length >= EARTH.chunks[this.tier]) this.chunks.shift()
-      this.chunks.push(c)
+      const c = this.chunks.acquire(EARTH.chunks[this.tier])
+      c.x = x
+      c.y = y
+      c.z = z
+      c.vx = Math.cos(a) * sp + dirX * speed
+      c.vy = up * (0.6 + Math.random() * 0.7)
+      c.vz = Math.sin(a) * sp + dirZ * speed
+      c.ax = Math.random() - 0.5
+      c.ay = Math.random() - 0.5
+      c.az = Math.random() - 0.5
+      c.spin = 4 + Math.random() * 8
+      c.angle = Math.random() * 6
+      c.size = size * (0.45 + Math.random() * 0.6)
+      c.t = 0
+      c.resting = false
+      c.tint = tint
+      chunkShape(Math.random(), Math.random(), c)
     }
     // each stone brings a spray of its own splinters
     const g = surfaceAt(x, z)
@@ -408,18 +410,20 @@ export class EarthVisuals {
    */
   spikes(x: number, z: number, scale = 1, radius = EARTH.spikes.radius * scale, count: number = EARTH.spikes.count): void {
     const n = Math.max(1, Math.min(EARTH.spikes.count, Math.round(count)))
-    const ring: SpikeRing = { x, z, n, ground: [], angles: [], dists: [], tilt: [], size: [], t: 0 }
+    const ring = this.rings.acquire()
+    ring.x = x
+    ring.z = z
+    ring.n = n
+    ring.t = 0
     for (let i = 0; i < n; i++) {
-      const s = spikeSpot(i, n, radius, Math.random())
-      ring.angles.push(s.angle)
-      ring.dists.push(s.dist)
-      ring.ground.push(surfaceAt(x + Math.sin(s.angle) * s.dist, z + Math.cos(s.angle) * s.dist))
+      const s = spikeSpot(i, n, radius, Math.random(), this.spot)
+      ring.angles[i] = s.angle
+      ring.dists[i] = s.dist
+      ring.ground[i] = surfaceAt(x + Math.sin(s.angle) * s.dist, z + Math.cos(s.angle) * s.dist)
       // spikes lean outward, away from the slam
-      ring.tilt.push(0.25 + Math.random() * 0.25)
-      ring.size.push(scale * (0.75 + Math.random() * 0.5))
+      ring.tilt[i] = 0.25 + Math.random() * 0.25
+      ring.size[i] = scale * (0.75 + Math.random() * 0.5)
     }
-    if (this.rings.length >= MAX_RINGS) this.rings.shift()
-    this.rings.push(ring)
     this.made.spikes += n
   }
 
@@ -434,12 +438,12 @@ export class EarthVisuals {
   }
 
   private updateChunks(dt: number): void {
-    if (this.chunks.length === 0 && this.chunksShown === 0) return
+    if (this.chunks.length === 0 && this.chunkMesh.count === 0) return
     for (let i = this.chunks.length - 1; i >= 0; i--) {
-      const c = this.chunks[i]
+      const c = this.chunks.slots[i]
       c.t += dt
       if (c.t >= EARTH.chunk.life) {
-        this.chunks.splice(i, 1)
+        this.chunks.release(i)
         continue
       }
       if (c.resting) continue
@@ -451,7 +455,7 @@ export class EarthVisuals {
       const floor = surfaceAt(c.x, c.z) + c.size * 0.35
       if (c.y < floor) {
         c.y = floor
-        const b = bounce(c.vy)
+        const b = bounce(c.vy, this.rebound)
         c.vy = b.vy
         c.vx *= b.keep
         c.vz *= b.keep
@@ -461,40 +465,35 @@ export class EarthVisuals {
         if (!b.rest && Math.random() < 0.5) this.puff(c.x, floor, c.z, c.vx * 0.2, 0.3, c.vz * 0.2, 0.5)
       }
     }
-    const n = Math.max(this.chunks.length, this.chunksShown)
-    for (let i = 0; i < n; i++) {
-      const c = this.chunks[i]
-      if (!c) this.m4.makeScale(0, 0, 0)
-      else {
-        this.ax.set(c.ax, c.ay, c.az).normalize()
-        this.q.setFromAxisAngle(this.ax, c.angle)
-        // sinking into the ground at the end of its life
-        const k = chunkScale(c.t)
-        this.p.set(c.x, c.y - (1 - k) * c.size * 0.6, c.z)
-        const sc = c.size * (0.4 + 0.6 * k)
-        this.s.set(sc * c.sx, sc * c.sy, sc * c.sz)
-        this.m4.compose(this.p, this.q, this.s)
-      }
-      this.chunkMesh.setMatrixAt(i, this.m4)
-      if (c) this.chunkMesh.setColorAt(i, this.tintCol.setHex(c.tint))
+    for (let i = 0; i < this.chunks.length; i++) {
+      const c = this.chunks.slots[i]
+      this.ax.set(c.ax, c.ay, c.az).normalize()
+      this.q.setFromAxisAngle(this.ax, c.angle)
+      const k = chunkScale(c.t)
+      this.p.set(c.x, c.y - (1 - k) * c.size * 0.6, c.z)
+      const sc = c.size * (0.4 + 0.6 * k)
+      this.s.set(sc * c.sx, sc * c.sy, sc * c.sz)
+      this.chunkMesh.setMatrixAt(i, this.m4.compose(this.p, this.q, this.s))
+      this.chunkMesh.setColorAt(i, this.tintCol.setHex(c.tint))
     }
     this.chunkMesh.instanceMatrix.needsUpdate = true
     if (this.chunkMesh.instanceColor) this.chunkMesh.instanceColor.needsUpdate = true
-    this.chunksShown = this.chunks.length
+    this.chunkMesh.count = this.chunks.length
   }
 
   private updateSpikes(dt: number): void {
-    if (this.rings.length === 0 && this.spikesShown === 0) return
+    if (this.rings.length === 0 && this.spikeMesh.count === 0) return
     for (let i = this.rings.length - 1; i >= 0; i--) {
-      this.rings[i].t += dt
-      if (this.rings[i].t >= spikeLife(this.rings[i].n)) this.rings.splice(i, 1)
+      this.rings.slots[i].t += dt
+      if (this.rings.slots[i].t >= spikeLife(this.rings.slots[i].n)) this.rings.release(i)
     }
     // a one-on-one (construct-look.ts): the spikes stand far taller and thicker, and part toward a close camera
     const big = constructOn()
     const kh = tall('ring')
     const kw = wide('ring')
     let k = 0
-    for (const r of this.rings) {
+    for (let i = 0; i < this.rings.length; i++) {
+      const r = this.rings.slots[i]
       const view = big ? Math.atan2(this.viewX - r.x, this.viewZ - r.z) : 0
       const viewD = big ? Math.hypot(this.viewX - r.x, this.viewZ - r.z) : 0
       for (let j = 0; j < r.n; j++, k++) {
@@ -523,19 +522,17 @@ export class EarthVisuals {
         this.spikeMesh.setMatrixAt(k, this.m4)
       }
     }
-    const n = k
-    for (; k < this.spikesShown; k++) {
-      this.m4.makeScale(0, 0, 0)
-      this.spikeMesh.setMatrixAt(k, this.m4)
-    }
+    this.spikeMesh.count = k
     this.spikeMesh.instanceMatrix.needsUpdate = true
-    this.spikesShown = n
   }
 
   /** Live counts (test hook). */
   info(): { chunks: number; spikes: number; puffs: number; pebbles: number; fractures: number } {
     let spikes = 0
-    for (const r of this.rings) for (let j = 0; j < r.n; j++) if (spikeHeight(r.t, j) > 0) spikes++
+    for (let i = 0; i < this.rings.length; i++) {
+      const r = this.rings.slots[i]
+      for (let j = 0; j < r.n; j++) if (spikeHeight(r.t, j) > 0) spikes++
+    }
     return { chunks: this.chunks.length, spikes, ...this.debris.live(), fractures: this.marks.live() }
   }
 }

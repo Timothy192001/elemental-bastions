@@ -1,26 +1,28 @@
-# The walkable city
+# Walking the base
 
-The ten modules of `src/bases/city-details/` put together: a whole city per faction, walked about in third person. Its
-door is "Walk your city" in the main menu; its prompts open the base's screens (`integration/stage2`).
+A walk starts in **Military Outpost**, facing the market. The two buttons at the top switch between the outpost and **Giant City**. Both views use one walker, camera, hero, clock and War Gate opening state. The walker keeps its position wherever the destination is clear.
 
-| File | What it does |
+In the outpost, **Build** highlights six plots. Select a marker or a numbered button to face a plot, choose a structure and place it. Occupied plots offer upgrades through level 3 and removal. Walk and look controls stay active. Done or Escape closes the panel. Switching to the city also closes it.
+
+Buildings are cosmetic and cost no resources. They persist locally by faction under `eb.outpost.1.<faction>`, separately from the account, siege and economy saves. If the browser blocks storage, they last until the walk closes.
+
+## Implementation
+
+| File | Responsibility |
 | --- | --- |
-| `plan.ts` | Pure. Where everything stands on the starter layout: houses (`cityLots`), props (`cityProps`), banners, fires, citizens' places, the outer quarter. `Taken` keeps one module out of another's ground. |
-| `city.ts` | `CityWorld`: builds the modules one after the other, updates and frees them; what stops a walker; the War Gate that opens for whoever comes near. |
-| `pieces.ts` | What no module draws: the Arena's ring and rails, the training dummies, in the shared surfaces of `theme-kits`. |
-| `sky.ts` | Sky, hills and open land in the colours of the hour; also what metal and water mirror. |
-| `in-game.ts` | `city` (`init`, `open`, `update`, `close`): the overlay, its own renderer, hero, hands, doors. |
+| `plan.ts` | Faction layout, shared stations, civilian routes and outer quarter |
+| `city.ts` | Scene ownership, active district updates, construction and collider changes |
+| `courtyard.ts` | Packed earth, training sand and level plaza inlays at ground height zero |
+| `architecture.ts`, `pieces.ts` | Static geometry merged by material, market, upper wards, forge, training equipment and buildable structures |
+| `faction-architecture.ts` | Walk-specific faction palettes, roof profiles and fittings batched on the street prop atlas |
+| `construction.ts`, `build-hud.ts` | Plot locations, local save validation, projected buttons and construction controls |
+| `sky.ts` | Sky, hills and environment reflections |
+| `in-game.ts` | HUD, renderer, hero, walker and station prompts |
 
-Who draws what where two modules could: the anvil is `street-props`', the smith at it `living-citizens`' (`prop: false`),
-the hearth, lanterns and wall braziers `lighting-atmosphere`'s, the Citadel and the smithy `modular-buildings`', the
-centrepiece `banners-emblems-water`'s on `ground-cobbles-paths`' plaza.
+The upper wards form the distant skyline. The courtyard, stations and outer quarter beyond the opening gate are playable. Only the active district updates its inhabitants, building detail and props. The two views share the material libraries. The lower quality tier skips sun shadows.
 
-**Outer quarter.** `outerQuarter` copies the faction's own blueprint (`duplicateBlueprintWithOverrides`), takes out all but
-its homes and puts ramparts round it. Another district is another such copy at another `origin`.
+## Checks
 
-**Quality** (`CITY_QUALITY`): phones get `low` (no sun shadows, light walls, fewer people), a computer on Auto `medium`.
-Frames too slow for a while take pixels away; nothing is compiled anew for it.
+Run `node --experimental-strip-types src/bases/integration/city-details/construction.test.ts` for all four factions. The existing layout and route checks are in `city-details.test.ts`.
 
-Hooks (`window.__bastions`): `openCity(faction?, { time, quality })`, `closeCity`, `cityInfo`, `cityView(from, to)`,
-`cityWarp(x, z, yaw)`, `cityTime`, `cityRun(seconds, draw)`, `cityHold(on)`, `cityPoints`. Check in the built game: `tools/shots/city-details.cjs`
-(`FACTION`, `PHONE=1`, `OUT`, `VIEWS`, `QUALITY`, `TIME`). Tests: `city-details.test.ts`.
+In the running game, `window.__bastions.cityInfo()` reports the view, plots, player location and draw counts. The other hooks include `openCity(faction?, { time, quality })`, `closeCity`, `cityView(from, to)`, `cityWarp(x, z, yaw)`, `cityTime`, `cityRun(seconds, draw)`, `cityHold(on)` and `cityPoints`.

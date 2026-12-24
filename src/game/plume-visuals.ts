@@ -130,7 +130,12 @@ const FRAG = /* glsl */ `
       // thin bright licks where the noise folds over itself
       float lick = smoothstep(0.6, 0.95, m.b) * smoothstep(0.1, 0.5, body) * 0.22;
       float heat = body * 0.8 + (m.r - 0.5) * 0.5 + (f.r - 0.5) * 0.22 + lick - h * 0.26 - age * 0.5 + 0.17;
-      col = ebFire(clamp(heat, 0.0, 1.0));
+      // A glowing shear layer wraps the dark folds. Fine grains ride the
+      // updraft, leaving hot flecks behind as the main column burns out.
+      float seam = 1.0 - smoothstep(0.0, 0.14, abs(body - 0.26));
+      float sparks = smoothstep(0.78, 0.95, f.a) * smoothstep(0.5, 0.82, m.b);
+      col = ebFire(clamp(heat + seam * n.g * 0.32, 0.0, 1.0));
+      col += vec3(2.5, 1.2, 0.24) * sparks * (1.0 - age);
       // what has burnt out is soot, and hides what is behind it; a fresh flame has none, only a thin red edge
       float soot = smoothstep(0.2, 0.0, heat) * smoothstep(0.3, 0.75, age + h * 0.25);
       col = mix(col, vec3(0.06, 0.036, 0.026), soot * 0.8);
@@ -183,6 +188,8 @@ const FRAG = /* glsl */ `
       if (a < 0.008) discard;
       float bright = smoothstep(0.55, 0.95, d);
       col = vCol * (uSkyCol * 0.55 + uSunCol * (0.3 + 0.45 * bright));
+      float thread = 1.0 - smoothstep(0.0, 0.13, abs(x + 0.42 - m * 0.34));
+      col += vec3(0.36, 0.85, 1.0) * thread * bright;
       gl_FragColor = vec4(col * a, a * 0.85);
       return;
     }

@@ -1,33 +1,4 @@
-// The loading screen's plan (Tim 16 Dec: "when you first log on ... a loading screen ... the characters fighting in
-// the background ... it loads everything up ... when you start a match ... a visual ... and in the background it's
-// loading everything up ... for every mode ... really fast loading and not glitchy"), pure: no DOM, no Three.
-//
-// One screen (`#boot` in index.html, driven by `loading-screen.ts`) covers both the page's first load and every match
-// start: a film of the game's own moves (`SHOWCASE`), the title, and the bar. All of it moves on the compositor, so it
-// keeps moving while the page is busy building. This file holds the film's shots, what the bar shows (each stage's
-// share of it), the tips, and when the screen may lift.
-
-/** The film's shots, in order: when each starts (s), its element and its picture (`public/loading/<id>.webp`).
- *  index.html has the same times, for it runs before this file arrives. */
-export const SHOWCASE = [
-  { id: 'slam', el: 'earth', at: 0 },
-  { id: 'fire', el: 'fire', at: 2.6 },
-  { id: 'ice', el: 'water', at: 4.7 },
-  { id: 'air', el: 'air', at: 7 },
-  { id: 'lightning', el: 'fire', at: 9.1 },
-  { id: 'earth', el: 'earth', at: 11.2 },
-  { id: 'flip', el: 'fire', at: 13.3 },
-  { id: 'water', el: 'water', at: 15.4 },
-  { id: 'wall', el: 'fire', at: 17.5 },
-] as const
-/** the film's length (s) */
-export const SHOWCASE_LENGTH = 19.9
-
-/** Where the film opens for a player of `element`: the first shot of it. */
-export function openingShot(element: string): number {
-  return SHOWCASE.find((s) => s.el === element)?.at ?? 0
-}
-
+// Loading stages and tips, independent of the renderer.
 export type BootStage = 'script' | 'field' | 'captains' | 'shaders' | 'moves' | 'crowd' | 'done'
 export type MatchStage = 'field' | 'warm' | 'captains' | 'forms' | 'muster' | 'shaders' | 'settle' | 'done'
 
@@ -53,7 +24,7 @@ export const LOAD = {
     muster: 'Mustering the armies',
     shaders: 'Tempering the armour',
     settle: 'Taking the field',
-    done: 'Hajime',
+    done: 'Ready',
   } as Record<MatchStage, string>,
   /** the page's first load lifts once the menu is usable and warm, or this long after the menu was usable (s) */
   bootCap: 20,
@@ -126,18 +97,18 @@ export function captainsFor(duelish: boolean, player: string, foe: string | null
   return [...all]
 }
 
-/** Tips shown while loading (one at random). Plain hints about the game, no franchise names. */
+/** Tips shown while loading (starting at a random point). Plain hints about the game, no franchise names. */
 export const LOAD_TIPS: readonly string[] = [
-  'Sprint and dodge: the Element Charge bursts through foes and knocks their attacks away.',
+  'Sprint and dodge to burst through foes with an Element Charge.',
   'Hold the element button to charge a bigger shot.',
-  'A timed block parries: the attacker staggers.',
+  'Block just before impact to parry and stagger your attacker.',
   'Lock on with Tab (or tap the foe) to circle them.',
   'Gates open for your side and shut when foes come near.',
   'Low walls and rubble can be vaulted at a run.',
-  'Fire burns longer on dry grass; water puts it out.',
+  'Flame burns longer on dry grass. Tide can put it out.',
   'Your Energy comes back when you stop spending it.',
-  'In the Trial, read your foe: it steps in, strikes, and steps back out. Punish the gap.',
-  'Swing and miss up close, and a good foe will make you pay for it.',
+  'In the Trial, strike as your rival steps back.',
+  'Stone, Tide, Flame and Gale each guard a citadel.',
   'Swipe the element button to change moves on a phone.',
 ]
 

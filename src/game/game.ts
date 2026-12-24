@@ -203,6 +203,8 @@ import { DUEL_CAM, liftOver, makeDuelCam, outOfPosts, punchIn, stepDuelCam, turn
 import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
+import { battlefieldSky } from './faction-sky.ts'
+import { skyUniforms, skyMaterial, setSky } from './sky-dome.ts'
 import { setCinematic } from './cinematic.ts'
 import { runFacing } from './body-physics.ts'
 import { BOWL, footGround, heightAt, inDeepLake, inMoat, surfaceAt } from './terrain.ts'
@@ -305,6 +307,7 @@ import { HERO, HEROES, allyHeroes, downedPulse, heroCall, heroHomes, heroPost, p
 import { STAND, aliveCap, bledOut, endlessSize, newStand, revived, reviveStep, spawnPlan, standLine, standStatus, stepStand, type StandState, waveSize, wavesToWin } from './stand.ts'
 import { CALLS, gateName, heartCall, newCalls, overrunCall, overrunText, standMood, waveCall, type CallState } from './stand-calls.ts'
 import { SetupPanel } from './setup-panel.ts'
+import { canStart as canStartTac, blowResult, guardTriangle, makeTactical, noteAction, onDeflect, onGuardBreak, perfectDeflect, staminaShare, stepTactical, type TacticalState } from './combat/tactical-combat.ts' // tactical non-spam combat
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
 // combat-depth 2: the combat lab (test hook only: dummy, scripted presses, event log)
 // combat-depth 3: the combat runner (new combat rules run here, through a small host)
@@ -1308,6 +1311,53 @@ export class Game {
   private botHeavyFs = new Set<Fighter>()
   private botHold = new Map<number, number>()
   private heavyCtx: { by: Fighter; hit: ReturnType<typeof heavyHit>; kind: HeavyKind } | null = null
+  // tactical non-spam combat: the player's stamina, attack commitment, flow chains and spam falloff
+  private readonly tac: TacticalState = makeTactical()
+  private tacDeflect = false
+  private tacBar: HTMLElement | null = null
+  private tacFill: HTMLElement | null = null
+
+  private tacWord(f: Fighter, text: string, colour: number): void {
+    this.words.show(text, colour, f.x, heightAt(f.x, f.z) + f.mv.y + 2.4, f.z)
+  }
+
+  /** Every frame: stamina regen, phases, dodge / flip notes, and the small stamina bar. */
+  private stepTacticalFrame(dt: number): void {
+    const p = this.player()
+    if (!p || this.phase === 'menu') {
+      if (this.tacBar) this.tacBar.style.display = 'none'
+      return
+    }
+    const t = this.tac
+    if (p.mv.dodged && t.phase !== 'windup' && t.phase !== 'active') noteAction(t, 'dodge')
+    if (p.mv.flipped && t.phase !== 'windup' && t.phase !== 'active') noteAction(t, 'flip')
+    stepTactical(t, dt, p.mv.grounded, Math.hypot(p.mv.vx, p.mv.vz) > 0.6)
+    if (t.event === 'winded') this.tacWord(p, 'WINDED', 0xffb347)
+    if (!this.tacBar) {
+      const bar = document.createElement('div')
+      bar.id = 'eb-tac-stamina'
+      bar.setAttribute('aria-label', 'Stamina')
+      bar.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:calc(max(10px,env(safe-area-inset-bottom)) + 64px);width:180px;height:6px;border-radius:3px;background:rgba(10,14,18,.55);border:1px solid rgba(246,236,210,.35);pointer-events:none;z-index:5'
+      const fill = document.createElement('div')
+      fill.style.cssText = 'height:100%;width:100%;border-radius:3px;background:#e8c66a;transform-origin:left center;transition:transform .08s linear'
+      bar.appendChild(fill)
+      this.hud.appendChild(bar)
+      this.tacBar = bar
+      this.tacFill = fill
+    }
+    this.tacBar.style.display = this.pairBend ? 'none' : 'block'
+    this.tacFill!.style.transform = `scaleX(${staminaShare(t).toFixed(3)})`
+    this.tacFill!.style.background = t.windedT > 0 ? '#d9534f' : t.stamina < 25 ? '#e8a04a' : '#e8c66a'
+  }
+
+  /** A player blow landed: flow bonus or spam falloff on its damage. */
+  private tacBlow(f: Fighter): number {
+    if (f.role !== 'player' || this.pairBend) return 1
+    const r = blowResult(this.tac)
+    if (r.flow) this.tacWord(f, 'FLOW', 0x9ff0ff)
+    else if (r.spam && this.tac.event === 'spam') this.tacWord(f, 'SPAM', 0xb0b0b0)
+    return r.k
+  }
   private lightStartT = -9
   // combat-depth 12: a vanguard's front block is open (after a Breaker) until this match time
   private shieldOpen = new Map<number, number>()
@@ -1350,8 +1400,7 @@ export class Game {
   private sun!: THREE.DirectionalLight
   private post!: PostFX
   private sky!: THREE.Mesh
-  private skyUniforms!: Record<'uSun' | 'uHorizon' | 'uMid' | 'uZenith' | 'uGlow' | 'uCloudLit' | 'uCloudShade' | 'uGround', { value: THREE.Vector3 }> &
-    Record<'uTime' | 'uCover' | 'uHaze' | 'uCloudEdge' | 'uCloudAlpha' | 'uCloudLift', { value: number }>
+  private readonly skyUniforms = skyUniforms()
   private skyMat!: THREE.ShaderMaterial
   private hemi!: THREE.HemisphereLight
   private ambient!: THREE.AmbientLight
@@ -1551,92 +1600,7 @@ export class Game {
     this.scene.add(this.sun)
     this.scene.add(this.sun.target)
 
-    const coarseSky = window.matchMedia('(pointer: coarse)').matches
-    const v3 = () => ({ value: new THREE.Vector3() })
-    this.skyUniforms = {
-      uSun: { value: this.sunDir.clone() },
-      uTime: { value: 0 },
-      uHorizon: v3(),
-      uMid: v3(),
-      uZenith: v3(),
-      uGlow: v3(),
-      uCloudLit: v3(),
-      uCloudShade: v3(),
-      uCover: { value: 0.45 },
-      uHaze: { value: 0.25 },
-      uGround: v3(),
-      // cloud shape (sky.ts cloudEdge / cloudAlpha / cloudLift): the defaults are every sky's old look
-      uCloudEdge: { value: 0.3 },
-      uCloudAlpha: { value: 0.8 },
-      uCloudLift: { value: 0 },
-    }
-    const skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      uniforms: this.skyUniforms,
-      defines: { OCT: coarseSky ? 2 : 3 },
-      vertexShader: `varying vec3 vP; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vP = position; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      // Colours come from the time of day (sky.ts) as display values, then are turned linear so
-      // three's output step (tone mapping + sRGB) treats the sky like everything else.
-      // ENV: the copy used for reflections also darkens below the horizon (the ground).
-      fragmentShader: `
-        uniform vec3 uSun;
-        uniform float uTime;
-        uniform vec3 uGround; uniform vec3 uHorizon; uniform vec3 uMid; uniform vec3 uZenith; uniform vec3 uGlow;
-        uniform vec3 uCloudLit; uniform vec3 uCloudShade;
-        uniform float uCover; uniform float uHaze;
-        uniform float uCloudEdge; uniform float uCloudAlpha; uniform float uCloudLift;
-        varying vec3 vP;
-        float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-        float noise(vec2 p){
-          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }
-        float fbm(vec2 p){
-          float a = 0.5; float s = 0.0;
-          for (int i = 0; i < OCT; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; }
-          return s;
-        }
-        void main(){
-          vec3 d = normalize(vP);
-          vec3 sunD = normalize(uSun);
-          float h = d.y;
-          float sd = max(dot(d, sunD), 0.0);
-          // toward the sun the horizon band is warmer and deeper; away from it, cooler
-          float toward = 0.5 + 0.5 * dot(normalize(vec2(d.x, d.z) + 1e-5), normalize(vec2(sunD.x, sunD.z) + 1e-5));
-          vec3 horizon = mix(mix(uHorizon, uMid, 0.35), uHorizon, toward);
-          vec3 col = mix(horizon, uMid, smoothstep(-0.02, 0.28 + 0.12 * toward, h));
-          col = mix(col, uZenith, smoothstep(0.22, 0.95, h));
-          // the glow around a low sun, wide and soft, then the bright halo
-          col += uGlow * pow(sd, 6.0) * 0.12;
-          col += uGlow * pow(sd, 350.0) * 0.9;
-          if (h > 0.02) {
-            vec2 uv = d.xz / (h + 0.22) * 1.5 + vec2(uTime * 0.006, uTime * 0.002);
-            float c = fbm(uv);
-            #if OCT == 2
-            // two noise layers (phones) sum lower than three: a sky may ask for the missing layer's mean back
-            c += uCloudLift;
-            #endif
-            float lo = mix(0.72, 0.3, uCover);
-            float cover = smoothstep(lo, lo + uCloudEdge, c) * smoothstep(0.02, 0.22, h);
-            // clouds: soft, lit warm on the side facing the sun, cool and grey away from it
-            float lit = clamp(smoothstep(0.4, 0.85, c) * 0.5 + pow(sd, 3.0) * 0.8 + toward * 0.2, 0.0, 1.0);
-            vec3 cloud = mix(uCloudShade, uCloudLit, lit);
-            col = mix(col, cloud, cover * uCloudAlpha);
-          }
-          // low mist on the horizon
-          col = mix(col, mix(uHorizon, vec3(0.92), 0.4), uHaze * smoothstep(0.16, 0.0, abs(h)));
-          // the sun's disc, hidden behind a full overcast (rain)
-          col = mix(col, vec3(1.0, 0.95, 0.85), smoothstep(0.9993, 0.9998, sd) * (1.0 - smoothstep(0.85, 0.96, uCover)));
-          #ifdef ENV
-          // look plan Step 8: below the horizon the light map is the warm ground bounce (sky.ts bounceColor)
-          col = mix(col, uGround, smoothstep(0.0, -0.12, h));
-          #endif
-          gl_FragColor = vec4(pow(col, vec3(2.2)) * 1.12, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    })
+    const skyMat = skyMaterial(this.skyUniforms)
     this.skyMat = skyMat
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(360, 20, 12), skyMat)
     this.scene.add(this.sky)
@@ -1935,7 +1899,9 @@ export class Game {
       },
       onBack: () => {
         this.menu.classList.remove('ebq-open')
-        document.querySelector<HTMLButtonElement>(`#choices .choice[data-mode="${this.setupPanel?.mode ?? this.setup.mode}"]`)?.focus({ preventScroll: true })
+        const mode = this.setupPanel?.mode ?? this.setup.mode
+        const back = this.menu.classList.contains('ebmn-on') ? `[data-act="classic-${mode}"]` : `#choices .choice[data-mode="${mode}"]`
+        this.menu.querySelector<HTMLButtonElement>(back)?.focus({ preventScroll: true })
       },
       // Trial 2: the character dropped into the game (V68.glb), or one picked on this device
       character: {
@@ -1984,10 +1950,11 @@ export class Game {
       },
       ...stage4.hooks,
     })
-    city.init({ stage: this.motion, reduceMotion: () => this.reduceMotion, idle: () => this.phase === 'menu' && !this.launching, walk: { ...stage4.hooks.walk, begin: (root, layout) => (stage4.hooks.walk.begin(root, layout), stage5.cityDoor(root)) } })
+    city.init({ stage: this.motion, reduceMotion: () => this.reduceMotion, idle: () => this.phase === 'menu' && !this.launching, walk: { ...stage4.hooks.walk, begin: (root, points) => (stage4.hooks.walk.begin(root, points), stage5.cityDoor(root)) } })
     // the title screen, online sieges, the defense while away, the guide and the save's copy (Stage 4)
     stage4.init({
       menu: this.menu,
+      openMode: (mode, faction) => this.openMode(mode, toElement(faction)),
       reduceMotion: () => this.reduceMotion,
       idle: () => this.phase === 'menu' && !this.launching,
       busy: () => this.phase !== 'menu' || this.launching || loadingUp() || this.overlayOpen() || !!document.querySelector('.ebi'),
@@ -2215,8 +2182,7 @@ export class Game {
     this.wfx.update(time, this.camera.position)
     // marks age with the match clock (stops in hit-stop and menus)
     this.updateTracks(this.matchTime)
-    this.sky.position.x = this.camera.position.x
-    this.sky.position.z = this.camera.position.z
+    this.sky.position.copy(this.camera.position)
     this.skyUniforms.uTime.value = time
     this.followSun()
     {
@@ -2241,6 +2207,7 @@ export class Game {
     this.tryStartMusic()
     this.feel.apply(raw)
     this.camera.updateMatrixWorld()
+    this.stepTacticalFrame(raw)
     this.combat.update(raw)
     this.words.update(raw, this.camera, window.innerWidth, window.innerHeight) // combat-depth 19
     this.hitMarks?.update(raw, this.onPage)
@@ -2256,23 +2223,16 @@ export class Game {
   // then the sky-made environment map is rebuilt so armour and water reflect the new sky.
   private applyTimeOfDay(id: TimeOfDay): void {
     // rain greys the chosen sky (weather.ts)
-    const look = weatherLook(SKIES[id], this.weather)
+    const map = currentMap()
+    const { faction, look: sky } = battlefieldSky(map.id, this.element, id, map.look?.time)
+    const look = weatherLook(sky, this.weather)
+    setSky(this.skyUniforms, faction, look)
+    this.wfx?.setClimate(faction, look)
     this.timeOfDay = id
     const [dx, dy, dz] = sunDirection(look)
     this.sunDir.set(dx, dy, dz)
     CITY_NIGHT.value = look.lampsOn ? 1 : windowGlow(dy)
     this.skyUniforms.uSun.value.copy(this.sunDir)
-    this.skyUniforms.uHorizon.value.fromArray(look.horizon)
-    this.skyUniforms.uMid.value.fromArray(look.mid)
-    this.skyUniforms.uZenith.value.fromArray(look.zenith)
-    this.skyUniforms.uGlow.value.fromArray(look.glow)
-    this.skyUniforms.uCloudLit.value.fromArray(look.cloudLit)
-    this.skyUniforms.uCloudShade.value.fromArray(look.cloudShade)
-    this.skyUniforms.uCover.value = look.cloudCover
-    this.skyUniforms.uHaze.value = look.haze
-    this.skyUniforms.uCloudEdge.value = look.cloudEdge ?? 0.3
-    this.skyUniforms.uCloudAlpha.value = look.cloudAlpha ?? 0.8
-    this.skyUniforms.uCloudLift.value = look.cloudLift ?? 0
     // (armour and steel mirror the arena's own ground under the horizon, not one brown for all of them)
     this.skyUniforms.uGround.value.fromArray(hueToward(bounceColor(look), this.arenaGround(), BOUNCE_LIGHT.mirror))
     this.sun.color.setHex(look.sunColor)
@@ -2294,7 +2254,7 @@ export class Game {
     ;(this.scene.background as THREE.Color).setHex(look.fogColor)
     this.baseExposure = look.exposure
     // look plan Step 24: the fighters' rim light follows the time of day
-    RIM.color.value.setRGB(...(RIM.tod[id] ?? RIM.tod.gold))
+    RIM.color.value.setRGB(...(sky === SKIES[id] ? RIM.tod[id] : sky.glow))
     // look plan Step 11: the colour grade follows the time of day and the weather (uniforms only)
     this.post?.setGrade(gradeFor(id, this.weather, currentMap().look?.grade))
     this.eyeExposure = 0
@@ -5316,8 +5276,11 @@ export class Game {
   private stepPlayerCombo(f: Fighter, pressed: boolean, dt: number): void {
     const c = f.combo
     const hits = COMBOS[f.bendEl]
+    // tactical: a committed heavy / cast cannot be cut into by a light until its recovery ends
+    if (f.role === 'player' && pressed && !comboActive(c) && !canStartTac(this.tac, 'light')) pressed = false
     // the class sets the sword's tempo (MASTER_PLAN 5.4): Shinobi cut faster, Vanguard slower
     stepCombo(c, hits, pressed, dt / CLASSES[f.cls].period)
+    if (f.role === 'player' && c.started >= 0) noteAction(this.tac, 'light')
     // combat-depth 16: Combo assist: the 4th light becomes the ender that suits the target
     if (this.depth && c.started === ASSIST.atHit - 1 && (this.assistForce ?? getSettings().comboAssist) && this.assistEnder(f)) return
     if (this.depth && c.started >= 0 && this.tryEnding(f)) return // combat-depth 28: a light on a Broken foe within 3 m
@@ -6334,6 +6297,7 @@ export class Game {
   }
 
   private castBend(f: Fighter, dir: BendDir, power: number): void {
+    if (f.role === 'player' && !this.pairBend) noteAction(this.tac, 'cast')
     const base = BENDS[f.bendEl][dir]
     const m = charged(base, power)
     // a one-on-one (construct-look.ts): a thrown rock is bigger, and the ONE radius is both what is drawn and
@@ -6543,6 +6507,18 @@ export class Game {
       this.bendHurt(owner, other, m, s)
       this.iceHit = false
       // a guard turns it aside: it glances off instead of bursting
+      if (other.role === 'player' && this.tacDeflect && (this.lastGuard as string) === 'parried') {
+        // tactical: a Perfect Deflect sends the shot back at whoever threw it
+        this.tacDeflect = false
+        b.owner = other
+        b.hit.clear()
+        b.hit.add(other.id)
+        s.vx = -s.vx
+        s.vz = -s.vz
+        s.vy = Math.max(0, s.vy)
+        continue
+      }
+      this.tacDeflect = false
       if (this.glanceOff(b.mesh, owner.bendEl, s.x, s.y, s.z, s.vx, s.vz, other, (o) => this.freeBendLook(o))) {
         s.alive = false
         b.done = true
@@ -9200,6 +9176,7 @@ export class Game {
     // Structures and cores read the attacker's damage, so scale it for this one hit.
     const baseDamage = f.damage
     if (combo) f.damage = baseDamage * combo.damage
+    if (f.role === 'player') f.damage *= this.tacBlow(f)
     const finisher = !!combo && COMBOS[f.bendEl].indexOf(combo) === COMBO_LAST
     type Hit = { d: number; apply: () => void }
     const hits: Hit[] = []
@@ -9308,6 +9285,11 @@ export class Game {
     if (attacker) this.tallyHit(attacker.faction, victim.faction)
     if (attacker) this.struckAt.set(attacker.id, this.matchTime) // combat-depth 34: a challenge needs a quiet foe
     if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv) || gettingUpSafely(victim.downT)) return
+    // tactical: a side / back flip's i-frames slip a heavy elemental breaker
+    if (victim.flipT >= 0 && this.heavyCtx && this.heavyCtx.by === attacker && guardTriangle('heavy', 'flip') === 'evaded') {
+      if (victim.role === 'player') this.tacWord(victim, 'EVADED', 0x9ff0ff)
+      return
+    }
     if (this.ult && this.ult.phase === 'cine' && this.ult.by === victim) return // combat-depth 25: the caster is untouchable in the cinematic
     if (this.ends.length && this.ends.some((e) => e.by === victim)) return // combat-depth 28: i-frames through an Ending Strike
     if (this.standSub && victim.role === 'player') return
@@ -9410,6 +9392,12 @@ export class Game {
     if (victim.role !== 'player' && guard !== 'hit') this.botStats[guard === 'parried' ? 'parries' : 'blocks']++
     if (guard === 'parried') {
       const perfect = wasPerfect(victim.grd) // combat-depth 6
+      // tactical: a Perfect Deflect (block within 200 ms) gives stamina back and calls it out
+      if (victim.role === 'player' && perfectDeflect(victim.grd.sincePress, true)) {
+        onDeflect(this.tac)
+        this.tacWord(victim, 'PERFECT DEFLECT', 0xfff1a8)
+        this.tacDeflect = true
+      }
       if (this.labOn) this.labLog('parried', attacker, victim, { pressAgo: victim.grd.sincePress, note: perfect ? 'PERFECT' : 'NORMAL' }) // combat-depth 2
       this.onParry(victim, attacker, from === null, perfect)
       this.guardWalls.struck(victim.id, true)
@@ -9426,6 +9414,14 @@ export class Game {
     }
     const blocked = guard === 'blocked'
     if (blocked) this.guardWalls.struck(victim.id, false)
+    // tactical guard-break triangle: a heavy elemental breaker shatters a held guard and staggers the guard
+    if (blocked && hc && guardTriangle('heavy', 'guard') === 'guardBreak' && victim.grd.holding) {
+      victim.stunT = Math.max(victim.stunT, onGuardBreak(victim.role === 'player' ? this.tac : makeTactical()))
+      victim.sinceStagger = 0
+      dropGuard(victim.grd)
+      this.audio.guardBreak(victim.bendEl)
+      this.tacWord(victim, 'GUARD BREAK', 0xff7a59)
+    }
     if (blocked && run && victim.role === 'player' && victim.grd.holding && run.tire(strike.damage)) {
       // no stamina left behind the guard: it breaks
       this.audio.guardBreak(victim.bendEl)
@@ -13361,6 +13357,7 @@ export class Game {
     const hv = this.heavyOf(f)
     // combat-depth 14: jump + heavy just after a Rising, near the airborne foe: the Element Drop
     if (pressed && this.tryDrop(f)) return
+    if (pressed && !heavyBusy(hv) && f.role === 'player' && !canStartTac(this.tac, 'heavy')) pressed = false // tactical: committed
     if (pressed && !heavyBusy(hv) && this.tryGroundFinish(f)) return // combat-depth 28
     if (pressed && !heavyBusy(hv)) {
       const c = f.combo
@@ -13373,6 +13370,7 @@ export class Game {
       f.swing = -1
       this.assisted.delete(f.id) // combat-depth 16: pressed by hand
       startHeavy(hv, f.bendEl, kind)
+      if (f.role === 'player') noteAction(this.tac, 'heavy')
       this.fight.event('heavy', f.id, -1, kind)
       if (this.labOn) this.labLog('heavy-start', f, null, { note: `${kind} ${heavyMove(f.bendEl, kind).name}` })
       if (kind !== 'neutral') {

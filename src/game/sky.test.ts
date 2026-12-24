@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { FACTION_IDS, toElement } from '../bases/core/types.ts'
+import { battlefieldSky, FACTION_SKIES } from './faction-sky.ts'
+import { weatherLook } from './weather.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, isTimeOfDay, shadeShare, shadowLength, sunDirection } from './sky.ts'
 
 // the default is golden hour (MASTER_PLAN 3.1)
@@ -63,5 +66,24 @@ for (const [id, look] of Object.entries(SKIES)) {
   assert.ok((sky & 255) >= ((sky >> 16) & 255), `${id}: sky fill is cool`)
   for (const c of bounceColor(look)) assert.ok(c >= 0 && c <= 1)
 }
+
+// A rematch may change sides without rebuilding the map. A siege changes
+// the light to that of the target base even if the attacking side stays put.
+for (const faction of FACTION_IDS) {
+  const side = toElement(faction)
+  const sky = FACTION_SKIES[faction]
+  assert.equal(battlefieldSky('arena', side, DEFAULT_TIME).look, sky)
+  assert.equal(battlefieldSky('arena', side, 'night').look, SKIES.night)
+  for (const other of FACTION_IDS) {
+    assert.equal(battlefieldSky('base-siege-' + faction, toElement(other), 'noon', 'noon').look, sky)
+  }
+  for (const weather of ['clear', 'rain', 'mist'] as const) {
+    const look = weatherLook(sky, weather)
+    assert.ok(look.fogNear >= 40 && look.fogFar > look.fogNear)
+    assert.ok(shadeShare(look) >= 0.3)
+    assert.ok(look.exposure >= 0.85 && look.exposure <= 1.15)
+  }
+}
+assert.equal(new Set(FACTION_IDS.map(f => FACTION_SKIES[f].fogColor)).size, 4)
 
 console.log('sky tests passed')

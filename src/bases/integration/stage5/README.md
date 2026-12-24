@@ -23,6 +23,8 @@ game: `tools/shots/stage5.cjs` (`PART=alone` / `meet`, `PHONE=1`). Hooks `openVi
 
 - **A base is open while its owner lets it be**: "Open my gates", for as long as the page is open. Visitors get a frozen
   snapshot (faction, layout seed, level, name) and can change nothing. A siege of the owner's sends them home.
+- **Visitors walk the Giant City.** The Military Outpost view shows what is built on this device, so another player's
+  outpost could only be drawn with their buildings in the snapshot; it does not hold them yet.
 - **Four outposts** are always there, without a server.
 - **Ids are proven.** The hub, presence (`owns`) and voice (`allow`) hash the secret; nobody can speak under another's id.
   Whoever is drawn or heard is somebody the hub lists in this base.

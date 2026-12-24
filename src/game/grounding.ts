@@ -104,3 +104,19 @@ export function hueToward(base: Readonly<RGB>, hue: Readonly<RGB>, k: number): R
   const s = LUM(base) / Math.max(1e-4, LUM(hue))
   return [0, 1, 2].map((i) => clamp01(base[i] + (hue[i] * s - base[i]) * k)) as RGB
 }
+
+/**
+ * World metres to add to a freshly posed body. Clearances include terrain under
+ * each boot. Never ease through the floor. Only filter small downward changes,
+ * with at most 3 mm of lag. Airborne bodies only get penetration correction.
+ */
+export function soleShift(left: number, right: number, planted: boolean, previous: number, dt: number): number {
+  const low = Math.min(left, right)
+  if (!Number.isFinite(low)) return 0
+  // Allow for the curved sole between the sampled vertices.
+  const target = 0.0035 - low
+  if (!planted) return Math.max(0, target)
+  const drop = previous - target
+  if (drop <= 0 || drop >= 0.03) return target
+  return target + Math.min(0.003, drop * Math.exp(-Math.max(0, dt) / 0.04))
+}

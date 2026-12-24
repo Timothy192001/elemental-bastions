@@ -17,6 +17,7 @@ import { clamp, clamp01, quatApart, quatMul, quatMulInv, quatTurn, ramp, smooth,
 import { addPose, copyPose, diffPose, Inertia, layerPose, makePose, mixPose, parentTurn, ROOT_TURN, turnBone, type Pose } from './motion-pose.ts'
 import { BONE, makeMask, MASK, PARENT, type Mask } from './motion-rig.ts'
 import { landingDepth, landingTime, posture, slopeLean, softCap, BODY } from './body-physics.ts'
+import { carryStride } from './motion-gait.ts'
 import { FOLLOW, Follow, breathAt, weightAt } from './motion-follow.ts'
 import { guardRole, idleRole, isRole, type Bend, type RoleId } from './motion-roles.ts'
 import type { MotionClip, MotionEvent, MotionGraph, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
@@ -43,7 +44,7 @@ export const GRAPH = {
     bounce: [1.15, 0.4],
     /** how much of the fighting stance arms and chest keep while the legs run (0..1): straight ahead, sideways and
      *  back; nothing of it in a sprint */
-    arms: [0.1, 0.7],
+    arms: [0, 0.7],
   },
   /** hips turned toward the way a figure runs while its chest stays on the foe: sideways this much (radians), running
    *  backward its back this much, changing over past these angles from straight ahead; how quickly. A cast that turns
@@ -81,8 +82,8 @@ export const GRAPH = {
    *  furthest (1 = all of it), and the stance takes over in so many seconds: no standing up only to sink down again */
   leave: { hit: 0.5, knockback: 0.7, roll: 0.6, other: 0.93, same: 0.1, ease: 0.32 },
   /** a start: how much quicker than made its clip may play, the speed from which the stride has caught up with it (m/s),
-   *  how much of the push the lean still adds to the clip's own */
-  start: { most: 1.7, until: 4.6, lean: 0.45 },
+   *  how much lean the push adds and the longest a walk uses the sprint start (s) */
+  start: { most: 1.7, until: 4.6, lean: 0.45, pushTime: 0.18 },
   /** a stop: how hard the game brakes (m/s2), how much quicker than made its clip may play, the least time on the way
    *  that is worth one (s). The stance takes over before the hips come up past its own height: so many seconds ahead of
    *  it. A body that stands never rises faster than `rise` (leg lengths a second) out of what it did before: no hop */
@@ -923,7 +924,7 @@ class Graph implements FullGraph {
     way.t = t
     const over = soon || t >= c.duration - 1e-3
     const quit =
-      this.wayKind === 'start' ? !this.moving || wish < 0.15 || this.speed > GRAPH.start.until || Math.abs(Math.atan2(input.vx, input.vz)) > 1
+      this.wayKind === 'start' ? (!input.sprint && this.goT >= GRAPH.start.pushTime) || !this.moving || wish < 0.15 || this.speed > GRAPH.start.until || Math.abs(Math.atan2(input.vx, input.vz)) > 1
       : this.wayKind === 'stop' ? this.moving || wish > 0.3
       : !this.moving || wish < 0.15 || Math.abs(this.spin) < 0.5 || (this.speed > 2.6 && input.vx * input.wishX + input.vz * input.wishZ > 0.7 * this.speed * wish)
     if (over || quit) {
@@ -1259,6 +1260,7 @@ class Graph implements FullGraph {
     else if (this.way.on) {
       const t = this.way.t - this.way.rate * back
       samplePose(o, this.way.m!.clip, t)
+      carryStride(o, this.lib.rest, this.speed, this.wayKind === 'start' ? 1 : 0)
       sampleFeet(this.feetA, this.way.path!, t)
       o.hips[1] += this.feetA[14] / leg
     } else {
@@ -1272,6 +1274,16 @@ class Graph implements FullGraph {
       samplePose(s, over.m!.clip, t)
       sampleFeet(this.feetA, over.path!, t)
       s.hips[1] += this.feetA[14] / leg
+      // Load the back leg, drive onto the lead foot and sit into the catch.
+      // Do this before layering so running legs and airborne moves stay free.
+      const strike = over.m!.strike
+      if (this.overKind === 'move' && !this.air && strike > 0 && !over.m!.hold && over.m!.hit) {
+        const load = ramp(t, 0, strike * 0.6)
+        const drive = ramp(t, strike * 0.6, strike)
+        const settle = 1 - ramp(t, strike + 0.04, strike + 0.24)
+        s.hips[2] += (0.032 * drive - 0.012 * load) * settle / leg
+        s.hips[1] -= (0.024 * (load - drive) + 0.018 * ramp(t, strike, strike + 0.06)) * settle / leg
+      }
       if (back === 0) {
         facing(s, BONE.spine3, this.lib.rest.turn, X, 0)
         this.chest = Math.atan2(X[0], X[2])
@@ -1326,6 +1338,7 @@ class Graph implements FullGraph {
         sum += w[i]
         if (s !== o) mixPose(o, o, s, w[i] / sum)
       }
+      carryStride(o, this.lib.rest, Math.hypot(this.sx.x, this.sz.x), this.ahead)
       this.swivel(o, this.hip.x - this.hip.v * back)
       // the arms and chest keep some of the fighting stance: a guard kept up sideways and backward
       const A = GRAPH.gait.arms
@@ -1459,6 +1472,8 @@ class Graph implements FullGraph {
     const gz = (uz * c - ux * n) * e
     const rise = this.air ? 0 : (place.ground(place.x + gx, place.z + gz) - place.ground(place.x - gx, place.z - gz)) / (2 * e)
     to += springTo(this.slope, slopeLean(rise) * ramp(v, 0.5, 3), 0.3, h)
+    // A push and an incline can coincide. Limit their combined pitch, retaining the bank.
+    to = softCap(to, 0.055)
     const grounded = 1 - (1 - L.air) * airW
     springTo(this.leanX, (to * ux + side * uz) * grounded, L.ease, h)
     springTo(this.leanZ, (to * uz - side * ux) * grounded, L.ease, h)

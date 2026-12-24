@@ -17,12 +17,7 @@ export function buildYardPieces(layout: BaseLayout, kit: CityThemeKit, shadows: 
     else parts.set(s, [flat])
   }
 
-  // the ring: a paved floor inside a kerb, posts at the corners and two rails between them
-  const arena = zoneOf(layout, 'arena')
-  const { x: ax, z: az } = arena.centre
-  const r = (arena.bounds.maxX - arena.bounds.minX) / 2
-  add('paver', new THREE.CylinderGeometry(r - 1.35, r - 1.35, 0.07, 32), ax, 0.02, az)
-  add('masonry', new THREE.TorusGeometry(r - 1.3, 0.09, 6, 48).rotateX(Math.PI / 2), ax, 0.03, az)
+  // Arena posts at the corners and two rails between them. The flat ring is part of the courtyard.
   const posts = new Set<string>()
   for (const s of layout.solids.filter((q) => q.id.startsWith('rail'))) {
     const [p, q] = s.area
@@ -52,6 +47,13 @@ export function buildYardPieces(layout: BaseLayout, kit: CityThemeKit, shadows: 
     add('timber', new THREE.CylinderGeometry(0.045, 0.045, 1.3, 8).rotateZ(Math.PI / 2), x, 1.42, z, inward)
     add('cloth', new THREE.CapsuleGeometry(0.24, 0.5, 5, 14).scale(1, 1, 0.8), x, 1.2, z, inward)
     add('cloth', new THREE.SphereGeometry(0.15, 14, 10).scale(0.95, 1.15, 0.95), x, 1.84, z)
+    // Wooden mask with a slit visor and a raised, banded striking pad.
+    add('timber', new THREE.BoxGeometry(0.26, 0.27, 0.08).translate(0, 0, 0.12), x, 1.83, z, inward)
+    add('basalt', new THREE.BoxGeometry(0.21, 0.045, 0.03).translate(0, 0, 0.17), x, 1.86, z, inward)
+    for (const [i, surface] of (['timber', 'metal', 'cloth'] as const).entries()) {
+      const r = 0.155 - i * 0.046
+      add(surface, new THREE.CylinderGeometry(r, r, 0.05, 12).rotateX(Math.PI / 2).translate(0, 0, 0.18 + i * 0.036), x, 1.2, z, inward)
+    }
     for (const side of [-1, 1]) add('cloth', new THREE.CapsuleGeometry(0.075, 0.24, 4, 10).rotateZ(Math.PI / 2).translate(side * 0.42, 0, 0), x, 1.42, z, inward)
     for (const y of [1, 1.38]) add('metal', new THREE.TorusGeometry(0.245, 0.016, 6, 20).rotateX(Math.PI / 2).scale(1, 1, 0.82), x, y, z, inward)
   }

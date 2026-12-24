@@ -59,6 +59,9 @@ interface GrassFire {
   rate: number
 }
 
+const craterFade = (age: number) => craterGlow(age, FIRE.meteor.craterGlow)
+const flashFade = (age: number) => flashLevel(age, FIRE.lowGlow.time)
+
 interface LightJob {
   x: number
   y: number
@@ -243,6 +246,7 @@ export class FireVisuals {
   private readonly bands: THREE.Mesh[] = []
   private readonly grass: GrassFire[] = []
   private readonly lights: THREE.PointLight[] = []
+  private readonly lightSlots: LightJob[] = []
   private readonly jobs: (LightJob | null)[] = []
   private readonly heatList: HeatSource[] = []
   private readonly carried: HeatSource[] = []
@@ -277,6 +281,7 @@ export class FireVisuals {
       scene.add(l)
       this.lights.push(l)
       this.jobs.push(null)
+      this.lightSlots.push({ x: 0, y: 0, z: 0, t: 0, flash: 0, power: 0, reach: 0, seed: 0, held: 0, color: 0 })
     }
     for (let i = 0; i < FIRE.heatSlots; i++) this.carried.push({ x: 0, y: 0, z: 0, r: 0, h: 0 })
     // flame bands for the rings: an open cylinder 1 m round and 1 m tall, scaled each frame
@@ -341,6 +346,20 @@ export class FireVisuals {
 
   // ---------------- lights ----------------
 
+  private startLight(i: number, x: number, y: number, z: number, flash: number, power: number, reach: number, color: number): void {
+    const job = this.lightSlots[i]
+    job.x = x
+    job.y = y
+    job.z = z
+    job.t = job.held = 0
+    job.flash = flash
+    job.power = power
+    job.reach = reach
+    job.color = color
+    job.seed = Math.random() * 10
+    this.jobs[i] = job
+  }
+
   /** A flash of light at a point (the strongest idle or fading slot is taken); firelight unless told its `color`. */
   flash(x: number, y: number, z: number, power: number = FIRE.light.flash, reach: number = FIRE.light.reach, color = FIRELIGHT): void {
     const n = FIRE.lights[this.tier]
@@ -364,7 +383,7 @@ export class FireVisuals {
       }
     }
     if (pick < 0) return
-    this.jobs[pick] = { x, y, z, t: 0, flash: FIRE.light.flashTime, power, reach, seed: Math.random() * 10, held: 0, color }
+    this.startLight(pick, x, y, z, FIRE.light.flashTime, power, reach, color)
     this.made.flashes++
   }
 
@@ -384,7 +403,7 @@ export class FireVisuals {
         }
       }
       if (i < 0) return
-      this.jobs[i] = { x, y, z, t: 0, flash: 0, power: FIRE.light.shot * k, reach: FIRE.light.shotReach * Math.sqrt(k), seed: Math.random() * 10, held: 0.1, color }
+      this.startLight(i, x, y, z, 0, FIRE.light.shot * k, FIRE.light.shotReach * Math.sqrt(k), color)
       key.light = i
     }
     const job = this.jobs[i] as LightJob
@@ -556,8 +575,8 @@ export class FireVisuals {
     }
     // scorch fade and the crater glow
     this.scorch.fade(time, scorchAlpha)
-    this.glow.fade(time, (age) => craterGlow(age, FIRE.meteor.craterGlow))
-    this.flashGlow.fade(time, (age) => flashLevel(age, FIRE.lowGlow.time))
+    this.glow.fade(time, craterFade)
+    this.flashGlow.fade(time, flashFade)
     // lights
     const n = FIRE.lights[this.tier]
     for (let i = 0; i < this.lights.length; i++) {

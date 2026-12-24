@@ -9,6 +9,11 @@
 //    and glossier here and are put back when it is dry; STORM (wind.ts) strengthens the gusts;
 //  - ash: grey flakes and a few glowing specks drifting down around the Fire base, in any weather.
 import * as THREE from 'three'
+import type { FactionId } from '../bases/core/types.ts'
+import { airUniforms, makeMotes, setAir } from '../bases/city-details/lighting-atmosphere/effects.ts'
+import { atmosphereLook } from '../bases/city-details/lighting-atmosphere/presets.ts'
+import { airNoise } from '../bases/city-details/lighting-atmosphere/textures.ts'
+import type { SkyLook } from './sky.ts'
 import type { ConcreteTier } from './perf.ts'
 import { STORM, WIND_GLSL } from './wind.ts'
 import { ASH, MIST, RAIN, WET, type Weather } from './weather.ts'
@@ -58,6 +63,9 @@ export class WeatherFX {
   private tier: ConcreteTier = 'medium'
   private readonly time = { value: 0 }
   private readonly cam = { value: new THREE.Vector3() }
+  private readonly air = airUniforms(airNoise(219), 0.9)
+  private readonly motes = makeMotes(this.air, 420, 219)
+  private rise = 0
   private readonly ashAt = { value: new THREE.Vector4(ASH.x, ASH.z, ASH.full, ASH.reach) }
   private readonly rain: THREE.Mesh
   private readonly rainGeo: THREE.InstancedBufferGeometry
@@ -300,6 +308,10 @@ export class WeatherFX {
     this.mist.userData.noAO = true
     this.mist.renderOrder = 3
     scene.add(this.mist)
+    this.motes.name = 'battlefield-motes'
+    this.motes.userData.noAO = this.motes.userData.onTerrain = true
+    this.motes.visible = false
+    scene.add(this.motes)
     this.setTier('medium')
   }
 
@@ -318,7 +330,20 @@ export class WeatherFX {
     this.wetMaterials(wet)
   }
 
+  setClimate(faction: FactionId, sky: SkyLook): void {
+    const look = atmosphereLook(faction, 'goldenHour')
+    const u = this.air
+    setAir(u, look)
+    u.uClimate.value.set(+(faction === 'flame'), +(faction === 'tide'), +(faction === 'gale'))
+    u.uSunCol.value.setHex(sky.sunColor).multiplyScalar(sky.sunIntensity)
+    u.uSky.value.setHex(sky.hemiSky).multiplyScalar(sky.hemiIntensity)
+    u.uFog.value.setHex(sky.fogColor)
+    this.rise = look.moteRise
+    this.motes.visible = true
+  }
+
   setTier(tier: ConcreteTier): void {
+    ;(this.motes.geometry as THREE.InstancedBufferGeometry).instanceCount = { low: 130, medium: 260, high: 420 }[tier]
     this.tier = tier
     this.rainGeo.instanceCount = RAIN.drops[tier]
     this.splashGeo.instanceCount = RAIN.splashes[tier]
@@ -331,11 +356,17 @@ export class WeatherFX {
     this.last = time
     this.time.value += dt
     this.cam.value.copy(cam)
+    const u = this.air
+    u.uTime.value = this.time.value
+    u.uCam.value.copy(cam)
+    u.uFloor.value = surfaceAt(cam.x, cam.z)
+    const travel = this.time.value * u.uWind.value
+    u.uDrift.value.set(travel * u.uWindDir.value.x, this.time.value * this.rise, travel * u.uWindDir.value.y)
     // ash only near the Fire base (it follows the Fire city on a map switch)
     this.ashAt.value.set(ASH.x, ASH.z, ASH.full, ASH.reach)
     this.ash.visible = Math.hypot(cam.x - ASH.x, cam.z - ASH.z) < ASH.reach + 30
     if (this.weather === 'mist') {
-      this.mistU.uGround.value = surfaceAt(cam.x, cam.z)
+      this.mistU.uGround.value = u.uFloor.value
       const fog = this.scene.fog as THREE.Fog | null
       if (fog) this.mistU.uCol.value.copy(fog.color)
     }

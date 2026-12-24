@@ -1,4 +1,5 @@
 import './style.css'
+import { initArtwork } from './art/menu-art.ts'
 import { Game } from './game/game.ts'
 import { bootStage, bootTip, liftLoad } from './game/loading-screen.ts'
 
@@ -14,6 +15,7 @@ const toDuel = import('./net/entry.ts').then((m) => m.mountOnline()).catch(() =>
 
 // The loading screen (load-plan.ts) is already up from index.html. The field is built on the next frame, so the
 // screen's lines and tip are painted first; the screen lifts once the game has warmed up (or after a cap).
+initArtwork()
 bootStage('script')
 bootTip()
 requestAnimationFrame(() =>

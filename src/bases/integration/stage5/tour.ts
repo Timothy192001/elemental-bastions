@@ -61,7 +61,7 @@ export class Tour {
   private world: CityWorld | null = null
   private renderer: THREE.WebGLRenderer | null = null
   private readonly canvas = make('canvas')
-  private readonly camera = new THREE.PerspectiveCamera(58, 1, 0.1, 900)
+  private readonly camera = new THREE.PerspectiveCamera(66, 1, 0.1, 900)
   private readonly controls: WalkerControls
   private readonly veil = make('div', 'ebso-veil')
   private readonly line = make('p', '', 'Setting out')
@@ -79,7 +79,6 @@ export class Tour {
   private seen: Visitor[] = []
   private readonly byId = new Map<string, Visitor>()
   private readonly me = { x: 0, z: 0, yaw: 0 }
-  private y = 0
   private ratio = 1
   private slow = 0
   private walked = 0
@@ -146,9 +145,10 @@ export class Tour {
       // the base as it is drawn, and the gate shut behind the visitor
       const gate: BaseCollider = { kind: 'box', ...v.layout.walls.gateOpening, height: v.layout.walls.height }
       const solid = (): void => v.walker.setColliders([...world.colliders(), gate])
-      solid()
       world.onColliders = solid
-      this.y = world.groundAt(v.walker.state.x, v.walker.state.z)
+      // Visitors walk the Giant City. The outpost holds what this device's player has built there, which is not the owner's.
+      world.switchView('city', v.walker.state)
+      solid()
       line.textContent = 'Your hero is getting dressed'
       const got = await hero
       if (this.gone) return void got?.dispose()
@@ -195,7 +195,7 @@ export class Tour {
     const { world } = this
     this.figures = new VisitorFigures({
       parent: world!.scene, make: (x) => createBaseHero(x.faction, x.look as Parameters<typeof createBaseHero>[1], { stage: o.stage }),
-      most: phone() ? 4 : 8, groundAt: world!.groundAt,
+      most: phone() ? 4 : 8, groundAt: world!.plan.heightAt,
     })
     this.plates = new Nameplates(this.root)
     const voice = (this.voice = new VoiceChat({
@@ -307,17 +307,12 @@ export class Tour {
       s.x += dx * k
       s.z += dz * k
     }
-    this.y += (world.groundAt(s.x, s.z) - this.y) * (1 - Math.exp(-dt * 14))
     this.walked += s.speed * dt
     if (this.walked > 5) this.hint.classList.add('gone')
     const body = hero?.root ?? NOBODY
     placeWalker(walker, body, this.camera)
-    // (the visitor's walker knows a flat field: the base's own ground is put under both here)
-    body.position.y += this.y
-    this.camera.position.y += this.y
     if (hero) {
       walker.locomotion(hero.state)
-      hero.state.baseY = 0
       hero.update(dt, 0)
     }
     this.camera.updateMatrixWorld()
@@ -326,7 +321,7 @@ export class Tour {
       presence.update(dt, s)
       this.match()
       this.figures!.update(dt, this.seen, camera.position.x, camera.position.z)
-      this.plates!.update(this.seen, camera, innerWidth, innerHeight, world.groundAt)
+      this.plates!.update(this.seen, camera, innerWidth, innerHeight, world.plan.heightAt)
       this.me.x = s.x
       this.me.z = s.z
       this.me.yaw = walker.orbit.yaw
@@ -355,7 +350,8 @@ export class Tour {
     const h = Math.max(1, innerHeight)
     this.renderer?.setPixelRatio(this.ratio)
     this.renderer?.setSize(w, h, false)
-    this.camera.aspect = w / h
+    // (the same framing as "Walk your city")
+    this.camera.setViewOffset(w, h, 0, -h * 0.16, w, h)
     this.camera.updateProjectionMatrix()
   }
 
@@ -363,7 +359,7 @@ export class Tour {
     const s = this.visits.visit?.walker.state
     return {
       phase: this.visits.state.phase, base: this.visits.visit?.base ?? null, ready: this.ready, failed: this.failed, hero: !!this.hero,
-      at: s ? { x: s.x, z: s.z, yaw: s.yaw, y: this.y } : null, prompt: this.visits.visit?.walker.prompt?.label ?? null,
+      at: s ? { x: s.x, z: s.z, yaw: s.yaw } : null, prompt: this.visits.visit?.walker.prompt?.label ?? null,
       seen: this.seen.map((v) => ({ name: v.name, x: v.x, z: v.z, host: v.host })), bodies: this.figures?.bodies ?? 0, presence: this.presence?.state ?? null,
       voice: this.voice && { state: this.voice.state, trouble: this.voice.trouble, muted: this.voice.muted, people: this.voice.people(), blocked: this.voice.blocked() },
       calls: this.renderer?.info.render.calls ?? 0,
