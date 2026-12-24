@@ -5,6 +5,7 @@ import { DEFAULT_TIME, isTimeOfDay, type TimeOfDay } from './sky.ts'
 import { normalizeTeamColors, type TeamColors } from './palette.ts'
 import { TONE, isToneCurve, type ToneCurve } from './exposure.ts'
 import { assistDefault } from './assist.ts' // combat-depth 16
+import { openOnboarding } from '../onboarding/tip-bar.ts'
 import { normalizeChatter, type Chatter } from './barks.ts'
 import { makeLoadoutPanel } from './loadout-panel.ts'
 
@@ -953,7 +954,15 @@ export function openSettings(opts: { accent: string; onClose?: () => void; tab?:
     })
     actions.append(faction)
   }
-  actions.append(reset, done)
+  const tips = document.createElement('button')
+  tips.className = 'ebs-action ebs-tips'
+  tips.type = 'button'
+  tips.textContent = 'Controls & Tips'
+  tips.addEventListener('click', () => {
+    closeSettings(opts.onClose)
+    openOnboarding()
+  })
+  actions.append(tips, reset, done)
   panel.append(title, tabs, ...pages, actions)
   showTab(opts.tab ?? lastTab)
   overlay.append(panel)

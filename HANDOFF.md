@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): Elemental Bases, Stage 1 Wave 1** (faction core, stats, picker and save), on the branch `claude/eb-stage1-wave1-integration`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-steady-phones-3`.
+> **Latest (23 Dec 2026, cloud session): a 30-second controls guide** for a first visit, reopened from Settings (`src/onboarding/`), on the branch `claude/stoic-dijkstra-hc4afg`, in a pull request to `main`. `public/sw.js` `VERSION` is `bastions-2026-12-23-steady-phones-5`.
+>
+> **Before that (23 Dec 2026, cloud session): Elemental Bases, Stage 1 Wave 1** (faction core, stats, picker and save), on the branch `claude/eb-stage1-wave1-integration`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-steady-phones-3`.
 >
 > **Before that (23 Dec 2026, cloud session): steady frames and thumbs on phones**, on the branch `claude/stoic-bell-8qpt8x`, in a pull request to `main` (see the newest log entries). `public/sw.js` `VERSION` is `bastions-2026-12-23-steady-phones-2`.
 >

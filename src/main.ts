@@ -1,6 +1,7 @@
 import './style.css'
 import { Game } from './game/game.ts'
 import { bootStage, bootTip, liftLoad } from './game/loading-screen.ts'
+import { startOnboarding } from './onboarding/tip-bar.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')
 const boot = document.querySelector<HTMLElement>('#boot')
@@ -28,6 +29,7 @@ requestAnimationFrame(() =>
         const duel = await Promise.race([toDuel, new Promise<false>((r) => setTimeout(() => r(false), 2000))])
         const asked = !duel && game.firstFaction()
         await liftLoad(!asked)
+        startOnboarding() // (under the picker it waits)
       })
     } catch (err) {
       const name = boot.querySelector('.ebl-name')
