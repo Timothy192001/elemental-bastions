@@ -13,9 +13,16 @@ export function drape(out: Float32Array, fighter: string, sx: number, y: number,
   const fall = smoothstep(y, -182, -52) * (1 - smoothstep(y, 12, 110))
   const side = fall * smoothstep(x, 72, 137) * smoothstep(z, -70, 35)
   const fold = Math.sin(0.096 * z + 0.012 * y) * side
-  out[0] = sx - Math.sign(sx) * ((deep ? 15 : 21) * side + 2.4 * fold)
-  out[1] = y + (deep ? 12 : 6) * peak + 3 * smoothstep(y, 75, 129)
-  out[2] = z - (deep ? 12 : -6) * peak - (deep ? 9 : -3) * side
+  // Draw the opening in most below the cheekbones. Leave room behind the
+  // piping for the ears, and ease the projecting back corners into the cowl.
+  const jaw = smoothstep(-y, 36, 122)
+  const rim = deep ? smoothstep(z, 52, 85) * smoothstep(y, -178, -125) * (1 - smoothstep(y, 5, 64)) : 0
+  const tuck = rim * (21 + 19 * jaw) * smoothstep(x, 0, 82)
+  const nape = deep ? smoothstep(-z, 8, 95) * (1 - smoothstep(x, 150, 190))
+    * smoothstep(-y, 24, 105) * (1 - smoothstep(-y, 114, 183)) : 0
+  out[0] = sx - Math.sign(sx) * ((deep ? 15 : 21) * side + 2.4 * fold + tuck + 0.18 * x * nape)
+  out[1] = y + 6 * peak + 25 * jaw * rim * (1 - smoothstep(x, 30, 90)) + 3 * smoothstep(y, 75, 129)
+  out[2] = z - (deep ? 12 : -6) * peak - (deep ? 9 : -3) * side - 11 * rim - (z + 132 - 0.002 * x * x) * 0.55 * nape
   out[3] = 1 - 0.14 * side - 0.12 * Math.max(0, fold)
 }
 

@@ -10,17 +10,17 @@ const irises: Record<string, number[]> = {
 
 function irisMap(fighter: string): THREE.Texture {
   const iris = irises[fighter]
-  const white = [186, 176, 167]
+  const white = [222, 215, 204]
   return portraitMap(fighter, data => {
     for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
-      const u = (x - 128) / 60, v = (y - 128) / 60
+      const u = (x - 128) / 54, v = (y - 128) / 54
       const r = Math.hypot(u, v), a = Math.atan2(v, u)
       const fibre = 0.12 * Math.sin(73 * a + 4 * r) + 0.09 * Math.sin(129 * a - 7 * r)
         + 0.07 * Math.sin(31 * a + Math.sin(82 * a))
       const ring = (1 - 0.77 * smoothstep(r, 0.77, 1)) * (0.94 + fibre + 0.24 * v)
-      const shade = (0.48 + 0.52 * smoothstep(v, -0.6, 0.38)) * (1 - 0.38 * smoothstep(r, 1, 2))
+      const shade = (0.61 + 0.39 * smoothstep(v, -0.7, 0.1)) * (1 - 0.19 * smoothstep(r, 1, 2))
       // A small sky reflection survives even when the sun is behind the hood.
-      const glint = 1 - smoothstep(Math.hypot(u + 0.29, v + 0.10), 0.065, 0.14)
+      const glint = 1 - smoothstep(Math.hypot(u + 0.29, v + 0.10), 0.10, 0.21)
         + 0.64 * (1 - smoothstep(Math.hypot(u - 0.32, v + 0.18), 0.03, 0.073))
       const i = (y * 256 + x) * 4
       for (let k = 0; k < 3; k++) {
@@ -92,6 +92,12 @@ export function lightFace(mat: THREE.MeshStandardMaterial): void {
       sh.fragmentShader = 'uniform sampler2D uPores;\n' + sh.fragmentShader
         .replace('#include <map_fragment>', `#include <map_fragment>
           vec4 pore = texture2D(uPores, vMapUv * 12.0);
+          // Blend the two dark beard edges into the stubble below the lip.
+          vec2 chin = vec2(abs(vMapUv.x - 0.482), vMapUv.y);
+          float beard = smoothstep(0.50, 0.53, chin.y) * (1.0 - smoothstep(0.59, 0.63, chin.y))
+            * (1.0 - smoothstep(0.053, 0.084, chin.x));
+          vec3 stubble = texture2D(map, vec2(0.568 + chin.x, chin.y)).rgb;
+          diffuseColor.rgb = mix(diffuseColor.rgb, stubble * diffuse, beard * 0.68);
           diffuseColor.rgb *= pore.a * (255.0 / 224.0);`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           ${skinRoughness}`)

@@ -41,3 +41,4 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: Vitest 4 crashes npm 10 on install ("reading 'edgesOut'"), and CI has npm 10 -> stay on Vitest 3.2 until that is gone.
 - 2026-12-24: a test whose imports use constructor parameter properties fails under `--experimental-strip-types` -> run that one with `--experimental-transform-types`.
 - 2026-12-24: two files in `src` that both `declare global { ... lab }` break the typecheck -> set `window.lab` with a cast.
+- 2026-12-24: wrist clearance alone missed the fingers at the sash and high heels lifting the robe -> sample both hands and the bent legs over full strides after arm easing (`src/art/astra-3d/locomotion.test.ts`).
