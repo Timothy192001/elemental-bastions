@@ -76,6 +76,9 @@ export interface CityAtmosphere {
   /** Once a frame. `cameraPos` is in world space. */
   update: (dt: number, cameraPos: Readonly<{ x: number; y: number; z: number }>) => void
   info: () => AtmosphereInfo
+  /** More smoke in this air (one draw call): it bends in the same wind and takes the same light. The caller places
+   *  it and frees its geometry and material. */
+  smoke: (vents: CityPlaces['vents'], puffs: number, seed: number) => THREE.Mesh
   /** Takes everything out, frees it and gives the scene its old fog back. */
   dispose: () => void
 }
@@ -285,6 +288,7 @@ export function createCityAtmosphere(scene: THREE.Scene, options: CityAtmosphere
       })
       fixtures?.light(look, flicker(now, 0, 0.12))
     },
+    smoke: (vents, puffs, salt) => makeSmoke({ ...places, vents }, air, puffs, salt),
     info: () => ({
       faction,
       time,
