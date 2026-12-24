@@ -111,7 +111,4 @@ const lab = {
   },
   calls: () => ({ ...renderer.info.render, programs: renderer.info.programs?.length, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries }),
 }
-declare global {
-  interface Window { lab: typeof lab }
-}
-window.lab = lab
+;(window as unknown as { lab: typeof lab }).lab = lab
