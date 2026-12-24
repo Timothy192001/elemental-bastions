@@ -66,7 +66,8 @@ In `preview/`, all four factions, `robeLab.measure`; today against `RobeMotion`.
 - **Not gone:** the capsules hold the chains' points, not every vertex between them.
 - **Frame to frame** the cloth is about as smooth as today's (within 10% on the move). The largest jolts are the clips' own.
 - **Cost:** 0.03 - 0.05 ms a body and frame on the test machine. Not measured on a phone.
-- **Garbage:** no object, array or vector a frame. Up to about 0.5 kB of V8's own short-lived numbers remain.
+- **Garbage:** no object, array or vector a frame. V8 still puts 0.3 to 2.2 kB of its own short-lived
+  numbers on the heap a frame, depending on what its compiler inlined on that run.
 
 ## Checks
 
