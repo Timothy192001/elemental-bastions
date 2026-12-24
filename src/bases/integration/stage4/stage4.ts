@@ -15,7 +15,7 @@ import { createQueueScreen, hearQueue, type QueueScreen, type SearchLink, type S
 import { getMatchBand } from '../../matchmaking/rating/index.ts'
 import { mountBasesMenu, type BasesMenu } from '../../menu/index.ts'
 import { SIEGE_PROTOCOL } from '../../online/index.ts'
-import { createBaseGuide, guidePoints, type BaseGuide } from '../../onboarding/index.ts'
+import { createBaseGuide, type BaseGuide } from '../../onboarding/index.ts'
 import type { SiegeTier } from '../../perf/index.ts'
 import type { StanceId } from '../../war-gate/index.ts'
 import { city, type CityHost } from '../city-details/index.ts'
@@ -182,7 +182,7 @@ function guideKey(e: KeyboardEvent): void {
 }
 
 const walk: NonNullable<CityHost['walk']> = {
-  begin(root, layout) {
+  begin(root, points) {
     const b = document.createElement('button')
     b.type = 'button'
     b.dataset.do = 'defense'
@@ -190,7 +190,7 @@ const walk: NonNullable<CityHost['walk']> = {
     b.addEventListener('click', () => void defense?.open())
     root.querySelector('[data-do="base"]')?.before(b)
     guide = createBaseGuide({
-      points: guidePoints(layout),
+      get points() { return points() },
       faction: () => loadBasesSave().faction,
       openFactionPicker: () => openFactionPicker({ reduceMotion: host?.reduceMotion() }),
       reduceMotion: () => !!host?.reduceMotion(),

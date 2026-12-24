@@ -17,12 +17,7 @@ export function buildYardPieces(layout: BaseLayout, kit: CityThemeKit, shadows: 
     else parts.set(s, [flat])
   }
 
-  // the ring: a paved floor inside a kerb, posts at the corners and two rails between them
-  const arena = zoneOf(layout, 'arena')
-  const { x: ax, z: az } = arena.centre
-  const r = (arena.bounds.maxX - arena.bounds.minX) / 2
-  add('paver', new THREE.CylinderGeometry(r - 1.35, r - 1.35, 0.07, 32), ax, 0.02, az)
-  add('masonry', new THREE.TorusGeometry(r - 1.3, 0.09, 6, 48).rotateX(Math.PI / 2), ax, 0.03, az)
+  // Arena posts at the corners and two rails between them. The flat ring is part of the courtyard.
   const posts = new Set<string>()
   for (const s of layout.solids.filter((q) => q.id.startsWith('rail'))) {
     const [p, q] = s.area
