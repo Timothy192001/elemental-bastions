@@ -44,7 +44,8 @@ const CSS = `
 @media (pointer:coarse){.ebcw kbd{display:none}}
 @media (max-height:480px){.ebct-root .ebwd-dock{top:62%}.ebcw-state{width:154px;padding:6px 8px}.ebcw-state b{font-size:14px}.ebcw-state span{margin-bottom:3px}.ebcw-gate button{min-width:68px;min-height:48px;font-size:12px}.ebcw-note{top:calc(var(--t) + 56px)}}
 @media (max-width:675px){.ebcw{--t:calc(max(6px,env(safe-area-inset-top)) + 112px)}.ebcw-gate button{min-width:64px;font-size:12px;padding:6px}.ebcw-note{max-width:88%;top:calc(var(--t) + 124px)}}
-@media (max-width:675px) and (orientation:portrait){.ebcw-gate{bottom:calc(var(--b) + 64px)}}
+/* upright: Orders under the state card at its tallest; the gate's row under the raid's own row (trap, flip), over both while a cannon has the bottom edge */
+@media (max-width:675px) and (orientation:portrait){.ebct-root .ebwd-dock{top:calc(max(6px,env(safe-area-inset-top)) + 290px);transform:none}.ebct-root:has(.ebwd-gun:not([hidden])) .ebcw-gate{bottom:calc(var(--b) + 124px)}}
 @media (prefers-reduced-motion:reduce){.ebcw-note{transition:none}}
 `
 
