@@ -14,6 +14,7 @@ const root = path.resolve(__dirname, '../..', env.ROOT || 'dist')
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webmanifest': 'application/manifest+json' }
 const MAPS = { siege: 'bastions', conquest: 'bastions', depth: 'bastions', stand: 'ruined-plain', assault: 'hollow-citadel', duel: 'ruined-plain', trial: 'drowned-field', trial2: 'tide-meadow' }
 const MODES = (env.MODES || Object.keys(MAPS).join(',')).split(',')
+if (env.BENDER) MODES.splice(0, MODES.length, ...MODES.filter((m) => m !== 'trial2')) // (Trial 2 has no Harmonist)
 /** open ground to try the moves on, away from the walls the player starts by */
 const SPOT = { siege: [30, 12], conquest: [30, 12], depth: [30, 12], stand: [24, 24] }
 const EL = env.EL || 'earth'

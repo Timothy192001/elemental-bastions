@@ -23,11 +23,10 @@ requestAnimationFrame(() =>
       const game = new Game(canvas)
       game.init()
       void game.bootLoad().then(async () => {
-        // a first launch opens on the Faction Picker (src/bases), unless the player came for an online duel
-        // (a link to one that is slow to come does not hold the menu back)
-        const duel = await Promise.race([toDuel, new Promise<false>((r) => setTimeout(() => r(false), 2000))])
-        const asked = !duel && game.firstFaction()
-        await liftLoad(!asked)
+        // (a link to an online duel that is slow to come does not hold the menu back)
+        await Promise.race([toDuel, new Promise((r) => setTimeout(r, 2000))])
+        await liftLoad()
+        game.lifted()
       })
     } catch (err) {
       const name = boot.querySelector('.ebl-name')

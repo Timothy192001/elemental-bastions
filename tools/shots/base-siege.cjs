@@ -74,7 +74,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     else say('War Gate: Defend', await press('^defend your base'))
     await frames(5)
     await shot('0-queue')
-    say('the queue opens', await page.evaluate(() => window.__bastions.baseInfo().queue))
+    say('the queue opens', await page.evaluate(() => window.__bastions.stage4Info().queue !== 'closed'))
     for (let i = 0; i < 60 && !(await page.evaluate(() => window.__bastions.baseInfo().fight)); i++) { await page.waitForTimeout(1000); await press('^(attack|defend|siege|hold) .*now') }
     say('an AI base is drawn', await page.evaluate(() => window.__bastions.baseInfo().fight?.what.kind === 'siege'))
   } else await page.evaluate(([a, b, c]) => void window.__bastions.startSiege(a, b, c), [side, el, foe])

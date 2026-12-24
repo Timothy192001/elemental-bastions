@@ -50,6 +50,7 @@ const say = (ok, what, more = '') => {
   const up = async () => {
     await page.goto(`http://127.0.0.1:${server.address().port}/`)
     await page.waitForFunction(() => window.__bastions && !window.__bastions.loadInfo().up, null, { polling: 200 })
+    await B(() => document.querySelector('[data-act="modes"]').click()) // (from the title screen)
   }
   const ready = (el = EL) => page.waitForFunction((e) => { const f = window.__bastions.hubInfo().fighter; return f?.ready && f.el === e && f.drawn > 3 && !document.querySelector('.ebhub-wait').textContent }, el, { polling: 150 })
   if (env.SHOTS) fs.mkdirSync(env.SHOTS, { recursive: true })

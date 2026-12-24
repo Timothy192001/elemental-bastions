@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (24 Dec 2026, cloud session): Elemental Bases, Stage 2: progression, economy and matchmaking**, on the branch `claude/eb-stage2-integration`, in a pull request to `main` (see the log). `public/sw.js` `VERSION` is `elemental-bases-stage2-progression-1`.
+> **Latest (24 Dec 2026, cloud session): Elemental Bases, Stage 4: online queue, AI fallback, polish and launch QA**, on the branch `claude/eb-stage4-integration`, in a pull request to `main`. `public/sw.js` `VERSION` is `elemental-bases-stage4-launch`. What joins what and what is not done: `src/bases/integration/stage4/README.md`. The published game knows no server address yet (`src/net/config.ts`), so online sieges there end with an AI base until one is set.
+>
+> **Before that (24 Dec 2026, cloud session): Elemental Bases, Stage 2: progression, economy and matchmaking**, on the branch `claude/eb-stage2-integration`, in a pull request to `main` (see the log). `public/sw.js` `VERSION` is `elemental-bases-stage2-progression-1`.
 >
 > **Before that (24 Dec 2026, cloud session): Elemental Bases, Stage 1 Wave 2**, `bastions-2026-12-24-bases-wave2-1`.
 >

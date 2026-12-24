@@ -1,7 +1,7 @@
 {
-  "name": "Elemental Bastions",
-  "short_name": "Bastions",
-  "description": "Four bastions, four cores. Break the rival cores to win.",
+  "name": "Elemental Bases",
+  "short_name": "Bases",
+  "description": "Choose Stone, Tide, Flame or Gale. Raise your base, train your army and take the enemy citadel.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

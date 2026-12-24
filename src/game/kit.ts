@@ -38,14 +38,14 @@ export const KIT_NAME: Record<'shot' | 'jab' | 'wall' | 'control' | 'utility', R
   jab: { fire: 'Fire Jab', water: 'Water Jab', earth: 'Rock Shot', air: 'Air Jab' },
   wall: { fire: 'Fire Wall', water: 'Water Wall', earth: 'Stone Wall', air: 'Wind Shield' },
   control: { fire: 'Lightning', water: 'Ice Prison', earth: 'Earth Pillar', air: 'Updraft' },
-  utility: { fire: 'Jet Dash', water: 'Healing Water', earth: 'Stone Armour', air: 'Air Scooter' },
+  utility: { fire: 'Jet Dash', water: 'Healing Water', earth: 'Stone Armour', air: 'Gale Orb' },
 }
 export const KIT_BUTTON: Record<'shot' | 'jab' | 'wall' | 'control' | 'utility', Record<ElementId, string>> = {
   shot: { fire: 'Blast', water: 'Blast', earth: 'Blast', air: 'Blast' },
   jab: { fire: 'Jab', water: 'Jab', earth: 'Rock', air: 'Jab' },
   wall: { fire: 'Wall', water: 'Wall', earth: 'Wall', air: 'Shield' },
   control: { fire: 'Bolt', water: 'Freeze', earth: 'Pillar', air: 'Lift' },
-  utility: { fire: 'Jet', water: 'Heal', earth: 'Armour', air: 'Scooter' },
+  utility: { fire: 'Jet', water: 'Heal', earth: 'Armour', air: 'Orb' },
 }
 
 /** One line on what each new move is for (the HUD shows it under the move's name). */

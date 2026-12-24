@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 const MOST = { title: 30, subtitle: 30, shortDescription: 80, appleKeywords: 100 }
-const NEVER = /\b(avatar|\w*bend(er|ers|ing|s)?|korra|aang|nations?|sekiro|tsushima|battlefront|genshin|star wars)\b/i
+const NEVER = /\b(avatar|\w*bend(er|ers|ing|s)?|korra|aang|nations?|kingdoms?|scooters?|sekiro|tsushima|battlefront|genshin|star wars)\b/i
 
 export function checkListing() {
   const l = JSON.parse(readFileSync(new URL('./store-listing.json', import.meta.url), 'utf8'))

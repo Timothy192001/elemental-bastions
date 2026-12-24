@@ -10,17 +10,18 @@ import { joinPurse } from '../../../progression/purse.ts'
 import { Trail, dyeBody, type TrailAt } from '../../../shop/looks.ts'
 import { getShop } from '../../../shop/store.ts'
 import type { ArenaConfig } from '../../arena-gate/index.ts'
-import { FACTION_NAMES, makeRng, toElement, toFaction, type FactionId } from '../../core/index.ts'
+import { FACTION_NAMES, makeRng, toElement, toFaction, type FactionId, type Resources } from '../../core/index.ts'
 import type { SiegeSide } from '../../economy/rewards/index.ts'
 import { openFactionPicker } from '../../factions/choice.ts'
 import { loadBasesSave } from '../../factions/save/index.ts'
 import { createBaseHub, type BaseHub } from '../../hub/index.ts'
-import { createMatchQueue, type MatchQueue } from '../../matchmaking/queue/index.ts'
+import { createMatchQueue, type AiBase as QueuedBase, type MatchQueue } from '../../matchmaking/queue/index.ts'
 import { getMatchBand } from '../../matchmaking/rating/index.ts'
 import { SLOT_OF, buyLook, equipLook, heroLook, lookOf, shopPurse, unequipSlot, type HeroLook, type ShardPurse } from '../../progression/cosmetics/index.ts'
-import { arenaFight, canPlay, endArena, endSiege, fightSetup, levelMilestones, siegeFight, type BaseFight, type FightEnd } from './fights.ts'
+import type { GateStatus } from '../../war-gate/index.ts'
+import { arenaFight, canPlay, endArena, endSiege, fightSetup, levelMilestones, siegeFight, type BaseFight, type FightEnd, type SiegeFight } from './fights.ts'
 import { loadProfile, saveProfile, type Profile } from './profile.ts'
-import { carry, craftExtra, fromHub, gateStatus, heroEdge, learn, settleTime, toHub, unlearn, upgrade, type HeroEdge } from './rules.ts'
+import { carry, craftExtra, earn, fromHub, gateStatus, heroEdge, learn, settleTime, toHub, unlearn, upgrade, type HeroEdge } from './rules.ts'
 import { createBaseScreen, type BaseAct, type BaseScreen, type TabId } from './screen.ts'
 
 export interface Stage2Host {
@@ -29,6 +30,23 @@ export interface Stage2Host {
   idle(): boolean
   /** Start this match; done once it runs or could not be started. */
   launch(side: ElementId, setup: Partial<MatchSetup>): Promise<void>
+  /** Stage 4's queue, with other players in it. False: the queue here, against the computer only. */
+  seek?(s: Seek): boolean
+  /** What the War Gate may say of the wait for a rival. */
+  gate?(own: GateStatus): GateStatus
+  /** Something of Stage 4 lies over the base. */
+  over?(): boolean
+}
+
+/** A search from the War Gate, for `Stage2Host.seek`. */
+export interface Seek {
+  side: SiegeSide
+  faction: FactionId
+  profile: Profile
+  fight(base: QueuedBase): SiegeFight
+  /** Starts it. True once it runs. */
+  begin(what: SiegeFight): Promise<boolean>
+  cancel(): void
 }
 
 /** Shards live in the shop's purse; the menu's wallet is told of every change. */
@@ -60,7 +78,7 @@ function write(p: Profile, say?: string): void {
   screen?.refresh(kept ? say : `${say ? `${say} ` : ''}This device does not keep saves: it lasts until the page closes.`)
 }
 
-const childOpen = (): boolean => !!hub?.isOpen || !!queue?.isOpen
+const childOpen = (): boolean => !!hub?.isOpen || !!queue?.isOpen || !!host?.over?.()
 
 function theScreen(): BaseScreen {
   return (screen ??= createBaseScreen({
@@ -81,7 +99,7 @@ function theHub(): BaseHub {
     onAttack: () => search('attacker'),
     onDefend: () => search('defender'),
     onClose: () => screen?.refresh(),
-    gateStatus: (own) => gateStatus(read(), own),
+    gateStatus: (own) => gateStatus(read(), host?.gate?.(own) ?? own),
     reduceMotion: () => !!host?.reduceMotion(),
   }))
 }
@@ -90,13 +108,15 @@ function search(as: SiegeSide): void {
   side = as
   const f = faction()
   if (!f) return
+  const fight = (base: QueuedBase): SiegeFight => siegeFight(read(), f, as, base)
+  if (host?.seek?.({ side: as, faction: f, profile: read(), fight, begin, cancel: () => screen?.refresh('') })) return
   queue ??= createMatchQueue({
     // (there is no server for sieges yet, so nobody else can be searching: the queue says so and offers the AI base)
     onSearch: () => queue?.update({ searching: 0, recentWaits: [] }),
     onMatched() {},
     onAttackAi: (base) => {
       const f = faction()
-      if (f) begin(siegeFight(read(), f, side, base))
+      if (f) void begin(siegeFight(read(), f, side, base))
     },
     onCancel: () => screen?.refresh(''),
   })
@@ -105,26 +125,26 @@ function search(as: SiegeSide): void {
 }
 
 function launchArena(config: ArenaConfig): void {
-  if (canPlay(config)) return begin(arenaFight(config, rng()))
+  if (canPlay(config)) return void begin(arenaFight(config, rng()))
   hub?.finishArena('left')
   screen?.refresh('Team battles are not open yet. Pick the 1v1 Duel or Free Training.')
 }
 
-function begin(what: BaseFight): void {
+async function begin(what: BaseFight): Promise<boolean> {
   if (!host?.idle()) {
     hub?.finishArena('left')
     screen?.refresh('Finish the match you are in first.')
-    return
+    return false
   }
   const mine = (fight = { what, state: 'queued' as const, edge: heroEdge(read(), what.faction) })
   const el = toElement(what.faction)
-  void host.launch(el, fightSetup(what, neighbours(el))).catch(() => {}).then(() => {
-    if (fight !== mine || fight.state !== 'queued') return
-    // it never started
-    fight = null
-    hub?.finishArena('left')
-    screen?.refresh('The match could not start. Try again.')
-  })
+  await host.launch(el, fightSetup(what, neighbours(el))).catch(() => {})
+  if (fight !== mine || fight.state !== 'queued') return true
+  // it never started
+  fight = null
+  hub?.finishArena('left')
+  screen?.refresh('The match could not start. Try again.')
+  return false
 }
 
 /** Pay the running fight, once. */
@@ -230,6 +250,16 @@ export const stage2 = {
     hub?.close()
     queue?.close()
     screen?.close()
+  },
+
+  /** Everything earned, as it is now. */
+  load: read,
+
+  /** Into the purse, as far as the vault has room; what went in. */
+  earn(gain: Readonly<Resources>, reason: string): Resources {
+    const { profile, added } = earn(read(), gain, reason)
+    write(profile)
+    return added
   },
 
   get isOpen(): boolean {

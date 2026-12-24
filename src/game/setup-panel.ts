@@ -102,8 +102,8 @@ export class SetupPanel {
       <div class="ebq-row ebq-classes" role="radiogroup" aria-label="Your class" data-row="class"></div>
       <div class="ebq-pair">
         <div>
-          <p class="ebq-label">Bending</p>
-          <div class="ebq-row" role="radiogroup" aria-label="Bending" data-row="bender"></div>
+          <p class="ebq-label">Elemental arts</p>
+          <div class="ebq-row" role="radiogroup" aria-label="Elemental arts" data-row="bender"></div>
         </div>
         <div class="ebq-ally">
           <p class="ebq-label">Your ally</p>
@@ -370,7 +370,7 @@ export class SetupPanel {
     )
     const bender = normalizeBender(this.setup.bender)
     // Last Stand (9.3): the row picks your hero, your bastion's element hero or the Harmonist
-    ;(this.benderRow.previousElementSibling as HTMLElement).textContent = stand ? 'Hero' : 'Bending'
+    ;(this.benderRow.previousElementSibling as HTMLElement).textContent = stand ? 'Hero' : 'Elemental arts'
     this.benderRow.replaceChildren(
       ...BENDER_ORDER.map((b) => {
         const h = playerHero(this.id, b === 'harmonist')
@@ -403,7 +403,7 @@ export class SetupPanel {
     )
     this.classRow.replaceChildren(
       ...ORDER.filter((e) => e !== this.id).map((e) => {
-        const b = this.option(`foe:${e}`, `${ELEMENTS[e].name} bender`, null, e === d.foe, () => set({ foe: e }))
+        const b = this.option(`foe:${e}`, `${ELEMENTS[e].name} warrior`, null, e === d.foe, () => set({ foe: e }))
         b.style.setProperty('--a', this.opts.colors[e])
         b.classList.add('ebq-swatched')
         return b
@@ -420,7 +420,7 @@ export class SetupPanel {
     }
     // (names of files and characters are words, never markup)
     const plain = (s: string): string => s.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)
-    const body = this.option('body', st.name ? `Your ${plain(st.name)} bender` : `${ELEMENTS[this.id].name} samurai`, plain(st.note), true, () => again(who.pick()))
+    const body = this.option('body', st.name ? `Your ${plain(st.name)} warrior` : `${ELEMENTS[this.id].name} samurai`, plain(st.note), true, () => again(who.pick()))
     body.setAttribute('role', 'button')
     body.removeAttribute('aria-checked')
     body.disabled = st.busy
