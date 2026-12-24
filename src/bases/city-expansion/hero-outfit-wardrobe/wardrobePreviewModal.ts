@@ -74,46 +74,46 @@ export function createWardrobePanel(props: WardrobePanelProps): WardrobePanel {
   /** counts up with each pick: only the newest one's answer is told */
   let picks = 0
 
-  const root = make('div', 'ebwr-root')
+  const root = make('div', 'ebwo-root')
   root.hidden = true
   root.setAttribute('role', 'dialog')
   root.setAttribute('aria-label', 'Wardrobe')
-  const crest = make('span', 'ebwr-crest')
-  const title = make('div', 'ebwr-title')
+  const crest = make('span', 'ebwo-crest')
+  const title = make('div', 'ebwo-title')
   const worn = make('span', '')
   title.append(make('h2', '', 'Wardrobe'), worn)
-  const head = make('div', 'ebwr-head')
+  const head = make('div', 'ebwo-head')
   head.append(crest, title)
   if (props.onTurn) {
-    const turn = button('ebwr-close', 'Turn', 'turn', props.onTurn)
+    const turn = button('ebwo-close', 'Turn', 'turn', props.onTurn)
     turn.setAttribute('aria-label', 'Turn the hero around')
     head.append(turn)
   }
-  head.append(button('ebwr-close', 'Close', 'close', shut))
+  head.append(button('ebwo-close', 'Close', 'close', shut))
 
-  const tabs = make('div', 'ebwr-tabs')
+  const tabs = make('div', 'ebwo-tabs')
   tabs.setAttribute('role', 'tablist')
   const tabButtons = TABS.map(({ id, label }) => {
-    const b = button('ebwr-tab', label, `tab-${id}`, () => pickTab(id))
-    b.id = `ebwr-tab-${id}`
+    const b = button('ebwo-tab', label, `tab-${id}`, () => pickTab(id))
+    b.id = `ebwo-tab-${id}`
     b.setAttribute('role', 'tab')
-    b.setAttribute('aria-controls', 'ebwr-body')
+    b.setAttribute('aria-controls', 'ebwo-body')
     tabs.append(b)
     return b
   })
-  const body = make('div', 'ebwr-body')
-  body.id = 'ebwr-body'
+  const body = make('div', 'ebwo-body')
+  body.id = 'ebwo-body'
   body.setAttribute('role', 'tabpanel')
   const said = make('p', '')
   said.setAttribute('role', 'status')
-  const undo = button('ebwr-undo', 'Undo changes', 'undo', () => wear(saved))
-  const save = button('ebwr-save', 'Save outfit', 'save', () => {
+  const undo = button('ebwo-undo', 'Undo changes', 'undo', () => wear(saved))
+  const save = button('ebwo-save', 'Save outfit', 'save', () => {
     const kept = props.onSave(outfit)
     saved = outfit
     said.textContent = kept === false ? STORE_FAILED : ''
     draw()
   })
-  const foot = make('div', 'ebwr-foot')
+  const foot = make('div', 'ebwo-foot')
   foot.append(said, undo, save)
   root.append(head, tabs, body, foot)
   ;(props.parent ?? document.body).append(root)
@@ -140,15 +140,15 @@ export function createWardrobePanel(props: WardrobePanelProps): WardrobePanel {
   }
 
   function dot(hex: number, cls = ''): HTMLElement {
-    const d = make('i', `ebwr-dot ${cls}`.trim())
+    const d = make('i', `ebwo-dot ${cls}`.trim())
     d.style.setProperty('--dye', css(hex))
     return d
   }
 
   function option(key: string, name: string, note: string, on: boolean, press: () => void, picture?: HTMLElement): HTMLElement {
-    const b = button('ebwr-opt', '', key, press)
+    const b = button('ebwo-opt', '', key, press)
     b.setAttribute('aria-pressed', String(on))
-    const words = make('span', 'ebwr-words')
+    const words = make('span', 'ebwo-words')
     words.append(make('b', '', name))
     if (note) words.append(make('small', '', note))
     if (picture) b.append(picture)
@@ -159,7 +159,7 @@ export function createWardrobePanel(props: WardrobePanelProps): WardrobePanel {
   function options(): HTMLElement[] {
     if (tab === 'presets') {
       return PRESETS[faction].map((p) => {
-        const trio = make('span', 'ebwr-trio')
+        const trio = make('span', 'ebwo-trio')
         for (const part of ['fabric', 'sash', 'metal'] as const) {
           const i = make('i', '')
           i.style.setProperty('--dye', css(shownColor(faction, part, p.outfit[part])))
@@ -183,15 +183,15 @@ export function createWardrobePanel(props: WardrobePanelProps): WardrobePanel {
     const active = document.activeElement
     const key = active instanceof HTMLElement && root.contains(active) ? active.dataset.key : undefined
     const changed = !sameOutfit(outfit, saved)
-    root.style.setProperty('--ebwr-c', FACTION_INFO[faction].color)
+    root.style.setProperty('--ebwo-c', FACTION_INFO[faction].color)
     crest.innerHTML = emblemSvg(faction)
     worn.textContent = presetOf(faction, outfit)?.name ?? 'Your own mix'
     TABS.forEach(({ id }, i) => {
       tabButtons[i].setAttribute('aria-selected', String(id === tab))
       tabButtons[i].tabIndex = id === tab ? 0 : -1
     })
-    body.setAttribute('aria-labelledby', `ebwr-tab-${tab}`)
-    const list = make('div', `ebwr-list${['presets', 'mantle', 'crest'].includes(tab) ? ' wide' : ''}`)
+    body.setAttribute('aria-labelledby', `ebwo-tab-${tab}`)
+    const list = make('div', `ebwo-list${['presets', 'mantle', 'crest'].includes(tab) ? ' wide' : ''}`)
     list.append(...options())
     const top = body.scrollTop
     body.replaceChildren(list)

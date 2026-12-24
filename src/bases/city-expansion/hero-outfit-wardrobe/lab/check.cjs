@@ -50,8 +50,8 @@ const say = (what, ok, more = '') => {
   await page.evaluate(() => window.wardrobeLab.open())
   await press('tab-mantle')
   await press('mantle-cape')
-  await page.waitForFunction(() => document.querySelector('.ebwr-foot p').textContent !== '')
-  say('a missing cape is told', /could not be loaded/.test(await page.textContent('.ebwr-foot p')), await page.textContent('.ebwr-foot p'))
+  await page.waitForFunction(() => document.querySelector('.ebwo-foot p').textContent !== '')
+  say('a missing cape is told', /could not be loaded/.test(await page.textContent('.ebwo-foot p')), await page.textContent('.ebwo-foot p'))
   await page.keyboard.press('Escape')
   await page.unroute('**/gear/*.glb*')
 
@@ -60,7 +60,7 @@ const say = (what, ok, more = '') => {
   const plain = await look()
   await shot('outfits', 0)
   const seen = await page.evaluate(() => {
-    const p = document.querySelector('.ebwr-root').getBoundingClientRect(), sheet = p.left <= 0
+    const p = document.querySelector('.ebwo-root').getBoundingClientRect(), sheet = p.left <= 0
     const free = { right: sheet ? innerWidth : p.left, bottom: sheet ? p.top : innerHeight }
     const at = window.wardrobeLab.place()
     return { ok: at.every((q) => q.x > 0 && q.x < free.right && q.y > 0 && q.y < free.bottom), at, free }
@@ -88,10 +88,10 @@ const say = (what, ok, more = '') => {
   for (const tab of ['presets', 'fabric', 'metal', 'sash', 'mantle', 'crest']) {
     await press(`tab-${tab}`)
     const r = await page.evaluate(() => {
-      const root = document.querySelector('.ebwr-root')
+      const root = document.querySelector('.ebwo-root')
       const box = root.getBoundingClientRect()
       const list = [...root.querySelectorAll('button')].map((b) => ({ t: b.textContent, r: b.getBoundingClientRect(), wide: b.scrollWidth > b.clientWidth + 1 }))
-      for (const e of root.querySelectorAll('.ebwr-title, .ebwr-title > *')) if (e.scrollWidth > e.clientWidth + 1) list.push({ t: e.textContent, r: e.getBoundingClientRect(), wide: true })
+      for (const e of root.querySelectorAll('.ebwo-title, .ebwo-title > *')) if (e.scrollWidth > e.clientWidth + 1) list.push({ t: e.textContent, r: e.getBoundingClientRect(), wide: true })
       return { n: list.length, small: list.filter((b) => b.r.height < 44 || b.r.width < 40).map((b) => b.t), out: list.filter((b) => b.wide || b.r.left < box.left - 1 || b.r.right > box.right + 1).map((b) => b.t), share: (box.width * box.height) / (innerWidth * innerHeight) }
     })
     say(`${tab}: sizes`, !r.small.length && !r.out.length && r.share <= 0.52, JSON.stringify(r))
@@ -111,13 +111,13 @@ const say = (what, ok, more = '') => {
   await shot('mix', 0)
   const mixed = await info()
   say('cape, plate and both crests are on', mixed.crests === 2 && mixed.meshes >= 6, JSON.stringify(mixed))
-  say('the panel calls it a mix', (await page.textContent('.ebwr-title span')) === 'Your own mix')
+  say('the panel calls it a mix', (await page.textContent('.ebwo-title span')) === 'Your own mix')
   await press('undo')
   say('undo is the saved outfit again', (await look()) === plain && (await info()).mantle === 'none')
 
   // ---- save, load, Escape
   await press('tab-presets')
-  const [id, preset] = await page.evaluate(() => { const b = document.querySelectorAll('.ebwr-opt')[3]; return [b.dataset.key, b.querySelector('b').textContent] })
+  const [id, preset] = await page.evaluate(() => { const b = document.querySelectorAll('.ebwo-opt')[3]; return [b.dataset.key, b.querySelector('b').textContent] })
   await press(id)
   await page.waitForFunction(() => { const i = window.wardrobeLab.info(); return i.mantle === i.outfit.mantle })
   await press('save')
@@ -126,7 +126,7 @@ const say = (what, ok, more = '') => {
   await press('tab-sash')
   await press('sash-ember')
   await page.keyboard.press('Escape')
-  say('Escape closes and takes back what was not saved', await page.isHidden('.ebwr-root') && JSON.stringify((await info()).outfit) === JSON.stringify(JSON.parse(saved).outfits[faction]))
+  say('Escape closes and takes back what was not saved', await page.isHidden('.ebwo-root') && JSON.stringify((await info()).outfit) === JSON.stringify(JSON.parse(saved).outfits[faction]))
   say('dressed again after a reload', (await start()) && JSON.stringify((await info()).outfit) === JSON.stringify(JSON.parse(saved).outfits[faction]), preset)
   await page.evaluate(() => { window.wardrobeLab.open() })
   await press('turn')

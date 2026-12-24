@@ -21,10 +21,10 @@ async function open(browser, o) {
   /** What sticks out of the page, and which buttons are small or lie over another. */
   const fits = () => page.evaluate(() => {
     const out = []
-    const shown = [...document.querySelectorAll('.ebtd-root *')].filter((e) => e.offsetWidth && !e.closest('svg') && !e.closest('.ebtd-track') && !e.matches('.ebtd-word'))
+    const shown = [...document.querySelectorAll('.ebdr-root *')].filter((e) => e.offsetWidth && !e.closest('svg') && !e.closest('.ebdr-track') && !e.matches('.ebdr-word'))
     for (const e of shown) {
       const r = e.getBoundingClientRect()
-      const panel = e.closest('.ebtd-panel')
+      const panel = e.closest('.ebdr-panel')
       if (r.left < -0.5 || r.right > innerWidth + 0.5 || (!(panel && panel !== e) && (r.top < -0.5 || r.bottom > innerHeight + 0.5))) out.push(`${e.className || e.tagName} off the page`)
     }
     const bs = shown.filter((e) => e.tagName === 'BUTTON').map((e) => [e, e.getBoundingClientRect()])
@@ -76,7 +76,7 @@ async function keys(browser) {
   const purse = await page.evaluate(() => JSON.parse(localStorage.getItem('elemental-bases-drills-v1')))
   say('three S drills are paid within the day', purse.paid.gold === 90 && purse.paid.essence === 12, JSON.stringify(purse.paid))
   await page.evaluate(() => { window.lab.drills.start('combo', 'novice', 1); window.lab.play(60, 0.4) })
-  say('a poor drill pays nothing', /Grade C or better/.test(await page.textContent('.ebtd-gain')))
+  say('a poor drill pays nothing', /Grade C or better/.test(await page.textContent('.ebdr-gain')))
   // real keys: hold the way, then Space, on the beat
   const flip = async (key) => {
     await page.evaluate(() => { window.lab.drills.start('flips', 'novice', 1); window.lab.run(3) })
@@ -102,7 +102,7 @@ async function keys(browser) {
   say('Escape stops the drill', (await info()).showing === 'picker')
   await page.keyboard.press('Escape')
   say('Escape again leaves', !(await info()).open)
-  const after = await page.evaluate(() => { window.lab.run(0.3); return { page: document.querySelectorAll('[class^="ebtd-"]').length, scene: !!window.lab.hero.root.parent.getObjectByName('training-drills'), prompt: document.querySelector('.ebwk-prompt').hidden } })
+  const after = await page.evaluate(() => { window.lab.run(0.3); return { page: document.querySelectorAll('[class^="ebdr-"]').length, scene: !!window.lab.hero.root.parent.getObjectByName('training-drills'), prompt: document.querySelector('.ebwk-prompt').hidden } })
   say('leaves nothing behind, and the walk goes on', after.page === 0 && !after.scene, JSON.stringify(after))
   await shot('left')
   say('no errors on the page', !errors.length, errors.join(' | '))

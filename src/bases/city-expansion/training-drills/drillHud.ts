@@ -98,26 +98,26 @@ export class DrillHud {
     addDrillStyles()
     this.el = el
     const { root, panel, run } = this
-    root.className = `ebtd-root${still ? ' ebtd-still' : ''}`
+    root.className = `ebdr-root${still ? ' ebdr-still' : ''}`
     root.style.setProperty('--el', color)
-    panel.className = 'ebtd-panel'
+    panel.className = 'ebdr-panel'
     panel.setAttribute('role', 'dialog')
     panel.setAttribute('aria-label', 'Training yard drills')
-    run.className = 'ebtd-run'
+    run.className = 'ebdr-run'
     run.hidden = true
-    run.innerHTML = `<div class="ebtd-top"><button type="button" class="ebtd-btn" data-do="stop">Stop</button>
-      <div class="ebtd-mid"><div class="ebtd-track" aria-hidden="true"><div class="ebtd-hit"></div></div><p class="ebtd-ask"></p></div>
-      <div class="ebtd-score"><b>0</b><span></span><div class="ebtd-bar"><i></i></div></div></div>
-      <div class="ebtd-word" role="status"></div><div class="ebtd-stick" hidden><i></i></div>`
+    run.innerHTML = `<div class="ebdr-top"><button type="button" class="ebdr-btn" data-do="stop">Stop</button>
+      <div class="ebdr-mid"><div class="ebdr-track" aria-hidden="true"><div class="ebdr-hit"></div></div><p class="ebdr-ask"></p></div>
+      <div class="ebdr-score"><b>0</b><span></span><div class="ebdr-bar"><i></i></div></div></div>
+      <div class="ebdr-word" role="status"></div><div class="ebdr-stick" hidden><i></i></div>`
     const get = (q: string): HTMLElement => run.querySelector<HTMLElement>(q)!
-    this.track = get('.ebtd-track')
-    this.hit = get('.ebtd-hit')
-    this.ask = get('.ebtd-ask')
-    this.word = get('.ebtd-word')
-    this.score = get('.ebtd-score b')
-    this.streak = get('.ebtd-score span')
-    this.bar = get('.ebtd-bar')
-    this.stick = get('.ebtd-stick')
+    this.track = get('.ebdr-track')
+    this.hit = get('.ebdr-hit')
+    this.ask = get('.ebdr-ask')
+    this.word = get('.ebdr-word')
+    this.score = get('.ebdr-score b')
+    this.streak = get('.ebdr-score span')
+    this.bar = get('.ebdr-bar')
+    this.stick = get('.ebdr-stick')
     root.append(run, panel)
     root.addEventListener('click', (e) => {
       const b = (e.target as Element).closest<HTMLElement>('[data-do]')
@@ -154,13 +154,13 @@ export class DrillHud {
     this.panel.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true })
   }
 
-  picker(v: PickerView, focus = '.ebtd-card'): void {
+  picker(v: PickerView, focus = '.ebdr-card'): void {
     const left = amount(v.left)
     this.show(`<h2>Training yard</h2><p>${left ? `Good drills still pay up to ${left} today.` : 'You have earned all of today’s practice pay. Scores still count.'}</p>
-      <div class="ebtd-row" role="group" aria-label="Level">${DRILL_LEVELS.map((l) => `<button type="button" class="ebtd-btn" data-do="level:${l}" aria-pressed="${l === v.level}">${LEVEL_NAMES[l]}</button>`).join('')}<span class="grow"></span><button type="button" class="ebtd-btn" data-do="leave">Leave</button></div>
-      <div class="ebtd-cards">${DRILL_IDS.map((d) => {
+      <div class="ebdr-row" role="group" aria-label="Level">${DRILL_LEVELS.map((l) => `<button type="button" class="ebdr-btn" data-do="level:${l}" aria-pressed="${l === v.level}">${LEVEL_NAMES[l]}</button>`).join('')}<span class="grow"></span><button type="button" class="ebdr-btn" data-do="leave">Leave</button></div>
+      <div class="ebdr-cards">${DRILL_IDS.map((d) => {
         const b = v.best[d]
-        return `<button type="button" class="ebtd-card" data-do="start:${d}"><b>${DRILL_NAMES[d].name}</b><span>${DRILL_NAMES[d].about}</span><i>${b ? `Best ${b.score.toLocaleString('en')} · ${b.grade}` : 'Not tried yet'}</i></button>`
+        return `<button type="button" class="ebdr-card" data-do="start:${d}"><b>${DRILL_NAMES[d].name}</b><span>${DRILL_NAMES[d].about}</span><i>${b ? `Best ${b.score.toLocaleString('en')} · ${b.grade}` : 'Not tried yet'}</i></button>`
       }).join('')}</div>`, focus)
   }
 
@@ -170,11 +170,11 @@ export class DrillHud {
     const gain = amount(v.gain)
     const why = v.short === 'day' ? 'That is all the yard pays today.' : v.short === 'vault' ? 'Your vault is full.' : v.unpaid ? 'Grade C or better pays gold and essence.' : ''
     this.show(`<h2>${DRILL_NAMES[v.drill].name}, ${LEVEL_NAMES[v.level]}</h2>${v.record ? '<p>A new best score.</p>' : ''}
-      <div class="ebtd-end"><div class="ebtd-grade" role="img" aria-label="Grade ${v.grade}">${v.grade}</div><dl>
+      <div class="ebdr-end"><div class="ebdr-grade" role="img" aria-label="Grade ${v.grade}">${v.grade}</div><dl>
       ${stat('Score', v.score.toLocaleString('en'))}${stat('Perfect', v.perfect)}${stat('Good', v.good)}${stat('Missed', v.missed)}${stat('Longest streak', v.best)}
       ${stat('Your timing', !(v.perfect + v.good) ? 'None' : Math.abs(ms) < 8 ? 'On the beat' : `${Math.abs(ms)} ms ${ms < 0 ? 'early' : 'late'}`)}</dl></div>
-      ${gain || why ? `<p class="ebtd-gain">${gain ? `${gain} added to your base. ` : ''}${why}</p>` : ''}
-      <div class="ebtd-row"><button type="button" class="ebtd-btn main" data-do="again">Again</button><button type="button" class="ebtd-btn" data-do="menu">Other drills</button><button type="button" class="ebtd-btn" data-do="leave">Leave</button></div>`, '[data-do=again]')
+      ${gain || why ? `<p class="ebdr-gain">${gain ? `${gain} added to your base. ` : ''}${why}</p>` : ''}
+      <div class="ebdr-row"><button type="button" class="ebdr-btn main" data-do="again">Again</button><button type="button" class="ebdr-btn" data-do="menu">Other drills</button><button type="button" class="ebdr-btn" data-do="leave">Leave</button></div>`, '[data-do=again]')
   }
 
   /** For the controller: the panel's next or last button. */
@@ -203,8 +203,8 @@ export class DrillHud {
     this.shown = ''
     this.count = 0
     this.word.textContent = ''
-    this.word.className = 'ebtd-word'
-    this.hit.className = 'ebtd-hit'
+    this.word.className = 'ebdr-word'
+    this.hit.className = 'ebdr-hit'
     this.buttons(device)
     this.fit()
   }
@@ -217,13 +217,13 @@ export class DrillHud {
     const touch = device === 'touch'
     const h = (this.hands = document.createElement('div'))
     const key = (press: string, cls: string, inner: string, name: string): string =>
-      `<button type="button" tabindex="-1" class="ebtd-key ${cls}" data-press="${press}" aria-label="${name}">${inner}</button>`
+      `<button type="button" tabindex="-1" class="ebdr-key ${cls}" data-press="${press}" aria-label="${name}">${inner}</button>`
     const move = (id: BendMoveId, i: number): string => {
       const cap = touch ? '' : `<kbd>${device === 'keys' ? keyCap(PAGE_KEYS[0][i]) : `${PAD_NAMES[device].lb} ${padCaps(id, this.page, device).face}`}</kbd>`
       return key(String(i), `ebe-${BEND_MOVES[id].family}`, `${cap}${icon(id)}<span>${shortName(id)}</span>`, BEND_MOVES[id].name)
     }
     if (touch) {
-      h.className = 'ebtd-pad'
+      h.className = 'ebdr-pad'
       h.innerHTML = this.drill === 'combo' ? key('punch', 'round', '<span>Punch</span>', 'Punch') : this.drill === 'flips' ? key('jump', 'round', '<span>Jump</span>', 'Jump') : this.page.map(move).join('')
       const spots: PhoneSpot[] = this.drill === 'combo' ? ['punch'] : this.drill === 'flips' ? ['punch'] : ['m0', 'm1', 'm2', 'm3', 'm4']
       h.querySelectorAll<HTMLElement>('button').forEach((b, i) => {
@@ -231,10 +231,10 @@ export class DrillHud {
         b.style.cssText = `right:${r.x - r.w / 2}px;bottom:${r.y - r.h / 2}px;width:${r.w}px;height:${r.h}px${this.drill === 'abilities' ? '' : ';--c:var(--el)'}`
       })
     } else if (this.drill === 'abilities') {
-      h.className = 'ebtd-keys'
+      h.className = 'ebdr-keys'
       h.innerHTML = this.page.map(move).join('')
     } else {
-      h.className = 'ebtd-hint'
+      h.className = 'ebdr-hint'
       const n = device === 'keys' ? null : PAD_NAMES[device]
       h.textContent = this.drill === 'combo'
         ? `${n ? n.x : 'J or a click'} on each beat. Squares are kicks, the ringed one is the finisher.`
@@ -242,7 +242,7 @@ export class DrillHud {
     }
     if (touch && this.drill === 'flips') {
       const p = document.createElement('p')
-      p.className = 'ebtd-hint'
+      p.className = 'ebdr-hint'
       p.style.cssText = `position:absolute;left:auto;right:120px;bottom:22px;transform:none;width:170px;max-width:none`
       p.textContent = 'Left thumb picks the way of the flip'
       h.append(p)
@@ -252,7 +252,7 @@ export class DrillHud {
 
   private note(ask: Ask): HTMLElement {
     const n = document.createElement('div')
-    n.className = 'ebtd-note'
+    n.className = 'ebdr-note'
     if (ask.kind === 'punch') {
       const h = COMBOS[this.el]
       n.textContent = String(ask.step + 1)
@@ -312,7 +312,7 @@ export class DrillHud {
       s.textContent = small
       w.append(s)
     }
-    w.className = `ebtd-word ${cls}`
+    w.className = `ebdr-word ${cls}`
     void w.offsetWidth // (starts the pop over)
     w.classList.add('pop')
   }
@@ -324,6 +324,6 @@ export class DrillHud {
     const off = Math.abs(ms) < 1 || j.verdict === 'wrong' ? '' : `${Math.abs(ms)} ms ${ms < 0 ? 'early' : 'late'}`
     const word = { perfect: 'Perfect', good: 'Good', early: 'Too early', late: 'Missed', wrong: this.drill === 'flips' ? 'Wrong way' : 'Wrong move', lost: '' }[j.verdict]
     this.say(word, off, hit ? j.verdict : 'miss')
-    this.hit.className = `ebtd-hit ${hit ? 'good' : 'bad'}`
+    this.hit.className = `ebdr-hit ${hit ? 'good' : 'bad'}`
   }
 }

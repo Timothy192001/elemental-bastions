@@ -33,7 +33,7 @@ the day's allowance. A drill stopped early pays nothing.
 | `yardSpots.ts` | Pure: where the door, the dummies and the hero's places are in a base's layout; `withDrillPoint` puts the door among the walker's prompts (the other two dummies still open Train Army). |
 | `drillInput.ts` | Keys, mouse, thumbs and controller as presses. Holds back every other listener while open. |
 | `drillStage.ts` | The hero doing it (real blows, bending clips, `stepMove`'s three-stage jump), targets, sparks, camera. No lights. |
-| `drillHud.ts`, `styles.ts` | The panels, note track, meter, buttons (`ebtd-` CSS). |
+| `drillHud.ts`, `styles.ts` | The panels, note track, meter, buttons (`ebdr-` CSS). |
 | `drillSound.ts` | The combat sound pack (`src/audio`), under the mute button and the Effects slider. |
 | `trainingDrills.ts` | `createTrainingDrills(options)`: `open(at)`, `update(dt)`, `close()`, `isOpen`, `place`, `dispose()`. |
 
@@ -173,10 +173,10 @@ In `src/bases/integration/city-details/` (tried in a scratch copy, not part of t
  .ebct-top button:focus-visible{outline:2px solid #f3e6c8;outline-offset:2px}
  .ebct-hint{position:absolute;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);max-width:92%;margin:0;padding:6px 14px;border-radius:14px;background:rgba(14,12,10,.62);text-align:center;pointer-events:none;transition:opacity .6s}
  .ebct-hint.gone{opacity:0}
-+.ebct-root:has(.ebtd-root) :is(.ebct-top,.ebct-hint,.ebwk-prompt){visibility:hidden}
++.ebct-root:has(.ebdr-root) :is(.ebct-top,.ebct-hint,.ebwk-prompt){visibility:hidden}
  .ebct-veil{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:radial-gradient(circle at 50% 40%,color-mix(in srgb,var(--c) 22%,#17130f),#14110e 70%);transition:opacity .45s;pointer-events:none}
  .ebct-veil.gone{opacity:0}
  .ebct-veil b{font:600 clamp(24px,5vh,40px)/1.1 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
 ```
 
-Then: add the test to `npm test` in `package.json`, and the folder, the `ebtd-` prefix and the storage key to `CLAUDE.md`.
+Then: add the test to `npm test` in `package.json`, and the folder, the `ebdr-` prefix and the storage key to `CLAUDE.md`.

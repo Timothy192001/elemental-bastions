@@ -14,7 +14,7 @@ choices; the hero in the city is the preview and changes with every pick. Works 
 | `heroDresser.ts` | `HeroDresser(hero)`: puts an outfit on the 3D hero, takes it off again on `dispose` |
 | `crestDecal.ts` | The faction's crest as embroidery on the robe's or the cape's cloth |
 | `previewView.ts` | While open: the hero faces the camera, whole and beside the panel; a drag or the Turn button shows the back |
-| `wardrobePreviewModal.ts`, `styles.ts` | The panel (`ebwr-` CSS): right side, or a sheet at the bottom on upright phones |
+| `wardrobePreviewModal.ts`, `styles.ts` | The panel (`ebwo-` CSS): right side, or a sheet at the bottom on upright phones |
 | `walkUp.ts` | `createHeroWardrobe(hero, props)`: all of it joined; what a host uses |
 | `lab/` | Dev page and check |
 
