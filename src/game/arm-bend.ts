@@ -17,6 +17,8 @@ export const ARM_BEND = {
   /** the least an elbow is bent, and how gently that limit comes in (degrees) */
   least: 38,
   soft: 18,
+  /** ... of an arm that only hangs and swings, walking or at ease: such an arm is all but straight */
+  loose: 14,
   /** the collar bone's lift with the arm straight up (degrees), and the arm's height (degrees over hanging) it runs between */
   lift: 13,
   from: 70,
@@ -24,8 +26,8 @@ export const ARM_BEND = {
 }
 
 /** How far an elbow bends (radians) where a pose asks for `f`: a soft floor without a corner, and nothing for a bent arm. */
-export function softElbow(f: number): number {
-  const least = ARM_BEND.least * RAD
+export function softElbow(f: number, loose = 0): number {
+  const least = (ARM_BEND.least + (ARM_BEND.loose - ARM_BEND.least) * loose) * RAD
   const soft = ARM_BEND.soft * RAD
   const more = 0.5 * (least - f + Math.sqrt((f - least) * (f - least) + soft * soft))
   return f + more * (1 - ramp(f, least, least * 3))
@@ -37,15 +39,16 @@ const ARMS = [
   [BONE.clavR, BONE.armR, BONE.foreR, BONE.handR, -1],
 ] as const
 
-/** Both arms of a pose (`rot`: 4 numbers a bone, each in its parent's space), changed in place. */
-export function easeArms(rot: Float32Array, rest: RigRest): void {
+/** Both arms of a pose (`rot`: 4 numbers a bone, each in its parent's space), changed in place. `loose`: 0..1, how much
+ *  they only hang and swing. */
+export function easeArms(rot: Float32Array, rest: RigRest, loose = 0): void {
   for (const [clav, arm, fore, hand, side] of ARMS) {
-    elbow(rot, rest, arm, fore, hand)
+    elbow(rot, rest, arm, fore, hand, loose)
     shoulder(rot, rest, clav, arm, fore, side)
   }
 }
 
-function elbow(rot: Float32Array, rest: RigRest, arm: number, fore: number, hand: number): void {
+function elbow(rot: Float32Array, rest: RigRest, arm: number, fore: number, hand: number, loose: number): void {
   const o = rest.offset
   // the upper arm and the forearm, both in the upper arm's own space
   const ax = o[fore * 3]
@@ -60,7 +63,7 @@ function elbow(rot: Float32Array, rest: RigRest, arm: number, fore: number, hand
   let nz = (ax * W[1] - ay * W[0]) / (l1 * l2)
   const sin = Math.hypot(nx, ny, nz)
   const f = Math.atan2(sin, (ax * W[0] + ay * W[1] + az * W[2]) / (l1 * l2))
-  const more = softElbow(f) - f
+  const more = softElbow(f, loose) - f
   if (more < 1e-4) return
   // the hinge: the bend that is there; the skeleton's own (the upper arm's x) as the arm comes to be straight
   const own = ramp(sin, 0.12, 0.03)

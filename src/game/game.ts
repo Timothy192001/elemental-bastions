@@ -17407,6 +17407,7 @@ export class Game {
         cityRun: city.run,
         cityHold: city.hold,
         cityPoints: city.points,
+        cityPosture: city.posture,
         openBase: (place?: string) => stage2.open(place),
         closeBase: () => stage2.close(),
         baseInfo: () => stage2.info(),

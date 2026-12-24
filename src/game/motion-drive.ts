@@ -8,6 +8,7 @@ import { CUT_HIT } from './attack-flow.ts'
 import type { CaptainState } from './captain.ts'
 import { COMBOS } from './combo.ts'
 import type { ElementId } from './elements.ts'
+import { CALM_CLIP } from './calm-stance.ts'
 import type { HandShape } from './hand-pose.ts'
 import type { MotionBody } from './motion-body.ts'
 import { clamp, wrap } from './motion-math.ts'
@@ -394,6 +395,7 @@ export class MotionDrive {
     o.ready = this.ready
     o.guard = s.blocking && s.alive && s.comboStep < 0
     o.crouch = s.crouching && s.alive
+    o.calm = !!s.calm
     o.lookYaw = this.look
     o.lookPitch = 0
     this.body.update(dt, o, p)
@@ -688,7 +690,7 @@ export class MotionDrive {
     this.playing = move ? move.clip : ''
     const busy = !!move || s.blocking || s.staggered || s.stunned || s.downT >= 0 || s.dodging || this.sinceHit < 1 || s.foeDist < DRIVE.foe
     this.calm = busy ? 0 : this.calm + dt
-    const want = this.calm < DRIVE.calm ? 1 : 0
+    const want = this.calm < DRIVE.calm && !s.calm ? 1 : 0
     const span = want > this.ready ? DRIVE.rouse : DRIVE.relax
     this.ready = want > this.ready ? Math.min(1, this.ready + dt / span) : Math.max(want, this.ready - dt / span)
 
@@ -700,7 +702,7 @@ export class MotionDrive {
     this.look += (aim - this.look) * (1 - Math.exp(-7 * dt))
 
     // the hands: the clip's own fingers when it has them, else a shape for HandRig
-    const c = move ? this.clipOf(move.clip) : this.body.lib.get(idleRole(this.element))
+    const c = move ? this.clipOf(move.clip) : (s.calm ? this.body.lib.named(CALM_CLIP) : null) ?? this.body.lib.get(idleRole(this.element))
     this.fingers += ((c?.clip.fingers ? 1 : 0) - this.fingers) * (1 - Math.exp(-14 * dt))
     this.hand = !s.alive ? 'relaxed' : move ? handShape(move.clip) : s.blocking ? IDLE_HAND[this.element] : this.speed > 4 ? 'loose' : this.ready > 0.35 ? IDLE_HAND[this.element] : 'relaxed'
   }

@@ -1,6 +1,7 @@
 // Both views share the courtyard, outer quarter, lighting, sky, hero and controls.
 import * as THREE from 'three'
 import { createCityLandmarksSystem, type CityLandmarks } from '../../city-details/banners-emblems-water/index.ts'
+import { FLAT_FLOOR, cityFloor } from './floor.ts'
 import { composeCityScene, type CityScene } from '../../city-details/district-composer/index.ts'
 import { createCityFloraSystem, type CityFloraSystem } from '../../city-details/flora-foliage/index.ts'
 import { createCityAtmosphere, fixtureCircles, type CityAtmosphere, type TimeOfDay } from '../../city-details/lighting-atmosphere/index.ts'
@@ -65,6 +66,8 @@ export class CityWorld {
   readonly scene = new THREE.Scene()
   readonly plan: CityPlanFull
   readonly quality: CityQuality
+  /** How high the floor is drawn: known once the outer quarter stands. */
+  floor = FLAT_FLOOR
   /** The same walker receives a fresh footprint list on a build, a view change or a gate transition. */
   onColliders: (() => void) | null = null
   private readonly o: CityWorldOptions
@@ -164,6 +167,7 @@ export class CityWorld {
       ['Opening the outer quarter', () => {
         const outer = (this.outer = composeCityScene(outerQuarter(faction, seed, quality)))
         keep(outer, outer.group, () => outer.dispose())
+        this.floor = cityFloor(outer.plan.roads, quality)
       }],
     ]
     for (const [i, [what, make]] of steps.entries()) {
@@ -373,7 +377,7 @@ export class CityWorld {
       if (wasOpen !== this.gateOpen) this.onColliders?.()
     }
     walls.update(this.time)
-    houses.update(eye)
+    houses.update(eye, this.time)
     props.update(this.time, camera)
     if (this.current === 'city') this.flora.update(dt, look.wind * 0.6)
     landmarks.setWind(gust(look.wind, this.time))
