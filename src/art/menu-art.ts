@@ -4,7 +4,7 @@ import { buildingSvg } from './buildings.ts'
 import { stampSvg } from './faction-crests.ts'
 import { bannerSvg, cornerSvg } from './heraldry.ts'
 import { modeSvg } from './mode-scenes.ts'
-import { bootBackdrop, decorateHub, decorateOutpost, decoratePicker } from './backdrops.ts'
+import { decorateHub, decoratePicker } from './backdrops.ts'
 import { abilitySvg, type Ability } from './hud-art.ts'
 
 function decorateControls() {
@@ -98,9 +98,8 @@ export function initArtwork() {
     if (stamp) stamp.innerHTML = stampSvg(f)
   }
   const menu = document.getElementById('menu')!
-  const boot = bootBackdrop()
-  onChild(menu, '.ebhub', hub => decorateHub(hub, boot))
-  onChild(document.body, '.ebfp-root', picker => decoratePicker(picker, boot))
+  onChild(menu, '.ebhub', decorateHub)
+  onChild(document.body, '.ebfp-root', decoratePicker)
   decorateControls()
   const update = () => decorateModes(menu)
   const cards = new MutationObserver(update)
@@ -110,8 +109,6 @@ export function initArtwork() {
 
   onChild(document.body, '.ebct-root', root => {
     root.querySelector('.ebct-top [data-do="build"]')?.insertAdjacentHTML('afterbegin', abilitySvg('build'))
-    const stage = root.querySelector<HTMLElement>('.ebl-stage')
-    if (stage) decorateOutpost(stage)
     onChild(root, '.ebct-builder', decorateBuilder)
   })
   document.querySelector('#end .sheet')?.insertAdjacentHTML('afterbegin', cornerSvg.repeat(2) + bannerSvg())

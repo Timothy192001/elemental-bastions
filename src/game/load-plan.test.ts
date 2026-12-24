@@ -52,15 +52,15 @@ assert.equal(pickTip(0.9999), LOAD_TIPS[LOAD_TIPS.length - 1])
 assert.equal(pickTip(1), LOAD_TIPS[LOAD_TIPS.length - 1])
 for (const t of LOAD_TIPS) assert.ok(t.length > 10 && t.length < 120)
 
-// Both compositions are available at first paint, with one live progress bar for the four crests.
+// The battle image is available at first paint, with one live progress bar for the four crests.
 const { readFileSync } = (await import('node:fs' as string)) as { readFileSync(path: URL): Uint8Array }
 const page = new TextDecoder().decode(readFileSync(new URL('../../index.html', import.meta.url)))
 const boot = page.slice(page.indexOf('<div id="boot"'), page.indexOf('<div id="menu"'))
 assert.equal(boot.match(/role="progressbar"/g)?.length, 1)
 assert.deepEqual([...boot.matchAll(/data-crest="(\w+)"/g)].map((m) => m[1]), ['Flame', 'Tide', 'Stone', 'Gale'])
-for (const asset of ['clash', 'clash-tall']) {
-  assert.ok(boot.includes(`./loading/${asset}.webp`))
-  readFileSync(new URL(`../../public/loading/${asset}.webp`, import.meta.url))
-}
+const battle = 'art/loading-battle-realistic.jpg'
+assert.ok(boot.includes(`src="./${battle}"`))
+assert.ok(!boot.includes('<source'), 'portrait uses the same battle, cropped by object-fit')
+assert.deepEqual([...readFileSync(new URL(`../../public/${battle}`, import.meta.url)).slice(0, 2)], [255, 216])
 
 console.log('load-plan tests passed')
