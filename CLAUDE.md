@@ -4,9 +4,19 @@ You are continuing development of **Elemental Bastions**, a phone-first single-p
 
 Timothy (MacBook Air, user `timothycampbell`) will work with you in this repo. Jarvis (another assistant) handles testing against the live Netlify site and deploys. Do not deploy yourself.
 
+## Playbook (strict; in full in `AGENTS.md`)
+
+Read `docs/LESSONS_LEARNED.md` before you start: one line for each mistake already paid for.
+
+1. New features live in `src/features/<name>/register.ts`; never touch `src/game/game.ts` unless Timothy explicitly asks.
+2. Check the HUD's boxes at **844×390 and 390×844** on every screen you change: no overlaps.
+3. Original names only: Flame, Tide, Stone, Gale. Never a term from somebody else's franchise; older ones in this file and the code are not a precedent.
+4. Reuse what is proven (instanced meshes, object pools, procedural PBR maps, seeded random numbers; MIT or similarly free) instead of inventing it again.
+5. Fixed a recurring bug or bottleneck? Add one line to `docs/LESSONS_LEARNED.md` in the same PR.
+
 ## New features are plugins (strict)
 
-A new feature is a folder of its own, `src/features/<name>/`, with a `register.ts` whose default export is a `FeaturePlugin` (`src/features/types.ts`). `registry.ts` finds it at build time and runs its `mount`, `update` and `onModeChange`. **A feature PR never edits `src/game/game.ts`**, `registry.ts`, `types.ts` or another feature's folder, so several can be made at once without a conflict. The whole rule, an example and what the context offers: `AGENTS.md`.
+A new feature is a folder of its own, `src/features/<name>/`, with a `register.ts` whose default export is a `FeaturePlugin` (`src/features/types.ts`). `registry.ts` finds it at build time and runs its `mount`, `update` and `onModeChange`. **A feature PR never edits `src/game/game.ts`** (unless Timothy explicitly asks), `registry.ts`, `types.ts` or another feature's folder, so several can be made at once without a conflict. The whole rule, an example and what the context offers: `AGENTS.md`.
 
 ## Stack
 
@@ -14,7 +24,7 @@ A new feature is a folder of its own, `src/features/<name>/`, with a `register.t
 - Three.js **0.170** plus `@types/three`
 - Static site only: no backend, no online accounts, no multiplayer (the player account is stored on the device; `account.ts`). `vite.config.ts` uses `base: './'` unless `PAGES_BASE` is set. A local `dist/` still sits on any host root. The GitHub Pages workflow sets `PAGES_BASE` to `/elemental-bastions` so the published build is rooted at that subpath.
 - Phone-first PWA (`public/manifest.webmanifest`, `public/sw.js`, icons). Service worker registers only in production builds, not `npm run dev`.
-- Target layouts: desktop ~1280×800 and phone landscape **844×390**. Safe-area insets matter.
+- Target layouts: desktop ~1280×800 and phone landscape **844×390**; phone upright **390×844** must not overlap either. Safe-area insets matter.
 
 ## Commands
 
@@ -22,7 +32,8 @@ A new feature is a folder of its own, `src/features/<name>/`, with a `register.t
 npm install
 npm run dev          # http://127.0.0.1:47321  (strict port; Vite --host 0.0.0.0)
 npx tsc --noEmit     # typecheck; must stay clean
-npm test             # plain node tests, no vitest (see package.json)
+npm test             # plain node tests, after one small Vitest check of the feature plugins (see package.json)
+npm run test:features # that check alone
 npm run build        # static site in dist/
 npm run forge:check  # what the game makes of the character-forge export in public/models/forge/ (docs/forge-drop-in.md)
 npm start            # optional: node server.mjs serves dist/ on 47321
@@ -32,11 +43,11 @@ npm start            # optional: node server.mjs serves dist/ on 47321
 
 `node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/<file>.ts`
 
-`pretest` runs `test:character` (with `src/combat/hit-reactions/hit-reactions.test.ts`) and `test:menu` (hub and shop) first, `posttest` runs `test:progression`, `test:construction` (with `integration/city-details/map.test.ts`), `test:city-expansion` (the ten under `city-expansion/`) and `test:net` after. `package.json` may hold each script name once: of two `pretest` keys only the last counts, silently.
+`pretest` runs `test:features` (`tests/feature-plugins.vitest.ts`: every `src/features/*/register.ts` exports valid metadata), `test:character` (with `src/combat/hit-reactions/hit-reactions.test.ts`) and `test:menu` (hub and shop) first, `posttest` runs `test:progression`, `test:construction` (with `integration/city-details/map.test.ts`), `test:city-expansion` (the ten under `city-expansion/`) and `test:net` after. `package.json` may hold each script name once: of two `pretest` keys only the last counts, silently.
 
 `motion-graph.test.ts` runs twice: on the stand-in clips, and with `public/models/forge` on character-forge's real ones.
 
-Add new `*.test.ts` files to the `test` script in `package.json`. Tests import with `.ts` extensions. `tsconfig` has `"types": []`, so Node builtins are not typed; there is a tiny shim at `src/game/node-assert.d.ts` for `node:assert/strict`. Extend that shim if a test needs more assert methods. Do not add Vitest unless Timothy asks.
+Add new `*.test.ts` files to the `test` script in `package.json`. Tests import with `.ts` extensions. `tsconfig` has `"types": []`, so Node builtins are not typed; there is a tiny shim at `src/game/node-assert.d.ts` for `node:assert/strict`. Extend that shim if a test needs more assert methods. Vitest is there for `tests/*.vitest.ts` only (Timothy asked for the plugin check; `vitest.config.ts`): do not move other tests to it unless he asks, and never import it in `src` (its types break the typecheck there).
 
 **Keep `npx tsc --noEmit`, `npm test`, and `npm run build` green on every batch.** If a merge would break the game and you cannot fix it simply, stop and say so.
 

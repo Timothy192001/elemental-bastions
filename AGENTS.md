@@ -1,14 +1,46 @@
 # Rules for agents working in this repository
 
-Read `CLAUDE.md` first: stack, commands, file map, conventions. This file is the rule for adding a feature, made so that
-several sessions can work at the same time without a merge conflict.
+Read `CLAUDE.md` first (stack, commands, file map, conventions), then `docs/LESSONS_LEARNED.md` (what went wrong before).
+This file holds the playbook every session keeps to, Claude's and Astra's alike, and the rule for adding a feature, made
+so that several sessions can work at the same time without a merge conflict.
+
+## The playbook
+
+1. **Features are plugins.** A new feature is `src/features/<name>/register.ts` and what lies beside it. Do not touch
+   `src/game/game.ts` unless Timothy explicitly asks for it in this task.
+2. **Measure both phone screens.** For every screen you change, check the boxes of its buttons and bars at **844x390 and
+   390x844**: nothing overlaps, sticks out or lies under the notch. On the built game (setup: `tools/visual-critic/README.md`):
+
+   ```bash
+   node tools/visual-critic/capture.mjs --sizes phone-landscape,phone-portrait --strict
+   ```
+
+   It opens the menu, mode menu, walkable base, City Defense and Duel. Measure any other screen yourself;
+   `tools/shots/phone-layout.cjs` does the match HUD held sideways, with notches.
+3. **Original names only.** The four factions are **Flame, Tide, Stone and Gale**. No name, move, place or wording of
+   somebody else's franchise, on screen or in ids, file names, comments, commits and PRs. What is out, and what to write
+   instead: `docs/elemental-bases/ip-audit/safe.mjs`. Older code still has some of it; do not copy it into anything new.
+4. **Reuse before you invent.** Look in this repository first, then for a proven pattern with an MIT or similarly free
+   licence:
+
+   | For | Take |
+   | --- | --- |
+   | Many of one thing | one `THREE.InstancedMesh`: `src/game/ground-decals.ts` |
+   | Things that come and go in a fight | a pool made up front, nothing allocated in a frame: `src/vfx/astra-shaders/pool.ts`, `src/game/fx.ts` |
+   | Surfaces | procedural PBR maps: `src/art/surface-textures.ts` |
+   | Random placement | a seeded source, never `Math.random()`: `makeRng(seed)` in `src/bases/core/` |
+
+   Code or assets from outside: check the licence, keep its notice and add it to `docs/LICENSES.md`. No copyleft, and
+   nothing whose source is unknown.
+5. **Write the lesson down.** Whenever you fix a recurring bug or bottleneck, add one line to `docs/LESSONS_LEARNED.md` in
+   the same PR.
 
 ## A feature is a plugin folder
 
 1. Everything a feature needs lives in `src/features/<name>/`. Its door is `src/features/<name>/register.ts`, and its
    default export is a `FeaturePlugin`. The registry finds it by its path: there is no list to add it to.
-2. **Never edit `src/game/game.ts` in a feature PR.** Nor `src/features/registry.ts`, `src/features/types.ts` or another
-   feature's folder.
+2. **Never edit `src/game/game.ts` in a feature PR** (unless Timothy explicitly asked for it). Nor
+   `src/features/registry.ts`, `src/features/types.ts` or another feature's folder.
 3. If the context lacks something, use `ctx.hook(name, ...)`: it reaches every `window.__bastions` hook. If there is no
    hook either, stop and say so; a new one is a PR of its own that adds no feature.
 4. Do not import from `game.ts` (it imports the registry, so that is a cycle). Types (`import type`) are fine, and so are
@@ -53,8 +85,8 @@ export default plugin
 ## Manners
 
 - Every feature is in the first download. Load anything large with `import()` when it is first needed.
-- Own CSS prefix (`eb??-`, not one in `CLAUDE.md`'s list), injected by the feature; phones held sideways (844x390, with a
-  notch) come first; buttons at least 44 px.
+- Own CSS prefix (`eb??-`, not one in `CLAUDE.md`'s list), injected by the feature; phones come first, held
+  sideways (844x390, with a notch) and upright (390x844); buttons at least 44 px.
 - `update` runs in the frame: allocate nothing there, and touch the page only when something has changed.
 - Lights, and materials that make other shaders recompile, freeze phones in a match (`CLAUDE.md`, "Phone speed").
 - Rules that can be pure go in a file of their own, with a `*.test.ts` beside `register.ts`.
@@ -66,6 +98,10 @@ export default plugin
 ```bash
 npx tsc --noEmit && npm run build && npm test
 ```
+
+`npm test` begins with `npm run test:features` (`tests/feature-plugins.vitest.ts`), which finds your folder by itself: `id`
+is the folder's name, `label` is not empty, and there is at least one of `mount`, `update` and `onModeChange`. A feature's
+own `*.test.ts` runs only once its command is in `package.json` (last point above).
 
 Try it in the built game: `?qa=1` in the address puts a bar on the page that jumps to the walkable base, the upper wall, a
 boss wave, the wardrobe and a duel, with frames and draw calls beside it. Do not deploy; a push to `main` publishes.
