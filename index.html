@@ -18,56 +18,114 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%2314110e' width='32' height='32'/%3E%3Cpath fill='%23e2b84a' d='M16 3l4 9h9l-7 6 3 9-9-6-9 6 3-9-7-6h9z'/%3E%3C/svg%3E"
     />
-    <!-- the loading screen and title (load-plan.ts / loading-screen.ts): painted from the first byte, before the game's
-         script arrives; everything on it moves on the compositor (opacity, transform, the film), so it keeps moving
-         while the page is busy building -->
-    <link rel="preload" as="image" href="./loading/slam.webp" fetchpriority="high" />
+    <!-- Shared with the Base veil. Paint before the game bundle and keep motion on the compositor. -->
     <style>
-      #boot { position: fixed; inset: 0; z-index: 80; overflow: hidden; color: #f3e6c8; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; pointer-events: all; }
-      #boot[hidden] { display: none !important; }
-      #boot p { margin: 0; }
-      #boot .ebl-stage { position: absolute; inset: 0; background: #0d0b09; transition: opacity 0.6s ease, transform 0.7s cubic-bezier(0.3, 0, 0.6, 1); }
-      #boot .ebl-still, #boot .ebl-film { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-      #boot .ebl-still { opacity: 0; }
-      #boot .ebl-still:first-child { opacity: 1; }
-      #boot .ebl-film { opacity: 0; transition: opacity 0.5s ease; }
-      #boot .ebl-film.on { opacity: 1; }
-      #boot .ebl-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10, 8, 6, 0) 38%, rgba(10, 8, 6, 0.5) 70%, rgba(10, 8, 6, 0.9) 100%); }
-      #boot .ebl-foot { position: absolute; left: max(4vw, 22px, env(safe-area-inset-left)); right: max(4vw, 22px, env(safe-area-inset-right)); bottom: max(3.6vh, 16px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: 1fr auto; column-gap: 32px; align-items: end; }
-      #boot .ebl-kicker { font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; font-size: 14px; color: #e2b84a; padding-bottom: 6px; }
-      #boot .ebl-kicker:empty { display: none; }
-      #boot .ebl-name { font-size: clamp(38px, 7.4vw, 108px); font-weight: 600; line-height: 0.95; letter-spacing: 0.01em; text-wrap: balance; text-shadow: 0 2px 30px rgba(10, 8, 6, 0.55); }
-      #boot .ebl-name span { display: inline-block; transform-origin: 0 0; will-change: transform; }
-      #boot .ebl-shots { position: relative; min-width: 11em; font-size: clamp(17px, 1.9vw, 26px); line-height: 1.15; text-align: right; }
-      #boot .ebl-shots p { position: absolute; right: 0; bottom: 0; opacity: 0; white-space: nowrap; text-shadow: 0 1px 12px rgba(10, 8, 6, 0.8); }
-      #boot .ebl-shots p:first-child { opacity: 1; }
-      #boot .ebl-shots b { display: block; font: 600 13px/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--c); }
-      #boot .ebl-bar { grid-column: 1 / -1; position: relative; height: 2px; margin: 18px 0 12px; background: rgba(243, 230, 200, 0.22); overflow: hidden; }
-      #boot .ebl-bar i { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0.02); background: #e2b84a; transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
-      #boot .ebl-bar b { position: absolute; inset: 0 auto 0 0; width: 22%; background: linear-gradient(90deg, transparent, rgba(255, 246, 220, 0.75), transparent); animation: ebl-run 2.2s ease-in-out infinite; }
-      @keyframes ebl-run { from { transform: translate3d(-100%, 0, 0) } to { transform: translate3d(460%, 0, 0) } }
-      #boot .ebl-line { grid-column: 1 / -1; display: flex; gap: 6px 28px; align-items: baseline; font: 14px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif; }
-      #boot .ebl-step { flex: none; min-width: 11.5em; }
-      #boot .ebl-tip { flex: 1; color: rgba(243, 230, 200, 0.76); min-height: 1.4em; }
-      #boot .ebl-pct { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
-      /* lifting: the picture opens onto the field, the small print goes first */
-      #boot.ebl-out { pointer-events: none; }
-      #boot.ebl-out .ebl-stage { opacity: 0; transform: scale(1.05); }
-      #boot :is(.ebl-bar, .ebl-line, .ebl-shots, .ebl-kicker, .ebl-name) { transition: opacity 0.22s ease; }
-      #boot.ebl-out :is(.ebl-bar, .ebl-line, .ebl-shots, .ebl-kicker), #boot.ebl-out:not(.ebl-fly) .ebl-name { opacity: 0; }
-      @media (max-height: 460px) {
-        #boot .ebl-name { font-size: clamp(34px, 6.6vw, 60px); }
-        #boot .ebl-bar { margin: 12px 0 8px; }
-        #boot .ebl-line, #boot .ebl-shots b { font-size: 12px; }
+      #boot { position: fixed; inset: 0; z-index: 80; }
+      #boot[hidden] { display: none; }
+      .ebl { overflow: hidden; color: #fff4de; font: 14px/1.4 system-ui, sans-serif; text-align: center; }
+      .ebl p { margin: 0; }
+      .ebl * { box-sizing: border-box; }
+      .ebl-stage { position: absolute; inset: 0; background: #090d13; transition: opacity .6s ease; }
+      .ebl-stage img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: 49.6% 46%; }
+      .ebl-stage::after {
+        content: ""; position: absolute; inset: 0;
+        background: linear-gradient(transparent 52%, #070a1170 68%, #070a11ed 90%, #06090e),
+          radial-gradient(ellipse at center, transparent 42%, #03060a99 100%);
       }
-      @media (max-width: 620px) {
-        #boot .ebl-foot { grid-template-columns: 1fr; }
-        #boot .ebl-shots { order: -1; text-align: left; min-height: 3.4em; margin-bottom: 14px; }
-        #boot .ebl-shots p { right: auto; left: 0; }
-        #boot .ebl-line { flex-wrap: wrap; }
-        #boot .ebl-tip { order: 3; flex-basis: 100%; min-height: 2.8em; }
+      .ebl-flare {
+        position: absolute; left: 49.6%; top: 46%; width: 42vmin; height: 42vmin; margin: -21vmin;
+        background: radial-gradient(closest-side, #fff 3%, #ffe393ad 15%, #ff922f40 52%, transparent),
+          radial-gradient(closest-side, #fffbd4, #ffbb5699 45%, transparent) center / 100% 2% no-repeat;
+        animation: ebl-pulse 2.6s ease-in-out infinite alternate;
       }
-      @media (prefers-reduced-motion: reduce) { #boot .ebl-bar b { display: none; } #boot .ebl-stage { transition: opacity 0.3s ease; } #boot.ebl-out .ebl-stage { transform: none; } }
+      @keyframes ebl-pulse { from { transform: scale(.55); opacity: .25; } to { transform: scale(1.25); } }
+      .ebl-flare::before, .ebl-flare::after {
+        content: ""; position: absolute; inset: 0;
+        background: repeating-conic-gradient(#fff8c2 0 .55deg, transparent 1deg 23deg);
+        mask-image: radial-gradient(closest-side, transparent 22%, #000 42%, transparent 92%);
+        animation: ebl-burst 2.6s cubic-bezier(.1,.6,.4,1) infinite;
+      }
+      .ebl-flare::after { rotate: 12deg; animation-delay: -.8s; }
+      @keyframes ebl-burst {
+        from { transform: scale(.2); opacity: .9; }
+        85%, to { transform: scale(1.5); opacity: 0; }
+      }
+      .ebl-sparks { position: absolute; inset: 0; color: #ffaf54; }
+      .ebl-sparks::before, .ebl-sparks::after {
+        content: ""; position: absolute; left: 0; top: 0; width: 3px; height: 5px; border-radius: 100%;
+        box-shadow: 4vw 78vh 1px 1px, 8vw 63vh 1px, 12vw 44vh 2px, 19vw 94vh 1px 1px, 21vw 72vh 2px,
+          29vw 84vh 1px, 34vw 62vh 2px, 41vw 99vh 1px, 46vw 58vh 1px, 50vw 63vh 1px, 54vw 81vh 1px,
+          61vw 56vh 2px #fff9ce, 65vw 69vh 1px #bdeaff, 74vw 92vh 2px, 79vw 78vh 1px #bdeaff,
+          86vw 62vh 1px #bdeaff, 90vw 88vh 1px, 94vw 51vh 2px #bdeaff;
+        animation: ebl-drift 4.5s linear infinite;
+      }
+      .ebl-sparks::after { width: 2px; height: 3px; color: #fff3ba; animation-delay: -2.25s; }
+      @keyframes ebl-drift {
+        0% { transform: translate(-3vw, 7vh); opacity: 0; }
+        22%, 65% { opacity: 1; }
+        100% { transform: translate(6vw, -32vh); opacity: 0; }
+      }
+      .ebl-foot {
+        position: absolute; bottom: max(4vh, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+        width: min(720px, 88vw); text-shadow: 0 2px 5px #000, 0 1px 16px #000; text-wrap: balance;
+      }
+      .ebl-name {
+        font: 600 min(5.9vh, 6.2vw, 52px)/1.1 "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+        text-transform: uppercase; letter-spacing: .085em; color: #fff2d8;
+      }
+      .ebl-name span { display: inline-block; transform-origin: 0 0; }
+      .ebl-kicker, .ebl-line { text-transform: uppercase; font-size: clamp(11px, 1.45vh, 14px); font-weight: 650; letter-spacing: .16em; }
+      .ebl .ebl-kicker:not(:empty) { color: #ffda95; margin-bottom: .4em; }
+      .ebl-line { display: flex; justify-content: center; align-items: center; gap: 1em; color: #ffdd9f; }
+      .ebl-pct { color: #fff4dd; font-variant-numeric: tabular-nums; padding-left: 1em; border-left: 1px solid #c09759; }
+      .ebl .ebl-tip { margin-top: 1.5vh; color: #e6e1d8; font-size: clamp(14px, 1.8vh, 18px); }
+      .ebl-bar {
+        position: relative; margin: clamp(18px, 3vh, 34px) auto; width: 94%; height: 4px;
+        background: #151b22; box-shadow: 0 0 0 1px #090a0c, 0 0 0 2px #ad8a53, 0 2px 9px #000;
+      }
+      .ebl-bar i {
+        position: absolute; inset: 0; transform-origin: left; transform: scaleX(.02); transition: transform .24s ease;
+        background: linear-gradient(90deg, #bc7430, #f6c365 64%, #fff9c8); box-shadow: 0 0 12px #ffae43aa;
+      }
+      .ebl-bar i::after {
+        content: ""; position: absolute; right: 0; top: -2px; height: 8px; width: 18px;
+        background: #fff9cf; box-shadow: 0 0 12px 3px #ffb545; animation: ebl-glint 1s infinite alternate;
+      }
+      @keyframes ebl-glint { to { opacity: .35; } }
+      .ebl-crest {
+        position: absolute; left: var(--at); top: 50%; width: clamp(22px, 3.4vh, 34px); aspect-ratio: 1;
+        display: grid; place-items: center; transform: translate(-50%,-50%) rotate(45deg);
+        background: linear-gradient(135deg, #30353b, #070b12); border: 1px solid #c19c64;
+        box-shadow: 0 0 0 2px #100f0e, inset 0 0 0 2px #101217; color: #b4ad9f; transition: color .25s, box-shadow .25s;
+      }
+      .ebl-crest svg { width: 86%; transform: rotate(-45deg); fill: currentColor; }
+      .ebl-crest[data-crest=Gale] svg { fill: none; }
+      .ebl-crest.lit {
+        color: var(--hue); border-color: currentColor;
+        box-shadow: 0 0 0 2px #100f0e, inset 0 0 8px color-mix(in srgb, currentColor 42%, transparent), 0 0 13px currentColor;
+      }
+      .ebl-out { pointer-events: none; }
+      .ebl :is(.ebl-bar, .ebl-line, .ebl-tip, .ebl-kicker, .ebl-name) { transition: opacity .22s ease; }
+      .ebl-out :is(.ebl-stage, .ebl-bar, .ebl-line, .ebl-tip, .ebl-kicker), .ebl-out:not(.ebl-fly) .ebl-name { opacity: 0; }
+      @media (max-aspect-ratio: 1/1) {
+        .ebl-stage img { object-position: 50% 44%; }
+        .ebl-flare { top: 44%; left: 50%; }
+        .ebl-foot { bottom: max(6vh, env(safe-area-inset-bottom)); }
+        .ebl .ebl-tip { margin-top: 2vh; min-height: 4.2em; }
+        .ebl-bar { margin: min(4vh, 34px) auto; }
+      }
+      @media (max-height: 540px) {
+        .ebl-stage::after { background: linear-gradient(transparent 45%, #06090edb 80%, #06090e); }
+        .ebl-foot { bottom: max(2vh, env(safe-area-inset-bottom)); }
+        .ebl .ebl-tip { margin-top: 3px; min-height: 1.4em; font-size: 12px; }
+        .ebl .ebl-kicker:not(:empty) { margin: 0; }
+        .ebl-bar { margin: 15px auto; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .ebl *, .ebl ::before, .ebl ::after { animation: none !important; transition: none !important; }
+        .ebl-flare::before, .ebl-flare::after { display: none; }
+        .ebl-flare { opacity: .4; }
+      }
     </style>
   </head>
   <body>
@@ -75,96 +133,39 @@
     <div id="vignette"></div>
     <div id="hurt"></div>
 
-    <div id="boot">
-      <div class="ebl-stage">
-        <img class="ebl-still" alt="" src="./loading/slam.webp" />
-        <img class="ebl-still" alt="" data-src="./loading/fire.webp" />
-        <img class="ebl-still" alt="" data-src="./loading/ice.webp" />
-        <img class="ebl-still" alt="" data-src="./loading/air.webp" />
-        <img class="ebl-still" alt="" data-src="./loading/lightning.webp" />
-        <img class="ebl-still" alt="" data-src="./loading/earth.webp" />
-        <img class="ebl-still" alt="" data-src="./loading/flip.webp" />
-        <img class="ebl-still" alt="" data-src="./loading/water.webp" />
-        <img class="ebl-still" alt="" data-src="./loading/wall.webp" />
-        <video class="ebl-film" muted loop playsinline disablepictureinpicture preload="none" aria-hidden="true"></video>
-        <div class="ebl-shade"></div>
+    <div id="boot" class="ebl">
+      <div class="ebl-stage" aria-hidden="true">
+        <picture>
+          <source media="(max-aspect-ratio: 1/1)" srcset="./loading/clash-tall.webp" />
+          <img src="./loading/clash.webp" alt="" fetchpriority="high" decoding="async" />
+        </picture>
+        <div class="ebl-flare"></div>
+        <div class="ebl-sparks"></div>
       </div>
       <div class="ebl-foot">
-        <div>
-          <p class="ebl-kicker"></p>
-          <p class="ebl-name"><span>Elemental</span> <span>Bases</span></p>
+        <p class="ebl-kicker"></p>
+        <p class="ebl-name"><span>Elemental</span> <span>Bases</span></p>
+        <div class="ebl-bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="2">
+          <i></i>
+          <b class="ebl-crest lit" data-crest="Flame" style="--at:0%;--hue:#ff9454">
+            <svg viewBox="0 0 24 24"><path d="M11 1Q20 7 16 12Q19 11 19 8C26 21 14 23 13 23Q17 19 12 14Q12 18 9 19L10 23C4 22 1 16 5 10Q5 14 8 14C6 8 13 8 11 1"/></svg>
+          </b>
+          <b class="ebl-crest" data-crest="Tide" style="--at:33.33%;--hue:#78dbff">
+            <svg viewBox="0 0 24 24"><path d="M1 15C9 15 7 2 16 3Q23 4 22 12C20 7 13 8 14 13Q15 17 23 15C19 22 12 16 8 17L1 18M2 20Q7 17 13 19T22 18Q20 23 13 21T2 21"/></svg>
+          </b>
+          <b class="ebl-crest" data-crest="Stone" style="--at:66.67%;--hue:#ffd481">
+            <svg viewBox="0 0 24 24"><path d="M1 18L10 3H14L23 18H18L12 8L6 18ZM8 18L12 11L16 18ZM4 20H20L18 22H6Z"/></svg>
+          </b>
+          <b class="ebl-crest" data-crest="Gale" style="--at:100%;--hue:#9af1d4">
+            <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9H11A3 3 0 1 0 8 6M2 13H19A3 3 0 1 0 16 10M5 17H14A2.5 2.5 0 1 1 11.5 20"/></svg>
+          </b>
         </div>
-        <div class="ebl-shots" aria-hidden="true">
-          <p style="--c: #c9a26a"><b>Earth</b>Seismic Slam</p>
-          <p style="--c: #ff8a3c"><b>Fire</b>Flame Jet</p>
-          <p style="--c: #a5dcf5"><b>Water</b>Ice Wall</p>
-          <p style="--c: #e9e4d2"><b>Air</b>Twisting Wind</p>
-          <p style="--c: #9cc4ff"><b>Fire</b>Lightning</p>
-          <p style="--c: #c9a26a"><b>Earth</b>Stone Column</p>
-          <p style="--c: #e2b84a"><b>Third jump</b>Wide Flip</p>
-          <p style="--c: #6fc0ea"><b>Water</b>Rising Wave</p>
-          <p style="--c: #ff8a3c"><b>Fire</b>Wall of Fire</p>
-        </div>
-        <div class="ebl-bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="2"><i></i><b></b></div>
         <div class="ebl-line">
           <p class="ebl-step" role="status">Opening the gates…</p>
-          <p class="ebl-tip"></p>
           <p class="ebl-pct" aria-hidden="true">2%</p>
         </div>
+        <p class="ebl-tip">Hold the element button to charge a bigger shot.</p>
       </div>
-      <script>
-        // The showcase: one timeline (each shot's start in seconds, the last its length; load-plan.ts SHOWCASE has the
-        // same numbers) that the captions follow, and behind them the film, or its stills where a film is not wanted
-        // (Save-Data, reduced motion) or does not come.
-        ;(function () {
-          var AT = [0, 2.6, 4.7, 7, 9.1, 11.2, 13.3, 15.4, 17.5, 19.9]
-          var boot = document.getElementById('boot')
-          var film = boot.querySelector('.ebl-film')
-          var stills = [].slice.call(boot.querySelectorAll('.ebl-still'))
-          var words = [].slice.call(boot.querySelectorAll('.ebl-shots p'))
-          var still = matchMedia('(prefers-reduced-motion: reduce)').matches
-          var end = AT[AT.length - 1]
-          var fade = 0.25
-          if (!film.animate) return
-          function show(el, i, out) {
-            var a = AT[i] / end, b = AT[i + 1] / end, f = fade / end, k = []
-            if (i) k.push({ opacity: 0, offset: 0 }, { opacity: 0, offset: a })
-            else k.push({ opacity: 1, offset: 0 })
-            if (i) k.push({ opacity: 1, offset: a + f })
-            k.push({ opacity: 1, offset: b - (out ? f : 0) })
-            if (i < words.length - 1) k.push({ opacity: 0, offset: out ? b : b + f }, { opacity: 0, offset: 1 })
-            var an = el.animate(k, { duration: end * 1000 * (still ? 2 : 1), iterations: Infinity })
-            an.pause()
-            return an
-          }
-          var line = words.map(function (p, i) { return show(p, i, true) })
-          function each(f) { line.forEach(f) }
-          function slides() {
-            if (film.classList.contains('on') || slides.on) return
-            slides.on = true
-            stills.forEach(function (im, i) {
-              if (im.dataset.src) im.src = im.dataset.src
-              line.push(show(im, i, false))
-            })
-            each(function (a) { a.currentTime = 0; a.play() })
-          }
-          function follow() {
-            var t = film.currentTime * 1000
-            each(function (a) { if (Math.abs((a.currentTime % (end * 1000)) - t) > 120) a.currentTime = t })
-          }
-          var c = navigator.connection
-          if (still || (c && c.saveData)) { film.remove(); return slides() }
-          film.addEventListener('playing', function () { film.classList.add('on'); follow(); each(function (a) { a.play() }) })
-          film.addEventListener('timeupdate', follow)
-          film.addEventListener('waiting', function () { each(function (a) { a.pause() }) })
-          film.addEventListener('error', slides)
-          film.src = './loading/showcase' + (Math.max(innerWidth, innerHeight) * Math.min(2, devicePixelRatio || 1) >= 1100 && Math.min(innerWidth, innerHeight) > 500 ? '' : '-small') + '.mp4'
-          film.preload = 'auto'
-          var p = film.play()
-          if (p && p.catch) p.catch(function (e) { if (e.name !== 'AbortError') slides() })
-          setTimeout(slides, 4000)
-        })()
-      </script>
     </div>
 
     <div id="menu" hidden>
