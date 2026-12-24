@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>city soundscape lab</title>
+    <style>
+      body { margin: 0; padding: 12px; background: #16181b; color: #e9e3d6; font: 15px/1.4 system-ui, sans-serif; touch-action: manipulation; }
+      button { min-height: 44px; min-width: 44px; margin: 3px; padding: 0 14px; border: 1px solid #555; border-radius: 8px; background: #262b31; color: inherit; font: inherit; }
+      button.on { border-color: #e0b354; color: #ffd98a; }
+      label { display: inline-block; margin: 6px 12px 6px 3px; }
+      input { vertical-align: middle; }
+      #map { display: block; width: min(100%, 420px); background: #20252b; border-radius: 8px; touch-action: none; }
+      pre { font-size: 12px; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <div id="factions"></div>
+    <div id="war"></div>
+    <div id="volumes"></div>
+    <p>Drag on the map to walk. The line shows which way you look.</p>
+    <canvas id="map" width="420" height="420"></canvas>
+    <pre id="info"></pre>
+    <script type="module" src="./lab.ts"></script>
+  </body>
+</html>

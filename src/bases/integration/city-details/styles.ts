@@ -28,7 +28,12 @@ const CSS = `
 .ebct-root .ebct-builder button:focus-visible{outline:2px solid var(--c);outline-offset:2px}
 .ebct-views button[aria-pressed=true],.ebct-top [data-do=build][aria-pressed=true],.ebct-builder button[aria-pressed=true],.ebct-builder [data-do=place],.ebct-pins button[aria-pressed=true]{background:#f1ce88;color:#21180c;border-color:#ffe2a9}
 .ebct-root .ebgd-root .ebgd-hint{top:calc(max(8px,env(safe-area-inset-top)) + 60px)}
-.ebct-building :is(.ebct-hint,.ebwk-prompt,.ebgd-hint,.ebgd-mark){display:none}
+.ebct-defend :is(.ebct-hint,.ebwk-prompt,.ebgd-root){display:none!important}
+.ebct-manning::after{content:'Manning the walls';position:absolute;inset:0;display:grid;place-items:center;z-index:9;background:rgba(10,8,6,.72);font:600 26px "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
+.ebct-building :is(.ebct-hint,.ebwk-prompt,.ebgd-hint,.ebgd-mark,.ebnv-hud){display:none}
+/* the map's dial, top right under the buttons; the guide's words keep clear of it */
+.ebct-root{--ebnv-top:72px}
+@media(max-width:950px) and (orientation:landscape){.ebct-root .ebgd-root .ebgd-hint{max-width:calc(100vw - 290px)}}
 .ebct-builder{position:absolute;bottom:max(16px,env(safe-area-inset-bottom));right:max(16px,env(safe-area-inset-right));width:min(294px,calc(100vw - 52px));padding:10px;
   border-radius:14px;border:1px solid #efcc8a75;background:linear-gradient(150deg,#292318f7,#141311f7);box-shadow:0 6px 24px #0005}
 .ebct-row,.ebct-plots{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-bottom:8px}
@@ -59,6 +64,8 @@ const CSS = `
   .ebct-top [data-do=build]{order:3}
   .ebct-top::before{content:"";order:1;flex-basis:100%;height:0}
   .ebct-root .ebgd-root .ebgd-hint{top:calc(max(6px,env(safe-area-inset-top)) + 110px)}
+  .ebct-root{--ebnv-top:116px}
+  .ebct-root:has(.ebgd-root:not([hidden]) .ebgd-hint:not([hidden])){--ebnv-top:250px}
 }
 @media(max-height:460px){
   .ebct-builder{bottom:5px;right:6px;padding:7px}

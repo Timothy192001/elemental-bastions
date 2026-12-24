@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>base economy hud lab</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; }
+      #field { position: fixed; inset: 0; background: linear-gradient(#8fb0c6 0 38%, #8a8f6a 38% 52%, #a39781 52%); touch-action: none; }
+      #tools { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 6px; }
+    </style>
+  </head>
+  <body>
+    <div id="field"></div>
+    <div id="tools"></div>
+    <script type="module" src="./lab.ts"></script>
+  </body>
+</html>
