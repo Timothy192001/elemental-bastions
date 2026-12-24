@@ -1,8 +1,7 @@
 # Upper-wall defense (EB OV-32)
 
 Walls to walk on, throws from up there, cannons to serve, and orders for the army while the fight goes on.
-Everything is in this folder. **Nothing in the game uses it yet**: `game.ts` and the page were off limits for this
-step, so the wiring below is still to be done.
+Everything is in this folder. In the game through `integration/city-defense/` (the Defend view of the walkable city).
 
 Try it: `npm run dev`, then `/src/bases/city-expansion/wall-defense/lab/`
 (`?faction=stone|tide|flame|gale`, `&side=attack`, `&quality=low|medium|high`, `&men=0..`).
@@ -76,7 +75,7 @@ defense.update(dt, { player: walker.state, camera: { from, dir }, lookX, lookY, 
   reach the match, R and F only while the player is on the wall. The match's own moves need other keys during a defense.
 - **Walls.** It draws and blocks with its own. Do not draw another perimeter (the wall ring of a base's own art) in the
   same place.
-- **Test.** `package.json` was off limits, so the test is not in `npm test` yet. Add:
+- **Test.** In `npm test`:
   `node --experimental-strip-types --disable-warning=ExperimentalWarning src/bases/city-expansion/wall-defense/wall-defense.test.ts`
 - **Look.** No lights are added, so no shader is rebuilt in a match. `quality: 'low'` has fewer puffs and plainer stone.
 

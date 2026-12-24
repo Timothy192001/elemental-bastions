@@ -1,7 +1,8 @@
 # War Gate reinforcements (OV-83)
 
 Three things for the defenders at the War Gate: an iron portcullis on a winch, a timber barricade behind the doors, and a
-load to tip from the deck over the arch. **Nothing in the game uses them yet.** The gate itself is
+load to tip from the deck over the arch. In the game through
+`integration/city-defense/` (the Defend view of the walkable city), on the ramparts' own gate. The lab's gate is
 `city-details/walls-gates-towers`, which is unchanged: this drives its portcullis and hangs the rest in its group.
 
 ![](preview.jpg)

@@ -8,6 +8,9 @@ import type { SoldierRole } from './soldierOrders.ts'
 const tube = (r0: number, r1: number, h: number, n = 8): THREE.BufferGeometry => new THREE.CylinderGeometry(r0, r1, h, n).toNonIndexed()
 const ball = (r: number, n = 10): THREE.BufferGeometry => new THREE.SphereGeometry(r, n, Math.round(n * 0.7)).toNonIndexed()
 
+/** What a figure is drawn from: a soldier of the garrison, or anybody else who runs and strikes. */
+export type Figure = Pick<Soldier, 'id' | 'role' | 'x' | 'y' | 'z' | 'yaw' | 'vx' | 'vz' | 'hp' | 'stride' | 'since' | 'arrived' | 'post'>
+
 export class GarrisonVisuals {
   readonly group = new THREE.Group()
   private readonly body: THREE.InstancedMesh
@@ -119,7 +122,7 @@ export class GarrisonVisuals {
     this.arms = { archer: make(bow, most), caster: make(staff, most), guard: make(spear, most), gunner: make(crew, 12) }
   }
 
-  update(soldiers: readonly Soldier[], dt: number, time: number): void {
+  update(soldiers: readonly Figure[], dt: number, time: number): void {
     let i = 0
     let l = 0
     const count = { archer: 0, caster: 0, guard: 0, gunner: 0 }

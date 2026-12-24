@@ -28,7 +28,7 @@ const fit = (): void => {
 addEventListener('resize', fit)
 fit()
 
-const world = new CityWorld({ faction, seed: 1, quality, time: (params.get('time') ?? 'night') as TimeOfDay })
+const world = new CityWorld({ faction, seed: 1, quality, time: (params.get('time') ?? 'night') as TimeOfDay, night: false })
 const player = { x: 0, y: 0, z: 17, radius: 0.35 }
 let hero: Awaited<ReturnType<typeof createBaseHero>> = null
 let night: NightLighting | null = null
@@ -51,10 +51,10 @@ const ready = (async () => {
   await world.build(() => new Promise((go) => setTimeout(go, 0)))
   hero = await createBaseHero(faction)
   if (hero) world.scene.add(hero.root)
-  player.y = world.groundAt(player.x, player.z)
+  player.y = world.plan.heightAt(player.x, player.z)
   if (!params.has('off')) {
     const { air } = world as unknown as { air: CityAtmosphere }
-    night = createNightLighting({ air, quality, groundAt: world.groundAt })
+    night = createNightLighting({ air, quality, groundAt: world.plan.heightAt })
     const edged: THREE.Object3D[] = []
     world.scene.traverse((o) => {
       if (o.name === 'living-citizens' || o.name === 'street-props' || o.name.startsWith('eb-guardian')) edged.push(o)
@@ -73,7 +73,7 @@ const lab = {
     camera.lookAt(...to)
   },
   stand(x: number, z: number, yaw = 0) {
-    Object.assign(player, { x, z, y: world.groundAt(x, z) })
+    Object.assign(player, { x, z, y: world.plan.heightAt(x, z) })
     if (hero) hero.root.rotation.y = yaw
   },
   time: (t: TimeOfDay) => world.setTime(t, 0),

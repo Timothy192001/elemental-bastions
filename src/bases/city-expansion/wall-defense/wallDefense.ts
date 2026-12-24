@@ -84,6 +84,8 @@ export class WallDefense {
   /** the last order given, and what it asked of whom */
   order: SoldierOrder | null = null
   posts: OrderPlan | null = null
+  /** the gate is braced or its portcullis is down: it stays shut whatever is asked of it */
+  barred = false
   /** the reticle now, while a throw is held or thrown */
   aim: Aim | null = null
   private readonly o: WallDefenseOptions
@@ -235,6 +237,11 @@ export class WallDefense {
 
   // ---- the frame ----
 
+  /** how many of our own (the player too) are out in the field */
+  get abroad(): number {
+    return this.outside().length
+  }
+
   private outside(): readonly Vec3[] {
     const z = this.space.plan.gate.minZ - 0.6
     const { outer } = this.space.plan.layout.walls
@@ -259,6 +266,7 @@ export class WallDefense {
     // the player is let through a shut gate while no enemy could follow
     if (!open && p && !this.space.isUp(p.y) && Math.hypot(p.x, p.z - gz) < GATE.sally + mid.maxX && Math.abs(p.z - gz) < GATE.sally)
       open = !foes.some((f) => Math.hypot(f.x, f.z - gz) < GATE.safe + mid.maxX)
+    if (this.barred) open = false
     this.space.gateWay = open
     const was = this.space.gateOpen
     // (never on somebody standing in it)

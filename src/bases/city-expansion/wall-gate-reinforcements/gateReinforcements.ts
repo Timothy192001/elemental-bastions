@@ -20,16 +20,19 @@ export interface ReinforceOptions<Id extends string | number> {
   shadows?: boolean
 }
 
+/** What is needed of a gate: anything that hands these out will do (the ramparts' own gate does). */
+export type GateBody = Pick<WarGateModule, 'group' | 'faction' | 'colliders' | 'setPortcullis'>
+
 export class GateReinforcements<Id extends string | number = string | number> {
   readonly frame: GateFrame
   readonly portcullis: Portcullis
   readonly braces: TimberBraces
   readonly drop: RampartDrop<Id>
   readonly visuals: ReinforcementVisuals
-  private readonly gate: WarGateModule
+  private readonly gate: GateBody
 
   /** The gate has to stand where it will stay: its place in the world is read here. */
-  constructor(gate: WarGateModule, options: ReinforceOptions<Id>) {
+  constructor(gate: GateBody, options: ReinforceOptions<Id>) {
     this.gate = gate
     gate.group.updateWorldMatrix(true, false)
     const e = gate.group.matrixWorld.elements

@@ -1,8 +1,8 @@
 # Sculpted War Gate crowns (EB OV-85)
 
 A sculpted portal for each faction's War Gate, fitted over the gate that `city-details/walls-gates-towers` builds.
-Everything is made in code from a `FactionId` and a `seed`; no image or model files. **Nothing here is wired into the
-game yet.**
+Everything is made in code from a `FactionId` and a `seed`; no image or model files. In the game on
+both walls of the walkable city (`city.ts` `dressWarGate`).
 
 ![The four crowns](./preview.jpg)
 

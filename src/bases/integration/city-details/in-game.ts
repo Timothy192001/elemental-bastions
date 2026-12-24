@@ -2,9 +2,14 @@
 // screens. `game.ts` calls `city.init` once, `city.update` each frame and `city.close` when a match starts; while it is
 // open the game draws nothing, for the device has one picture to make.
 import * as THREE from 'three'
+import type { AudioBus } from '../../../game/audio.ts'
 import { baseLoad } from '../../../game/loading-screen.ts'
 import type { MotionStage } from '../../../game/motion-stage.ts'
+import { Plumes } from '../../../game/plume-visuals.ts'
+import { plumes, setPlumes } from '../../../game/plumes.ts'
+import type { Cue } from '../../../game/element-sfx.ts'
 import { getSettings } from '../../../game/settings.ts'
+import type { SiegeCue } from '../../../game/siege-sfx.ts'
 import { TIMES_OF_DAY, type TimeOfDay } from '../../city-details/lighting-atmosphere/index.ts'
 import { FACTION_COLORS, type FactionId } from '../../core/index.ts'
 import { openFactionPicker } from '../../factions/choice.ts'
@@ -12,7 +17,8 @@ import { loadBasesSave } from '../../factions/save/index.ts'
 import { createBaseHero, type BaseHero } from '../../hero/index.ts'
 import { buildingOf } from '../../hub/index.ts'
 import { guidePoints } from '../../onboarding/index.ts'
-import { BaseWalker, WALKER, WalkerControls, WalkerPrompt, placeWalker } from '../../walker/index.ts'
+import { BaseWalker, WALKER, WalkerControls, WalkerPrompt, placeWalker, type WalkerInput } from '../../walker/index.ts'
+import { CityStand } from '../city-defense/index.ts'
 import { stage2 } from '../stage2/index.ts'
 import { spawn } from './construction.ts'
 import { BuildHud } from './build-hud.ts'
@@ -25,6 +31,8 @@ export interface CityHost {
   reduceMotion(): boolean
   /** at the main menu, with nothing starting */
   idle(): boolean
+  /** the game's sounds, for the raid on the walls */
+  audio?: Pick<AudioBus, 'siege' | 'element' | 'event' | 'bark'>
   /** Stage 4 comes along on the walk (its guide for new players, its buttons). */
   walk?: CityCompanion
 }
@@ -78,6 +86,11 @@ class Walk {
   private slow = 0
   private walked = 0
   private builder?: BuildHud
+  /** the raid, while the walls are defended */
+  stand: CityStand | null = null
+  private manning = false
+  private cards: Plumes | null = null
+  private readonly cardsWere = plumes()
   private busy = false
   private padStart = false
   private gone = false
@@ -86,7 +99,7 @@ class Walk {
   constructor(faction: FactionId, time: TimeOfDay, quality: CityQuality) {
     this.faction = faction
     this.time = time
-    this.world = new CityWorld({ faction, seed: CITY_SEED, quality, time })
+    this.world = new CityWorld({ faction, seed: CITY_SEED, quality, time, calm: host?.reduceMotion() ? 1 : 0 })
     addCityStyles()
     const { root } = this
     root.className = 'ebct-root'
@@ -99,6 +112,7 @@ class Walk {
         <div class="ebct-views" role="group" aria-label="Base view">
           <button data-do="outpost" aria-pressed="true">Military Outpost</button>
           <button data-do="city" aria-pressed="false">Giant City</button>
+          <button data-do="defend" aria-pressed="false">Defend</button>
         </div>
         <button data-do="build" aria-pressed="false">Build</button>
         <button type="button" data-do="time" aria-label="Time of day"></button><button type="button" data-do="base">Base menu</button></div>
@@ -153,7 +167,10 @@ class Walk {
       const got = await hero
       if (this.gone) return void got?.dispose()
       this.hero = got
-      if (got) this.world.scene.add(got.root)
+      if (got) {
+        this.world.rim(got.root)
+        this.world.scene.add(got.root)
+      }
       walker.orbit.pitch = 0.11
       this.walker = walker
       this.builder = new BuildHud(this.root, this.world, walker)
@@ -183,7 +200,7 @@ class Walk {
 
   /** Once a frame. */
   update(dt: number): void {
-    if (!this.ready || this.gone) return
+    if (!this.ready || this.gone || this.manning) return
     const covered = stage2.isOpen
     if (covered !== this.busy) {
       this.busy = covered
@@ -210,12 +227,9 @@ class Walk {
     const { walker, hero, world } = this
     if (!walker) return
     const input = this.controls.read(dt)
+    if (this.stand) return this.stepStand(this.stand, dt, input, hands)
     if (this.builder?.open) input.interact = false
-    if (hands) {
-      const start = !!navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard')?.buttons[9]?.pressed
-      if (start && !this.padStart) return void city.close()
-      this.padStart = start
-    }
+    if (hands && this.startPressed()) return void city.close()
     walker.update(dt, input)
     if (this.gone) return
     const s = walker.state
@@ -238,14 +252,114 @@ class Walk {
       hero.state.groundAt = world.plan.heightAt
       hero.update(dt, 0)
     }
+    this.look()
+    this.builder?.update(this.camera)
+    if (this.ready) host?.walk?.step(dt, { x: s.x, z: s.z, groundY: walker.groundY, camera: this.camera })
+    world.update(dt, s, this.camera, this.renderer)
+  }
+
+  /** Start on a controller went down. */
+  private startPressed(): boolean {
+    const start = !!navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard')?.buttons[9]?.pressed
+    const now = start && !this.padStart
+    this.padStart = start
+    return now
+  }
+
+  private look(): void {
     if (this.pin) {
       this.camera.position.set(...this.pin.from)
       this.camera.lookAt(...this.pin.to)
     }
     this.camera.updateMatrixWorld()
-    this.builder?.update(this.camera)
-    if (this.ready) host?.walk?.step(dt, { x: s.x, z: s.z, groundY: walker.groundY, camera: this.camera })
-    world.update(dt, s, this.camera, this.renderer)
+  }
+
+  private stepStand(stand: CityStand, dt: number, input: WalkerInput, hands: boolean): void {
+    if (hands && this.startPressed()) return void this.leaveWalls()
+    stand.step(dt, input, this.hero, this.camera, !!this.pin)
+    this.look()
+    this.world.update(dt, stand.walker.state, this.camera, this.renderer)
+  }
+
+  /** "Defend": up on the walls, and the raid sets out. */
+  async defend(): Promise<void> {
+    const { world, root } = this
+    if (this.stand || this.manning || !this.ready) return
+    this.manning = true
+    this.builder?.show(false)
+    this.prompt.show(null)
+    root.classList.add('ebct-manning')
+    // (a frame for the word on the page, before the yard is made)
+    await new Promise((go) => setTimeout(go, 40))
+    if (this.gone) return
+    try {
+      this.cards ??= new Plumes(world.scene)
+      setPlumes(this.cards)
+      this.cards.setTier(world.quality)
+      world.switchView('defend', this.walker!.state)
+      this.stand = this.man()
+      this.fit()
+      this.step(1 / 60, false)
+      await this.renderer.compileAsync(world.scene, this.camera)
+    } catch (e) {
+      console.error('city defense', e)
+      if (!this.gone) this.leaveWalls()
+    }
+    this.manning = false
+    if (this.gone) return
+    root.classList.remove('ebct-manning')
+    this.views()
+  }
+
+  private man(): CityStand {
+    const { world } = this
+    const audio = host?.audio
+    const stand = new CityStand({
+      root: this.root, faction: this.faction, layout: world.plan.layout, seed: CITY_SEED, quality: world.quality, shadows: CITY_QUALITY[world.quality].shadows,
+      colliders: world.colliders(), materials: world.wallMaterials(), kit: world.themeKit, cards: this.cards!,
+      active: () => !stage2.isOpen && !this.stand?.defense.raid.over,
+      sound: (by, cue, size) => (by === 'siege' ? audio?.siege(cue as SiegeCue, size) : audio?.element(cue as Cue, size)),
+      onShout: (line) => void audio?.bark(line, { kind: 'hero', seed: 1 }),
+      onPhase: (phase) => {
+        if (phase === 'wave') audio?.event('horn')
+        else if (phase === 'held') audio?.event('cheer')
+        else if (phase === 'lost') audio?.event('groan')
+      },
+      again: () => {
+        this.stand?.dispose()
+        this.stand = this.man()
+        this.root.querySelector('canvas')!.focus({ preventScroll: true })
+      },
+      leave: () => this.leaveWalls(),
+    })
+    world.scene.add(stand.defense.group)
+    return stand
+  }
+
+  /** Down from the walls: the outpost as it was, whatever became of its gate. */
+  leaveWalls(next: 'outpost' | 'city' = 'outpost'): void {
+    if (!this.walker) return
+    this.stand?.dispose()
+    this.stand = null
+    setPlumes(this.cardsWere)
+    this.root.classList.remove('ebct-manning')
+    if (this.world.view === 'defend') {
+      Object.assign(this.walker.state, { x: spawn.x, z: spawn.z, yaw: spawn.yaw })
+      this.walker.orbit.yaw = spawn.yaw
+      if (this.hero) this.hero.state.groundAt = this.world.plan.heightAt
+      this.world.switchView(next, this.walker.state)
+    }
+    this.fit()
+    this.views()
+    this.root.querySelector('canvas')!.focus({ preventScroll: true })
+  }
+
+  /** The buttons at the top say where the player is. */
+  private views(): void {
+    const { view } = this.world
+    this.root.classList.toggle('ebct-defend', view === 'defend')
+    for (const b of this.root.querySelectorAll<HTMLElement>('.ebct-views button')) b.setAttribute('aria-pressed', String(b.dataset.do === view))
+    this.root.querySelector<HTMLElement>('[data-do="build"]')!.hidden = view !== 'outpost'
   }
 
   private enter(zone: string): void {
@@ -269,6 +383,9 @@ class Walk {
     const what = button?.dataset.do
     if (what === 'leave') city.close()
     else if (!this.ready) return
+    else if (what === 'defend') void this.defend()
+    else if (this.manning) return
+    else if (this.stand && (what === 'outpost' || what === 'city')) this.leaveWalls(what)
     else if (what === 'base') stage2.open('base')
     else if (what === 'time') this.setTime(TIMES_OF_DAY[(TIMES_OF_DAY.indexOf(this.time) + 1) % TIMES_OF_DAY.length], host?.reduceMotion() ? 0 : 4)
     else if (button) this.builder?.click(button)
@@ -279,10 +396,18 @@ class Walk {
   /** Escape leaves; the number keys pick a mode in the menu underneath, which nobody sees. */
   private readonly key = (e: KeyboardEvent): void => {
     if (stage2.isOpen || e.ctrlKey || e.metaKey || e.altKey) return
+    const own = this.stand?.key(e)
+    if (own === 'pass') return
+    if (own === 'mine') {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      return
+    }
     if (e.key === 'Escape') {
       if (e.target instanceof HTMLSelectElement) return
       if (!e.repeat) {
-        if (this.builder?.open) this.builder.show(false)
+        if (this.stand) this.leaveWalls()
+        else if (this.builder?.open) this.builder.show(false)
         else city.close()
       }
     } else if (!/^Digit/.test(e.code)) return
@@ -296,7 +421,10 @@ class Walk {
     this.renderer.setPixelRatio(this.ratio)
     this.renderer.setSize(w, h, false)
     // Leave room for the skyline above the hero while preserving the walker's orbit.
-    this.camera.setViewOffset(w, h, 0, -h * 0.16, w, h)
+    this.camera.aspect = w / h
+    // (on the walls the look goes down at the road, and a throw goes where the middle of the picture is)
+    if (this.stand) this.camera.clearViewOffset()
+    else this.camera.setViewOffset(w, h, 0, -h * 0.16, w, h)
     this.camera.updateProjectionMatrix()
   }
 
@@ -305,7 +433,7 @@ class Walk {
     return {
       faction: this.faction, name: this.world.plan.name, quality: this.world.quality, time: this.time, ready: this.ready, failed: this.failed, hero: !!this.hero,
       at: walker ? { x: walker.state.x, z: walker.state.z, y: walker.groundY, yaw: walker.state.yaw } : null, prompt: walker?.prompt?.label ?? null, ratio: this.ratio,
-      ...this.world.info(), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs?.length ?? 0,
+      ...this.world.info(), defense: this.stand ? { ...this.stand.defense.report(), on: { ...this.stand.walker.state, mv: undefined }, order: this.stand.defense.walls.order, manning: this.stand.defense.walls.manning?.id ?? null, felled: this.stand.defense.raid.felled, doors: this.stand.defense.walls.space.gateOpen } : null, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs?.length ?? 0,
     }
   }
 
@@ -319,6 +447,9 @@ class Walk {
     this.controls.dispose()
     this.prompt.dispose()
     this.builder?.dispose()
+    this.stand?.dispose()
+    this.stand = null
+    setPlumes(this.cardsWere)
     this.hero?.dispose()
     this.world.dispose()
     this.renderer.dispose()
@@ -385,8 +516,23 @@ export const city = {
   view(from: [number, number, number] | null, to: [number, number, number] = [0, 1, 0]): void {
     if (open) open.pin = from && { from, to }
   },
+  /** Up on the walls (or down from them, false). */
+  defend(on = true): Promise<void> {
+    if (!open) return Promise.resolve()
+    if (on) return open.defend()
+    open.leaveWalls()
+    return Promise.resolve()
+  },
+  /** The raid itself, for the checks. */
+  raid: () => open?.stand?.defense ?? null,
   /** Stands the hero somewhere. */
-  warp(x: number, z: number, yaw = 0): void {
+  warp(x: number, z: number, yaw = 0, y = 0): void {
+    const s = open?.stand?.walker
+    if (s) {
+      Object.assign(s.state, { x, y: s.space.floorAt(x, z, y), z, yaw })
+      s.orbit.yaw = yaw
+      return
+    }
     const w = open?.walker
     if (!w) return
     Object.assign(w.state, { x, z, yaw })

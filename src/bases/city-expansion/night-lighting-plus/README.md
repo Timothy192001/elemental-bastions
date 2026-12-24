@@ -2,7 +2,7 @@
 
 Night in the walkable city, laid over `city-details/lighting-atmosphere`. That one keeps its fires, flames and hours;
 this one adds what it leaves out and takes everything away again on `dispose`. By day it adds nothing but the sharper
-shadow. Nothing in the game uses it yet.
+shadow. In the game on every walk (`city.ts` `nightLight`).
 
 ![Left without, right with; below the other factions](preview.jpg)
 

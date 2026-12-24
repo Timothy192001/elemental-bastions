@@ -15,3 +15,4 @@ export {
 } from './soldierOrders.ts'
 export { SoldierOrdersHud, type WallHudHost, type WallHudView } from './soldierOrdersHud.ts'
 export { GARRISON, Garrison, type Soldier } from './garrison.ts'
+export { GarrisonVisuals, type Figure } from './garrisonVisuals.ts'

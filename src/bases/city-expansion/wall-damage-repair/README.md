@@ -10,11 +10,12 @@ What a siege leaves on a city, and how it is put right between waves. Import fro
 - **Fires** catch on the timber (stalls, smithy, training dummies), grow, smoke, spread to what stands close, further
   downwind, and go out by crews' buckets, Tide's water, rain, or for want of fuel. Stone never burns.
 
-Not in the game yet: no file outside this folder was changed.
+In the game through `integration/city-defense/` (the Defend view of the walkable city), with
+`walls: false`: the ramparts there are drawn by `wall-defense`, so scars and cracks in the masonry do not show on them.
 
 ## Wave Manager wiring
 
-There is no Wave Manager in the code yet; this is what it calls.
+What whoever runs the waves calls (`city-defense/defense.ts`).
 
 ```ts
 const city = new CityDamage({ faction, wallHp, breachResistance, wind: { x: WIND.dirX, z: WIND.dirZ } })
