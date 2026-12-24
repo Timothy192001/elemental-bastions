@@ -23,8 +23,9 @@ export interface CityWorldOptions {
   time: TimeOfDay
 }
 
-/** How much of the sky's own light falls into the yards: at a low sun the walls keep everything else out of them. */
-const SKYLIGHT = 1.7
+/** How much of the sky's own light falls into the yards: at a low sun the walls keep everything else out of them,
+ *  and dark ground gives little of it back. */
+const SKYLIGHT: Readonly<Record<FactionId, number>> = { stone: 1.6, flame: 1.8, tide: 0.85, gale: 0.95 }
 
 /** Metres from the gate at which its doors start to open, and seconds they take. */
 const GATE = { near: 17, seconds: 2.2 } as const
@@ -192,7 +193,7 @@ export class CityWorld {
       this.stale = false
       this.sky.mirror(renderer, this.scene)
     }
-    this.scene.environmentIntensity = look.envIntensity * SKYLIGHT * (1 + 3 * look.moon)
+    this.scene.environmentIntensity = look.envIntensity * SKYLIGHT[this.o.faction] * (1 + 3 * look.moon)
     renderer.toneMappingExposure = look.exposure * (1 + 0.35 * look.moon)
     // windows and lamps come on with the lanterns
     const night = Math.round(Math.min(1, look.lamps) * 20) / 20

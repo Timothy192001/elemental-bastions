@@ -26,12 +26,12 @@ const VIEWS = {
   arrival: { at: [0, 17, Math.PI] },
   gate: { at: [0, 24, 0] },
   overview: { from: [30, 30, 48], to: [-4, 0, -6] },
-  market: { from: [-forge * 15.5, 3.2, 19.5], to: [-forge * 29, 1.2, 5] },
+  market: { from: [-forge * 23.5, 2.6, 17.6], to: [-forge * 29, 1.2, 5] },
   forge: { from: [forge * 15.6, 2.3, 16.8], to: [forge * 24, 1.7, 11] },
   citadel: { from: [-1.5, 2.6, -11], to: [1, 6, -34] },
   yards: { from: [8, 6, -4], to: [25, 0.6, -17] },
   outer: { from: [3, 4.2, 43], to: [-8, 2, 66] },
-  close: { from: [forge * 17.2, 1.7, 11], to: [forge * 20.6, 1.2, 13] },
+  close: { from: [forge * 17.9, 1.6, 14.9], to: [forge * 20.6, 1.2, 13] },
 }
 
 ;(async () => {
