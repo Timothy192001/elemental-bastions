@@ -9,6 +9,8 @@
 
 import * as THREE from 'three'
 import { addClothBones } from './cloth-bones.ts'
+import { sculptHero } from './hero-face.ts'
+import { lightFace } from './hero-skin.ts'
 import { addHairBone } from '../character/secondary-motion/hair-bone.ts'
 import { keepParts, markParts } from './body-parts.ts'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -390,6 +392,7 @@ export async function buildBody(bytes: ArrayBuffer, from: 'site' | 'device'): Pr
     await loadBendPack()
     const shared = await captainClips()
     const file = await parse(bytes)
+    if (from === 'site') sculptHero(file.scene)
     const { made, missing, extra } = dress(file, shared)
     const askew = rigProblem(made.rest)
     if (askew) return [{ ...about, note: askew }, null]
@@ -753,6 +756,7 @@ export function freshBody(v: DropBody, id: ElementId = 'earth'): Captain {
     let m = own.get(from)
     if (!m) {
       own.set(from, (m = from.clone() as THREE.MeshStandardMaterial))
+      lightFace(m)
       if (from.userData.under) drawBehind(m) // (a copied material leaves its shader patch behind)
     }
     return m

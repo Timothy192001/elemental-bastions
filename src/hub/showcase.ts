@@ -82,7 +82,7 @@ export class Showcase {
       pm.dispose()
     }
     const sun = this.key
-    sun.position.set(3.2, 3.9, 3.3)
+    sun.position.set(3.2, 3.45, 3.65)
     sun.target.position.y = 1
     sun.castShadow = true
     const resolution = this.coarse ? 512 : 1024
@@ -93,7 +93,9 @@ export class Showcase {
     sun.shadow.camera.updateProjectionMatrix()
     const rim = new THREE.DirectionalLight(0x97caff, 4.2)
     rim.position.set(-2.7, 2.1, -3.6)
-    this.scene.add(sun, sun.target, rim, new THREE.HemisphereLight(0xdbe7ff, 0x8b6d54, 0.68))
+    const bounce = new THREE.PointLight(0xffeee0, 0.64, 1.85, 2)
+    bounce.position.set(-0.32, 1.72, 0.92)
+    this.scene.add(sun, sun.target, rim, bounce, new THREE.HemisphereLight(0xdbe7ff, 0x8b6d54, 0.68))
 
     const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.77, 0.83, 0.12, 80).translate(0, -0.06, 0), stoneMaterial())
     stone.receiveShadow = true
