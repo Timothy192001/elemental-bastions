@@ -1949,7 +1949,7 @@ export class Game {
       },
       ...stage4.hooks,
     })
-    city.init({ stage: this.motion, reduceMotion: () => this.reduceMotion, idle: () => this.phase === 'menu' && !this.launching, walk: stage4.hooks.walk })
+    city.init({ stage: this.motion, reduceMotion: () => this.reduceMotion, idle: () => this.phase === 'menu' && !this.launching, ambience: () => this.audio.output('ambience'), walk: stage4.hooks.walk })
     // the title screen, online sieges, the defense while away, the guide and the save's copy (Stage 4)
     stage4.init({
       menu: this.menu,

@@ -1,7 +1,7 @@
-// The factions' crests as lines in a plane (pure). They are the Faction Picker's own marks, read from its picture, so
-// the cloth, the bronze and the screens can never show different ones.
+// The factions' crests as lines in a plane (pure). They are the marks cut into the Faction Picker's seals (`src/art`),
+// read from their picture without the seal's rim, so the cloth, the bronze and the screens can never show different ones.
+import { stampSvg } from '../../../art/faction-crests.ts'
 import { FACTION_IDS, type FactionId } from '../../core/index.ts'
-import { emblemSvg } from '../../factions/picker/index.ts'
 
 export interface CrestLine {
   /** -1..1, y up. */
@@ -12,12 +12,12 @@ export interface CrestLine {
 const SEGMENTS = 7
 type P = [number, number]
 
-/** The few path commands the marks are drawn with: M L H V C S Z, absolute and relative. */
+/** The few path commands the marks are drawn with: M L H V C S Q T Z, absolute and relative. */
 export function pathLines(d: string): { points: P[]; closed: boolean }[] {
   const out: { points: P[]; closed: boolean }[] = []
   const token = /([a-zA-Z])|(-?(?:\d+\.?\d*|\.\d+))/g
   const items = [...d.matchAll(token)].map((m) => m[1] ?? Number(m[2]))
-  let i = 0, cmd = '', x = 0, y = 0, cx = 0, cy = 0
+  let i = 0, cmd = '', last = '', x = 0, y = 0, cx = 0, cy = 0
   let line: { points: P[]; closed: boolean } | null = null
   const num = (): number => {
     const v = items[i++]
@@ -32,14 +32,15 @@ export function pathLines(d: string): { points: P[]; closed: boolean }[] {
     const rel = cmd === cmd.toLowerCase()
     const ox = rel ? x : 0, oy = rel ? y : 0
     const kind = cmd.toUpperCase()
-    let curve = false
+    let curve = '' // the last curve's kind: S goes on from a C or S, T from a Q or T
     if (kind === 'M') { line = { points: [], closed: false }; out.push(line); to(ox + num(), oy + num()) }
     else if (kind === 'L') to(ox + num(), oy + num())
     else if (kind === 'H') to(ox + num(), y)
     else if (kind === 'V') to(x, oy + num())
     else if (kind === 'C' || kind === 'S') {
       const x0 = x, y0 = y
-      const ax = kind === 'C' ? ox + num() : 2 * x - cx, ay = kind === 'C' ? oy + num() : 2 * y - cy
+      const on = last === 'C'
+      const ax = kind === 'C' ? ox + num() : on ? 2 * x - cx : x, ay = kind === 'C' ? oy + num() : on ? 2 * y - cy : y
       const bx = ox + num(), by = oy + num(), ex = ox + num(), ey = oy + num()
       for (let s = 1; s <= SEGMENTS; s++) {
         const t = s / SEGMENTS, u = 1 - t
@@ -47,17 +48,29 @@ export function pathLines(d: string): { points: P[]; closed: boolean }[] {
         to(mix(x0, ax, bx, ex), mix(y0, ay, by, ey))
       }
       cx = bx; cy = by
-      curve = true
+      curve = 'C'
+    } else if (kind === 'Q' || kind === 'T') {
+      const x0 = x, y0 = y
+      const on = kind === 'T' && last === 'Q'
+      const ax = kind === 'Q' ? ox + num() : on ? 2 * x - cx : x, ay = kind === 'Q' ? oy + num() : on ? 2 * y - cy : y
+      const ex = ox + num(), ey = oy + num()
+      for (let s = 1; s <= SEGMENTS; s++) {
+        const t = s / SEGMENTS, u = 1 - t
+        to(u * u * x0 + 2 * u * t * ax + t * t * ex, u * u * y0 + 2 * u * t * ay + t * t * ey)
+      }
+      cx = ax; cy = ay
+      curve = 'Q'
     } else if (kind === 'Z') { if (line) { line.closed = true; [x, y] = line.points[0] } }
     else throw new Error(`crest: "${cmd}" is not read`)
-    if (!curve) { cx = x; cy = y }
+    last = curve
   }
   return out
 }
 
 function read(f: FactionId): CrestLine[] {
-  const svg = emblemSvg(f)
-  const unit = ([x, y]: P): P => [(x - 32) / 30, (32 - y) / 30]
+  const svg = stampSvg(f)
+  // (its picture is 46 wide round 32, 32)
+  const unit = ([x, y]: P): P => [(x - 32) / 23, (32 - y) / 23]
   const lines: CrestLine[] = []
   const seen = new Set<string>()
   const add = (points: P[], closed: boolean): void => {
@@ -68,10 +81,6 @@ function read(f: FactionId): CrestLine[] {
     if (p.length < 2 || seen.has(id)) return
     seen.add(id)
     lines.push({ points: p, closed })
-  }
-  for (const m of svg.matchAll(/<circle[^>]*cx="([\d.]+)"[^>]*cy="([\d.]+)"[^>]*r="([\d.]+)"/g)) {
-    const [cx, cy, r] = [Number(m[1]), Number(m[2]), Number(m[3])]
-    add(Array.from({ length: 32 }, (_, i): P => unit([cx + r * Math.cos((i / 32) * Math.PI * 2), cy + r * Math.sin((i / 32) * Math.PI * 2)])), true)
   }
   for (const m of svg.matchAll(/ d="([^"]+)"/g)) for (const l of pathLines(m[1])) add(l.points.map(unit), l.closed)
   return lines

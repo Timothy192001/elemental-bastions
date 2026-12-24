@@ -154,5 +154,4 @@ const lab = {
   nextDay: () => { now += 86_400_000 },
   info: () => ({ ...life.info(), calls: renderer.info.render.calls, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures }),
 }
-declare global { interface Window { lab: typeof lab } }
-window.lab = lab
+;(window as unknown as { lab: typeof lab }).lab = lab

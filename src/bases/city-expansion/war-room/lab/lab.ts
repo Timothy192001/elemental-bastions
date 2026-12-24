@@ -123,5 +123,4 @@ const lab = {
   empty,
   memory: () => ({ ...renderer.info.memory }),
 }
-declare global { interface Window { lab: typeof lab } }
-window.lab = lab
+;(window as unknown as { lab: typeof lab }).lab = lab

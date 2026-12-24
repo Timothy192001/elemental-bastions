@@ -1,6 +1,6 @@
 // The walkable city (src/bases/integration/city-details) in the built game (npm run build first). PASS / FAIL: its door
 // in the main menu, every module in the scene, walking, the War Gate, a building's screen and back, leaving.
-// env: ROOT (dist), FACTION (tide), PHONE=1 (844x390 touch), OUT=<folder> (pictures), QUALITY, TIME, VIEWS=a,b (only
+// env: ROOT (dist), FACTION (tide), PHONE=1 (844x390 touch; PORTRAIT=1 upright), OUT=<folder> (pictures), QUALITY, TIME, VIEWS=a,b (only
 // these pictures, no checks)
 const { chromium } = require('playwright')
 const http = require('http')
@@ -38,10 +38,10 @@ const VIEWS = {
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
   const phone = !!env.PHONE
-  const size = phone ? { width: 844, height: 390 } : { width: 1280, height: 800 }
+  const size = phone ? (env.PORTRAIT ? { width: 390, height: 844 } : { width: 844, height: 390 }) : { width: 1280, height: 800 }
   const ctx = await browser.newContext({ viewport: size, serviceWorkers: 'block', ...(phone ? { isMobile: true, hasTouch: true } : {}) })
   const page = await ctx.newPage()
-  page.setDefaultTimeout(240000)
+  page.setDefaultTimeout(60000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error' || (/THREE\./.test(m.text()) && !/KHR_parallel/.test(m.text()))) errors.push(m.text().slice(0, 600)) })
@@ -56,7 +56,7 @@ const VIEWS = {
   const shot = async (n) => {
     if (!env.OUT) return
     fs.mkdirSync(env.OUT, { recursive: true })
-    await page.screenshot({ path: path.join(env.OUT, `${faction}-${n}${phone ? '-phone' : ''}.jpg`), type: 'jpeg', quality: 84 })
+    await page.screenshot({ path: path.join(env.OUT, `${faction}-${n}${phone ? (env.PORTRAIT ? '-upright' : '-phone') : ''}.jpg`), type: 'jpeg', quality: 84 })
   }
   const frames = (n) => page.evaluate((k) => new Promise((go) => { const f = () => (k-- > 0 ? requestAnimationFrame(f) : go()); f() }), n)
   const show = async (n) => {
@@ -141,6 +141,48 @@ const VIEWS = {
         say(`${label}: opens "${at}" and goes back to the city`, prompt === label && !!at && back, `prompt ${prompt}`)
       }
       say('all five of the base\'s screens can be reached on foot', seen.size === 5, [...seen].join())
+      // the map, the compass and the signposts, in both views; the city's own sound
+      for (const view of ['outpost', 'city']) {
+        await page.click(`.ebct-root [data-do="${view}"]`)
+        await page.evaluate(() => { window.__bastions.cityWarp(0, 25, 0); window.__bastions.cityRun(0.4, true) })
+        i = await info()
+        say(`${view}: every place on the map can be walked to`, i.map.places.length >= 6 && i.map.places.every((p) => p.far < 200) && i.map.posts.length >= 3, JSON.stringify(i.map))
+        const clash = await page.evaluate(() => {
+          const d = document.querySelector('.ebnv-dial').getBoundingClientRect()
+          const hit = [...document.querySelectorAll('.ebct-top button:not([hidden]),.ebgd-root:not([hidden]) .ebgd-hint:not([hidden])')].filter((b) => {
+            const r = b.getBoundingClientRect()
+            return r.width && r.left < d.right && r.right > d.left && r.top < d.bottom && r.bottom > d.top
+          })
+          return d.right > innerWidth || d.width < 80 ? 'off the page' : hit.map((b) => b.className || b.textContent).join()
+        })
+        say(`${view}: the dial is clear of the buttons and the guide`, !clash, clash)
+        await shot(`map-${view}-walk`)
+        // (the guide has been seen; its last step would lay the practice siege over the rest)
+        if (view === 'outpost') await page.evaluate(() => [...document.querySelectorAll('.ebgd-root button')].find((b) => b.textContent === 'Skip guide')?.click())
+        await page.click('.ebnv-dial')
+        await frames(3)
+        say(`${view}: the dial opens the map`, (await info()).map.open)
+        await shot(`map-${view}`)
+        const id = view === 'city' ? 'Blacksmith' : 'Arena'
+        await page.click(`.ebnv-list button:has-text("${id}")`)
+        await page.click('.ebnv-go')
+        await page.evaluate(() => window.__bastions.cityRun(30))
+        i = await info()
+        say(`${view}: "Run there" gets to the ${id}`, !i.map.open && !i.map.waypoint && !i.map.walking && i.map.places.find((p) => p.id === (id === 'Arena' ? 'arena' : 'workshop')).far < 4, JSON.stringify(i.at))
+        const [post] = i.map.posts
+        await page.evaluate((p) => { window.__bastions.cityWarp(p.x + 0.9, p.z + 0.3, -2); window.__bastions.cityRun(0.4, true) }, post)
+        await shot(`post-${view}`)
+        say(`${view}: a signpost can be read`, /signpost/i.test((await info()).prompt ?? ''), (await info()).prompt)
+        await page.click('.ebwk-prompt')
+        await page.keyboard.press('Escape')
+        i = await info()
+        say(`${view}: Escape closes the map, not the city`, !!i && !i.map.open)
+      }
+      await page.evaluate(() => window.__bastions.cityHold(false))
+      await page.waitForFunction(() => { const s = window.__bastions.cityInfo().sound; return s.playing && s.ready > 3 }, null, { polling: 200, timeout: 30000 }).catch(() => {})
+      i = await info()
+      say('the city sounds on the game\'s own bus', !!i.sound?.playing && i.sound.ready > 3, JSON.stringify(i.sound))
+      await page.evaluate(() => window.__bastions.cityHold(true))
       const before = (await info()).time
       await page.click('.ebct-root [data-do="time"]')
       say('the hour can be changed', (await info()).time !== before)

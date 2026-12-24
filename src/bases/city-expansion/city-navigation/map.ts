@@ -74,6 +74,8 @@ export interface CityMap {
   places: readonly CityPlace[]
   /** Everything nobody can walk through. */
   solids: readonly Polygon[]
+  /** Where the townsfolk walk, line by line: no signpost is put there. */
+  lanes?: readonly (readonly [Point, Point])[]
 }
 
 /** A building the player put down themselves. `yaw` is the way its front faces. */

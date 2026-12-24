@@ -5,6 +5,8 @@ import * as THREE from 'three'
 import { baseLoad } from '../../../game/loading-screen.ts'
 import type { MotionStage } from '../../../game/motion-stage.ts'
 import { getSettings } from '../../../game/settings.ts'
+import { createCityAudio, type CityAudioEngine } from '../../city-expansion/city-audio/index.ts'
+import { createCityNavigation, type CityNavigation } from '../../city-expansion/city-navigation/index.ts'
 import { TIMES_OF_DAY, type TimeOfDay } from '../../city-details/lighting-atmosphere/index.ts'
 import { FACTION_COLORS, type FactionId } from '../../core/index.ts'
 import { openFactionPicker } from '../../factions/choice.ts'
@@ -12,11 +14,12 @@ import { loadBasesSave } from '../../factions/save/index.ts'
 import { createBaseHero, type BaseHero } from '../../hero/index.ts'
 import { buildingOf } from '../../hub/index.ts'
 import { guidePoints } from '../../onboarding/index.ts'
-import { BaseWalker, WALKER, WalkerControls, WalkerPrompt, placeWalker } from '../../walker/index.ts'
+import { BaseWalker, WALKER, WalkerControls, WalkerPrompt, placeWalker, type BaseCollider } from '../../walker/index.ts'
 import { stage2 } from '../stage2/index.ts'
 import { spawn } from './construction.ts'
 import { BuildHud } from './build-hud.ts'
 import { CityWorld } from './city.ts'
+import { mapOf, soundPlaces, zoneAt } from './map.ts'
 import { CITY_QUALITY, CITY_SEED, type CityQuality } from './plan.ts'
 import { addCityStyles } from './styles.ts'
 
@@ -25,6 +28,8 @@ export interface CityHost {
   reduceMotion(): boolean
   /** at the main menu, with nothing starting */
   idle(): boolean
+  /** The game's Ambience bus, once there is sound at all: the sliders and mute hold in the city too. */
+  ambience?(): AudioNode | null
   /** Stage 4 comes along on the walk (its guide for new players, its buttons). */
   walk?: CityCompanion
 }
@@ -78,6 +83,10 @@ class Walk {
   private slow = 0
   private walked = 0
   private builder?: BuildHud
+  private nav?: CityNavigation
+  private sound?: CityAudioEngine
+  /** where the pointer last went down: a drag that looks about is no tap */
+  private readonly pressed = { x: 0, y: 0 }
   private busy = false
   private padStart = false
   private gone = false
@@ -102,7 +111,7 @@ class Walk {
         </div>
         <button data-do="build" aria-pressed="false">Build</button>
         <button type="button" data-do="time" aria-label="Time of day"></button><button type="button" data-do="base">Base menu</button></div>
-      <p class="ebct-hint">${phone() ? 'Left thumb walks, right thumb looks. Walk up to a building to go in.' : 'W A S D to walk, Shift to run, drag to look. E at a building to go in.'}</p>
+      <p class="ebct-hint">${phone() ? 'Left thumb walks, right thumb looks. Walk up to a building to go in.' : 'W A S D to walk, Shift to run, drag to look. E at a building to go in, M for the map.'}</p>
       <div class="ebct-veil ebl"></div>`
     root.querySelector('h2')!.textContent = this.world.plan.name
     const canvas = root.querySelector('canvas')!
@@ -120,6 +129,7 @@ class Walk {
     this.controls = new WalkerControls(root)
     this.controls.enable(false)
     this.prompt = new WalkerPrompt(root, () => this.walker?.tap())
+    root.addEventListener('pointerdown', this.press, true)
     root.addEventListener('click', this.click)
     window.addEventListener('keydown', this.key, true)
     window.addEventListener('resize', this.fit)
@@ -148,7 +158,7 @@ class Walk {
         onPrompt: (p) => this.prompt.show(p),
         onInteract: (zoneId) => this.enter(zoneId),
       })
-      this.world.onColliders = () => walker.setColliders(this.world.colliders())
+      this.world.onColliders = () => walker.setColliders(this.colliders())
       load.update(0.87, 'Equipping your hero')
       const got = await hero
       if (this.gone) return void got?.dispose()
@@ -157,11 +167,30 @@ class Walk {
       walker.orbit.pitch = 0.11
       this.walker = walker
       this.builder = new BuildHud(this.root, this.world, walker)
+      load.update(0.9, 'Drawing the map')
+      await new Promise((go) => setTimeout(go, 16))
+      if (this.gone) return
+      const { quality, plan, scene } = this.world
+      const nav = this.nav = createCityNavigation({
+        faction: this.faction, seed: plan.seed, city: this.map(), parent: this.root, quality: quality === 'high' ? 'high' : 'low',
+        shadows: CITY_QUALITY[quality].shadows, reduceMotion: host?.reduceMotion(),
+        onOpen: () => this.hands(),
+        onTravel: (to) => {
+          Object.assign(walker.state, { x: to.x, z: to.z, yaw: to.yaw })
+          walker.orbit.yaw = to.yaw
+          walker.setColliders(this.colliders())
+        },
+      })
+      nav.setVisible(false)
+      scene.add(nav.group)
+      this.surveyed()
+      this.sound = createCityAudio({ faction: this.faction, seed: plan.seed, places: soundPlaces(plan, this.world.view), output: () => host?.ambience?.() ?? null })
       this.step(1 / 60, false)
       load.update(0.95, 'Opening the gates')
       await this.renderer.compileAsync(this.world.scene, this.camera)
       if (this.gone) return
       this.ready = true
+      nav.setVisible(true)
       this.controls.enable(true)
       load.update(1, 'Ready')
       load.stop()
@@ -181,14 +210,40 @@ class Walk {
     }
   }
 
+  private colliders(): BaseCollider[] {
+    return [...this.world.colliders(), ...(this.nav?.colliders() ?? [])]
+  }
+
+  private map() {
+    return mapOf(this.world.plan, this.world.view, this.world.colliders(), stage2.info().profile.levels['citadel-vault'])
+  }
+
+  /** The map has been drawn anew: its signposts are solid, and can be read. */
+  private surveyed(): void {
+    const { walker, nav, world } = this
+    if (!walker || !nav) return
+    walker.setColliders(this.colliders())
+    walker.interactions.setPoints([...world.plan.points, ...nav.interactions()])
+  }
+
+  private hands(): void {
+    this.controls.enable(!stage2.isOpen && !this.nav?.isOpen)
+  }
+
   /** Once a frame. */
   update(dt: number): void {
     if (!this.ready || this.gone) return
     const covered = stage2.isOpen
     if (covered !== this.busy) {
       this.busy = covered
-      this.controls.enable(!covered)
+      this.nav?.setVisible(!covered)
+      this.hands()
       if (!covered) this.root.querySelector('canvas')!.focus({ preventScroll: true })
+    }
+    if (this.walker && !document.hidden) {
+      const { x, z } = this.walker.state
+      this.sound?.setZone(zoneAt(this.world.plan, this.world.view, x, z))
+      this.sound?.update(dt, { x, z, yaw: this.walker.orbit.yaw })
     }
     if (covered || document.hidden || this.held) return
     this.step(Math.min(0.05, dt), true)
@@ -216,6 +271,7 @@ class Walk {
       if (start && !this.padStart) return void city.close()
       this.padStart = start
     }
+    this.nav?.steer(input, walker.orbit.yaw, dt)
     walker.update(dt, input)
     if (this.gone) return
     const s = walker.state
@@ -244,11 +300,14 @@ class Walk {
     }
     this.camera.updateMatrixWorld()
     this.builder?.update(this.camera)
+    this.nav?.updatePlayerPose({ x: s.x, z: s.z, yaw: s.yaw, camYaw: walker.orbit.yaw })
+    this.nav?.update(dt)
     if (this.ready) host?.walk?.step(dt, { x: s.x, z: s.z, groundY: walker.groundY, camera: this.camera })
     world.update(dt, s, this.camera, this.renderer)
   }
 
   private enter(zone: string): void {
+    if (this.nav?.interact(zone)) return
     host?.walk?.used(zone)
     // (the Citadel is the base's own screen: upgrades, skills, gear and looks)
     stage2.open(zone === 'citadel' ? 'base' : (buildingOf(zone) ?? 'base'))
@@ -271,14 +330,29 @@ class Walk {
     else if (!this.ready) return
     else if (what === 'base') stage2.open('base')
     else if (what === 'time') this.setTime(TIMES_OF_DAY[(TIMES_OF_DAY.indexOf(this.time) + 1) % TIMES_OF_DAY.length], host?.reduceMotion() ? 0 : 4)
-    else if (button) this.builder?.click(button)
+    else if (button) {
+      this.builder?.click(button)
+      if (this.nav && ['outpost', 'city', 'place', 'remove'].includes(what!)) {
+        this.nav.setCity(this.map())
+        this.surveyed()
+        this.sound?.setPlaces(soundPlaces(this.world.plan, this.world.view))
+      }
+    } else if ((e.target === this.root || e.target instanceof HTMLCanvasElement) && Math.hypot(e.clientX - this.pressed.x, e.clientY - this.pressed.y) < 8) {
+      this.nav?.tap(e.clientX, e.clientY, this.camera, this.renderer.domElement.getBoundingClientRect())
+    }
     // (Enter and Space belong to the walk again, not to the button that was clicked)
     if (what && !this.gone) (document.activeElement as HTMLElement | null)?.blur()
   }
 
+  private readonly press = (e: PointerEvent): void => {
+    this.pressed.x = e.clientX
+    this.pressed.y = e.clientY
+  }
+
   /** Escape leaves; the number keys pick a mode in the menu underneath, which nobody sees. */
   private readonly key = (e: KeyboardEvent): void => {
-    if (stage2.isOpen || e.ctrlKey || e.metaKey || e.altKey) return
+    // (the open map has the keys to itself)
+    if (stage2.isOpen || this.nav?.isOpen || e.ctrlKey || e.metaKey || e.altKey) return
     if (e.key === 'Escape') {
       if (e.target instanceof HTMLSelectElement) return
       if (!e.repeat) {
@@ -305,6 +379,8 @@ class Walk {
     return {
       faction: this.faction, name: this.world.plan.name, quality: this.world.quality, time: this.time, ready: this.ready, failed: this.failed, hero: !!this.hero,
       at: walker ? { x: walker.state.x, z: walker.state.z, y: walker.groundY, yaw: walker.state.yaw } : null, prompt: walker?.prompt?.label ?? null, ratio: this.ratio,
+      map: this.nav && { places: this.nav.places.map((p) => ({ id: p.id, far: Math.round(this.nav!.navigator.distanceTo(p)) })), posts: this.nav.navigator.posts.map((p) => ({ x: p.x, z: p.z, boards: p.boards.length })), waypoint: this.nav.waypoint?.placeId ?? null, walking: this.nav.navigator.walking, open: this.nav.isOpen },
+      sound: this.sound?.info() ?? null,
       ...this.world.info(), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs?.length ?? 0,
     }
   }
@@ -319,6 +395,8 @@ class Walk {
     this.controls.dispose()
     this.prompt.dispose()
     this.builder?.dispose()
+    this.nav?.dispose()
+    this.sound?.dispose()
     this.hero?.dispose()
     this.world.dispose()
     this.renderer.dispose()
@@ -391,7 +469,7 @@ export const city = {
     if (!w) return
     Object.assign(w.state, { x, z, yaw })
     w.orbit.yaw = yaw
-    w.setColliders(open!.world.colliders())
+    open!.world.onColliders?.()
   },
   /** Every door: what its prompt says, and where. */
   points: (): [string, number, number][] => open?.world.plan.points.map((p) => [p.label, p.x, p.z]) ?? [],

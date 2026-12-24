@@ -1,6 +1,6 @@
 // Where a city's signposts stand and what they point to (pure).
 import { makeRng } from '../../core/index.ts'
-import type { Point } from '../../layout/index.ts'
+import { distanceToSegment, type Point } from '../../layout/index.ts'
 import { headingAlong, routeLength, type DistanceField, type WalkGrid } from './grid.ts'
 import { isKeyKind, type CityMap, type CityPlace } from './map.ts'
 
@@ -13,6 +13,8 @@ export const POSTS = {
   to: 9,
   room: 1.6,
   radius: 0.36,
+  /** Room left beside a lane the townsfolk walk (m). */
+  lane: 0.9,
   boards: 6,
   /** A place this near needs no board. */
   here: 9,
@@ -69,6 +71,7 @@ export function placeSignposts(map: CityMap, grid: WalkGrid): Signpost[] {
         const a = turn + (k * Math.PI) / 8
         const x = at.x + Math.sin(a) * r
         const z = at.z + Math.cos(a) * r
+        if (map.lanes?.some(([a, b]) => distanceToSegment(a, b, x, z) < POSTS.lane)) continue
         if (!hasRoom(grid, x, z) || !grid.sees(at, { x, z })) continue
         // Never in the very middle of a road, and off it where that is near.
         const inWay = middle.reduce((n, m) => Math.max(n, m.half - Math.abs(m.across(x, z))), 0)

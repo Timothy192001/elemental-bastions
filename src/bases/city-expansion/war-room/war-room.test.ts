@@ -63,6 +63,10 @@ assert.ok(top.places.every((p) => p.earned) && top.progress === 1)
 
 // ---- the crests ----
 assert.deepEqual(pathLines('M1 2h3v4l-1 1Z'), [{ points: [[1, 2], [4, 2], [4, 6], [3, 7]], closed: true }])
+// (the marks are drawn with quadratic curves too, and a T goes on from the Q before it)
+const wave = pathLines('M0 0Q2 4 4 0t4 0')[0].points
+assert.ok(Math.abs(Math.max(...wave.map((p) => p[1])) - 2) < 0.1 && Math.abs(Math.min(...wave.map((p) => p[1])) + 2) < 0.1)
+assert.deepEqual(wave[wave.length - 1], [8, 0])
 for (const f of FACTION_IDS) {
   assert.ok(CRESTS[f].length >= 2, f)
   for (const l of CRESTS[f]) for (const [x, y] of l.points) assert.ok(Math.abs(x) < 1.1 && Math.abs(y) < 1.1, `${f} stays on its cloth`)
