@@ -36,7 +36,7 @@ function player(name, faction) {
 }
 
 try {
-  const [aki, bo, cy] = [player('Aki', 'flame'), player('Bo', 'tide'), player('Cy', 'gale')]
+  const [aki, bo, cy] = [player('Aki', 'flame'), player('Boro', 'tide'), player('Cyra', 'gale')]
   await until('all are on', () => all.every((p) => p.client.state === 'on'))
 
   // ---- a base is open, and is found, loaded and visited ----
@@ -93,7 +93,7 @@ try {
   // ---- friend news, also for somebody who comes later; arena messages say truly who sent them ----
   bo.client.friend(aki.id, 'request')
   await until('a request', () => aki.news.length)
-  assert.deepEqual(aki.news, [['Bo', 'request']])
+  assert.deepEqual(aki.news, [['Boro', 'request']])
   const heard = []
   aki.client.arenaListen((from, m) => heard.push([from, m.t]))
   bo.client.arenaSend(null, { t: 'hi', from: aki.id })
@@ -161,7 +161,7 @@ try {
   bo.client.friend(aki.id, 'request')
   cy.client.friend(aki.id, 'request')
   await until('only Cy is heard', () => aki.news.length)
-  assert.deepEqual(aki.news, [['Cy', 'request']])
+  assert.deepEqual(aki.news, [['Cyra', 'request']])
 
   // ---- a siege sends visitors out; a second window takes over ----
   cy.client.enter(aki.id)
@@ -170,7 +170,7 @@ try {
   aki.client.publish()
   await until('the siege shows Cy out', () => cy.out.length)
   assert.deepEqual(cy.out, ['siege'])
-  const twin = new SocialClient({ server: url, secret: cy.secret, who: () => ({ name: 'Cy', faction: 'gale', level: 1 }), blocked: () => [], mine: () => null })
+  const twin = new SocialClient({ server: url, secret: cy.secret, who: () => ({ name: 'Cyra', faction: 'gale', level: 1 }), blocked: () => [], mine: () => null })
   twin.connect()
   await until('the first window lets go', () => cy.client.trouble === 'replaced')
   twin.close()
