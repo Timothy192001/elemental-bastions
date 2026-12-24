@@ -87,8 +87,7 @@ const lab = {
   },
   hold: false,
 }
-declare global { interface Window { lab: typeof lab } }
-window.lab = lab
+;(window as unknown as { lab: typeof lab }).lab = lab
 
 lab.show('base', 'tide')
 lab.view([10, 6, -14], [0, 2.5, 8])
