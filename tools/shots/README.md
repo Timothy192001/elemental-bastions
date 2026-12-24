@@ -108,3 +108,8 @@ Tips:
 - `grounding.cjs <label>`: how a fighter stands in each arena in the built game: contact shadows, light, kicked-up ground
   (`MODES=trial2,trial,duel,siege EL=earth FOE=air ONLY=feet,body,back,away,sprint,pivot,land,down`, `PHONE=1`, `QUALITY=low`,
   `TOD=night`, `COST=1`, `ROOT=<another build>` for a before picture). A mode takes one to two minutes.
+- `base-siege.cjs`: Elemental Bases Stage 3 in the built game: a whole base siege from the War Gate (`GATE=1`) or the test
+  hook to the end screen, PASS / FAIL and pictures (`SIDE=defender EL=tide STANCE=sally PHONE=1 SKIP=1 ROOT=dist OUT=<dir>`).
+  Three to six minutes: the walk-up and the pictures are drawn by software.
+- `base-siege-elements.cjs`: each element's shield march, assault and breach (`PAIRS='tide>gale,flame>stone'`).
+- `base-siege-perf.cjs`: a siege's frames on an emulated phone beside Bastion Siege's.
