@@ -97,6 +97,8 @@ import { makeAccountCard, recordMatch } from './account-panel.ts'
 import { progression } from '../progression/index.ts'
 import { getDesign, isPlain, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
 import { stage2, type FightEnd } from '../bases/integration/stage2/index.ts'
+import { Stage3, gateStance, madeUp, siegeMap, siegeOf, type Stage3Start } from '../bases/integration/stage3/index.ts'
+import { toElement, type FactionId } from '../bases/core/index.ts'
 import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
 import { gearInfo, wearGear } from './gear.ts'
 import { hubInfo, hubUp, mountHub } from '../hub/hub.ts'
@@ -683,6 +685,8 @@ const HORDE_ID = 1_000_000
 /** ... and gates, towers and cores as the player's bending sees them (openTargets) */
 const STRUCT_ID = 5_000_000
 const CORE_ID = 6_000_000
+/** a base siege's soldiers, turrets and walls (src/bases/integration/stage3) as the player's moves know them */
+const SIEGE_ID = 7_000_000
 /** how far (m) toward the sun the ground is held before it is looked up in the shadow map */
 const SHADOW_BIAS = 0.03
 /** Fortress Siege flyover (10.12): scratch points, and seconds to ease down behind the player after the last key */
@@ -1969,6 +1973,10 @@ export class Game {
       idle: () => this.phase === 'menu' && !this.launching,
       launch: (side, setup) => {
         this.setupFor = side
+        // the War Gate's attack and defense are the base siege (Stage 3)
+        const { fight, profile } = stage2.info()
+        const what = fight?.what
+        if (what?.kind === 'siege') return this.launchSiege(side, siegeOf(what, { walls: profile.levels['outer-walls'], turrets: profile.levels['elemental-turrets'] }, gateStance()), setup)
         return this.launch(side, setup)
       },
     })
@@ -2140,7 +2148,7 @@ export class Game {
         this.input.wheelOpen = this.wheel.isOpen()
       }
       // Tim 12 Dec: the world slows (never stops) while the move wheel is open
-      if (this.wheel?.isOpen()) dt *= WHEEL.slow
+      if (this.wheel?.isOpen() || this.siege?.slow) dt *= WHEEL.slow
       if (this.stormSlowT > 0) {
         // Harmony Storm going in (9.6): a moment of slow motion
         dt *= STORM.slowMo.scale
@@ -2353,6 +2361,10 @@ export class Game {
   private updateIntro(dt: number): void {
     const player = this.player()
     if (!player) return
+    if (this.siege?.cutscene) {
+      this.siege.cutscene.update(dt)
+      return
+    }
     if (!this.loadHold && this.wantsSkip()) {
       this.finishIntro(player)
       return
@@ -2466,7 +2478,11 @@ export class Game {
     this.element = id
     this.setup = normalizeSetup(setup, id)
     // (a fight from the base is not what the player picks in the menu)
-    if (!fromBase) saveMatchSetup(this.setup)
+    this.siege?.dispose()
+    this.siege = null
+    const siege = this.setup.map?.startsWith('base-siege-') ? this.siegeNext : null
+    document.body.classList.toggle('eb-siege', !!siege)
+    if (!fromBase && !siege) saveMatchSetup(this.setup)
     // Trial (Tim 16 Dec): the captains wear Fogline's people (captain.ts useTrialLook); pooled captains of the
     // other look are dropped so no soldier borrows one
     const trial = trialPeople(this.setup.mode) && !this.forged()
@@ -2490,7 +2506,7 @@ export class Game {
     // a fortress draws its own Hollow Throne (fortress-visuals.ts), so no core shows there; the core stays the
     // Throne's health and hit circle
     // Trial's field has no Heartstone: every core stays hidden at its corner
-    this.world.placeCores((o) => (fortress || currentMap().trial ? false : !this.arena || o === id))
+    this.world.placeCores((o) => (fortress || siege || currentMap().trial ? false : !this.arena || o === id))
     this.citySpots = this.arena || fortress ? [] : citySpotsNow()
     this.lightCities = this.citySpots.length ? ORDER.map((id) => ({ el: id, x: LAYOUTS[id].x, z: LAYOUTS[id].z })) : []
     this.gateShut = gateShutNow()
@@ -2722,6 +2738,7 @@ export class Game {
       this.heroUp(player)
       this.seedHeroes(id)
     } else if (this.assault) this.seedAssault()
+    else if (siege) this.beginSiege(siege, player)
     else for (const faction of ORDER) this.seedArmy(faction)
     const duelish = isDuelMode(this.mode.id)
     // the motion library moves everybody who wears one of character-forge's characters (motion-stage.ts)
@@ -2756,7 +2773,9 @@ export class Game {
     progression.begin(id, this.scene, this.hud)
     // a big map's ground (10.15): the fine levels round the player now, not a few frames into the match
     this.world.primeGround(player.x, player.z)
-    this.phase = this.reduceMotion ? 'play' : 'intro'
+    // (a siege always has its walk-up: with Reduce motion it is a few still pictures)
+    this.phase = this.reduceMotion && !siege ? 'play' : 'intro'
+    ;(this.siege as Stage3 | null)?.init()
     // Fortress Siege (10.12): the flyover up the road once a page visit, in place of the circle
     this.fly = null
     this.aCalls = newAssaultCalls()
@@ -2975,6 +2994,7 @@ export class Game {
 
   /** What a fight from the base (src/bases/integration/stage2) comes to. */
   private baseEnd(outcome: FightEnd['outcome']): FightEnd {
+    if (this.siege) return { outcome, damage: this.stats.damage, ...this.siege.outcome }
     const at = stage2.target
     const core = at && this.coreState[at]
     return { outcome, damage: this.stats.damage, destroyed: core ? (core.alive ? 1 - Math.max(0, core.hp) / this.coreMax : 1) : 0 }
@@ -2987,6 +3007,9 @@ export class Game {
     this.showCount('')
     this.setupPanel?.close()
     this.menu.classList.remove('ebq-open')
+    this.siege?.dispose()
+    this.siege = null
+    document.body.classList.remove('eb-siege')
     this.clearDynamics()
     this.resetCores()
     for (const s of this.structures) {
@@ -3027,6 +3050,7 @@ export class Game {
       const p = this.player()
       if (!p) return
       this.fly = null
+      if (this.siege?.cutscene) this.siege.go()
       if ((this.phase as string) === 'intro') {
         this.introT = 100 // (no fly-in, and nobody gets up from one knee)
         this.finishIntro(p)
@@ -3039,6 +3063,64 @@ export class Game {
       this.loadLog.push({ kind: 'match', mode: this.mode.id, map: this.setup.map, total: +((performance.now() - t0) / 1000).toFixed(2), stages: { rematch: 1 }, capped: false })
       if (this.loadLog.length > 12) this.loadLog.shift()
     }
+  }
+
+  // ---------------- the base siege (src/bases/integration/stage3) ----------------
+
+  private siege: Stage3 | null = null
+  /** The siege the next match on its map is (kept for a restart). */
+  private siegeNext: Stage3Start | null = null
+
+  private launchSiege(side: ElementId, s: Stage3Start, setup: Partial<MatchSetup> = {}): Promise<void> {
+    this.siegeNext = s
+    const map = siegeMap(s.options.defender, side, getMap('ruined-plain'))
+    registerMap(map)
+    return this.launch(side, { ...setup, mode: 'siege', map: map.id, weather: 'clear' })
+  }
+
+  /** The fight in place of the armies and cores: the player's fighter at its place, everybody else is the siege's own. */
+  private beginSiege(s: Stage3Start, player: Fighter): void {
+    this.siege = new Stage3(s, {
+      scene: this.scene, camera: this.camera, crowd: this.crowd, fx: this.fx, smoke: this.smokeFx, earth: this.earth, air: this.air,
+      audio: this.audio, music: this.music, hud: this.hud, heightAt, surfaceAt,
+      tier: () => this.perf.tier,
+      hero: () => this.player(),
+      hurtHero: (damage, x, z, knock) => {
+        const p = this.player()
+        const run = this.openBend
+        if (!p?.alive || run?.untouched || run?.sheltered(p.x, p.z, x, z, damage)) return
+        this.hurtFighter(p, null, { damage, burn: 0, burnDps: 0, slow: 0, knock }, { x, z })
+      },
+      placeHero: (x, z, yaw) => {
+        const p = this.player()
+        if (!p) return
+        const at = resolveCircle(x, z, p.radius, this.world.colliders)
+        Object.assign(p, { x: at.x, z: at.z, yaw, drawYaw: yaw, kx: 0, kz: 0 })
+        p.mv.vx = p.mv.vz = 0
+        this.camYaw = yaw
+        this.fillCircles()
+        this.snapCamera()
+      },
+      announce: (text) => this.announce(text),
+      shake: (x, z, k) => this.earthShake(x, z, k),
+      popup: (x, y, z, damage) => this.popup(x, y, z, damage, this.element),
+      reduceMotion: () => this.reduceMotion,
+      speaks: () => getSettings().battleChatter !== 'off',
+      keysFree: () => this.phase === 'play' && !this.paused && !this.overlayOpen(),
+      gameCamera: (eye, look) => {
+        this.camYaw = player.yaw
+        this.fillCircles()
+        eye.copy(this.desiredCamera().pos)
+        look.copy(this.lookTarget)
+      },
+      play: () => {
+        this.introT = 100
+        this.finishIntro(player)
+      },
+    })
+    const at = this.siege.spawn
+    Object.assign(player, { x: at.x, z: at.z, yaw: at.yaw, drawYaw: at.yaw })
+    this.camYaw = at.yaw
   }
 
   private clearDynamics(): void {
@@ -3507,6 +3589,7 @@ export class Game {
       if (this.duel) this.stepDuelMode(dt) // combat-depth 35
       this.countFielded()
       this.tickPosts(dt)
+      this.siege?.update(dt)
       this.checkEnd()
     }
     if (this.phase === 'ending') {
@@ -3554,7 +3637,7 @@ export class Game {
   }
 
   private tickSpawns(dt: number): void {
-    if (this.labQuiet) return // combat-depth 2: a lab fight has no reinforcements
+    if (this.labQuiet || this.siege) return // combat-depth 2: a lab fight has no reinforcements
     if (this.stand) {
       this.standSpawn(dt)
       return
@@ -7750,11 +7833,12 @@ export class Game {
     // Conquest: back at the held post nearest where you fell
     const post = this.posts ? spawnPost(this.posts.views, this.view.teams[f.faction], f.x, f.z) : null
     // Fortress Siege: at the spawn the player picked while down (spawn-picker.ts), else the war band's furthest open one
+    const base = this.siege?.spawn
     const fwd = this.assault ? (f.role === 'player' ? playerSpawn(this.assault, this.fort, this.spawnChoice, f) : bandSpawn(this.assault, this.fort, f)) : null
-    const spot = resolveCircle(fwd ? fwd.x : post ? post.x + 1.5 : lay.spawn.x, fwd ? fwd.z : post ? post.z + 1.5 : lay.spawn.z, f.radius, this.world.colliders)
+    const spot = resolveCircle(base ? base.x : fwd ? fwd.x : post ? post.x + 1.5 : lay.spawn.x, base ? base.z : fwd ? fwd.z : post ? post.z + 1.5 : lay.spawn.z, f.radius, this.world.colliders)
     f.x = spot.x
     f.z = spot.z
-    f.yaw = lay.yaw
+    f.yaw = base ? base.yaw : lay.yaw
     f.hp = f.maxHp * 0.65
     f.alive = true
     f.deadT = 0
@@ -7780,7 +7864,7 @@ export class Game {
     f.bendCd = 0
     f.slam = null
     this.camYaw = f.yaw
-    this.hint(fwd ? (fwd.id === 'camp' ? 'You are back at the camp.' : `You are back at ${zoneName(ASSAULT.spawnAfter[fwd.id] ?? fwd.id)}.`) : post ? `You are back at ${post.name}.` : 'You are back at the core.')
+    this.hint(base ? 'Back in the fight.' : fwd ? (fwd.id === 'camp' ? 'You are back at the camp.' : `You are back at ${zoneName(ASSAULT.spawnAfter[fwd.id] ?? fwd.id)}.`) : post ? `You are back at ${post.name}.` : 'You are back at the core.')
     this.hintT = 2.5
   }
 
@@ -9138,6 +9222,14 @@ export class Game {
       this.hordeFell(f, res.kills)
       if (f.role === 'player') countHit(this.count, raw.damage * res.hits, finisher, res.hits)
       landed += res.hits
+    }
+    if (this.siege && f.role === 'player') {
+      const raw = strikeFor(f.bendEl, f.damage, false)
+      const dmg = raw.damage * (stage2.edge?.dealt ?? 1)
+      const n = this.siege.blow(f.x, f.z, f.yaw, reach, minDot, dmg, raw.knock * (combo?.knock ?? 1), cleave)
+      if (n) countHit(this.count, dmg * n, finisher, n)
+      this.stats.damage += dmg * n
+      landed += n
     }
     f.damage = baseDamage
     if (f.role === 'player' && finisher && landed === 0) this.missedAt = this.matchTime
@@ -10785,6 +10877,12 @@ export class Game {
     if (h && this.onBandSide(p)) eachNear(h, p.x, p.z, OPEN.field, (i) => {
       if (h.state[i] < H_DEAD && near(h.x[i], h.z[i])) put(HORDE_ID + i, h.x[i], h.z[i], 0.45)
     })
+    if (this.siege) for (const q of this.siege.targets()) {
+      if (!near(q.x, q.z, q.r)) continue
+      const t = put(SIEGE_ID + q.id, q.x, q.z, q.r)
+      t.tall = q.tall
+      t.thing = q.thing
+    }
     if (out.length > OPEN.bodies) {
       out.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))
       // (the ones left out go back to the pool with the rest)
@@ -10822,6 +10920,15 @@ export class Game {
   private openStrike(id: number, s: BendStrike): boolean {
     const p = this.player()
     if (!p) return false
+    if (id >= SIEGE_ID) {
+      if (!this.siege) return false
+      const dmg = s.damage * p.auraK * damageScale(this.harmonist) * MIGHT.damage.captain * (stage2.edge?.dealt ?? 1)
+      if (!this.siege.strike(id - SIEGE_ID, dmg, s.knock, s.fromX, s.fromZ, s.chill > 0 ? 1.2 : s.heavy ? 0.45 : 0)) return false
+      this.stats.damage += dmg
+      this.fx.hit(s.x, heightAt(s.x, s.z) + 1.1, s.z, ELEMENTS[p.bendEl].accent)
+      if (s.heavy) this.feel.hitStop(blowStop(s.damage, true) * 0.6)
+      return true
+    }
     if (id >= STRUCT_ID && id < CORE_ID) {
       const st = this.structures.find((q) => q.id === id - STRUCT_ID)
       if (!st?.alive) return false
@@ -11815,6 +11922,8 @@ export class Game {
           ? 'You are down. A teammate can bring you back, or hold on until the wave is beaten.'
           : this.assault
           ? 'You fell. It cost a ticket; pick where you come back.'
+          : this.siege
+          ? 'You fell. Your squads fight on; you are back in a moment.'
           : this.duel // combat-depth 38
           ? 'K.O.'
           : 'You fell. The core calls you back.',
@@ -12265,7 +12374,7 @@ export class Game {
 
   private checkEnd(): void {
     if (this.phase !== 'play') return
-    const status = modeStatus(this.mode, this.matchView())
+    const status = this.siege ? (this.siege.over ?? 'play') : modeStatus(this.mode, this.matchView())
     if (status !== 'play') this.beginEnding(status)
   }
 
@@ -12375,6 +12484,7 @@ export class Game {
       },
       win ? this.winLine() : '',
     )
+    if (this.siege) Object.assign(screen, this.siege.page)
     this.bending?.leave()
     el('endkicker').textContent = screen.kicker
     el('endtitle').textContent = screen.title
@@ -12446,7 +12556,7 @@ export class Game {
   private circlesKey = NaN
 
   private circlesSignature(): number {
-    let h = this.world.colliders.length * 7 + this.structures.length
+    let h = this.world.colliders.length * 7 + this.structures.length + (this.siege ? 1e5 + this.siege.solidsKey * 131 : 0)
     for (const s of this.structures) {
       const shut = s.kind === 'gate' && s.open < 0.6 ? 2 : 0
       h = (h * 31 + (s.alive ? 1 : 0) + shut + s.x * 0.37 + s.z * 0.73 + s.radius * 3.1 + (s.span ?? 0) * 1.7) % 1e9
@@ -12463,6 +12573,7 @@ export class Game {
     for (const c of this.world.colliders) this.circles.push(c)
     // a fortress (10.9): its walls, shut until a gate or weak section breaks
     if (this.assault) for (const c of fortressColliders(this.fort, this.siegeOpen)) this.circles.push(c)
+    if (this.siege) for (const c of this.siege.circles()) this.circles.push(c)
     for (const s of this.structures) {
       if (!s.alive || s.kind === 'breach') continue
       if (s.kind !== 'gate') {
@@ -15500,7 +15611,7 @@ export class Game {
         this.dropPool()
       }
       const duelish = isDuelMode(s.mode)
-      const need = captainsFor(duelish, id, duelish ? s.duel?.foe ?? null : null, ORDER) as ElementId[]
+      const need = s.map?.startsWith('base-siege-') ? [id] : captainsFor(duelish, id, duelish ? s.duel?.foe ?? null : null, ORDER) as ElementId[]
       let got = 0
       await Promise.all(need.map((e) => preloadCaptain(e).then(() => matchStage('captains', ++got / need.length))))
       mark('captains')
@@ -15543,6 +15654,7 @@ export class Game {
       this.holdFrames = 0
       this.start(id, s)
       if (this.phase === 'menu') return // the start was refused
+      if (this.siege) await Promise.race([this.siege.ready(), this.sleep(LOAD.warmCap * 1000)])
       // a phone has no room for outfits nobody wears any more
       if (this.coarse()) this.motion.tidy([this.playerWears()])
       matchStage('shaders')
@@ -15842,7 +15954,7 @@ export class Game {
     }
     this.contact.end()
     this.flair.frame(animDt, {
-      count: this.countT >= 0 ? Math.max(0, FLOW.count - this.countT) : 0,
+      count: this.siege?.cutscene ? this.siege.cutscene.count : this.countT >= 0 ? Math.max(0, FLOW.count - this.countT) : 0,
       duel: this.duel && !this.duelStill() ? { phase: this.duel.phase, phaseT: this.duel.phaseT, intro: DUEL.intro, winner: this.duel.lastWinner } : null,
       over: this.phase === 'ending' || this.phase === 'ended' ? this.endKind : null,
     }, player?.figure.anim, this.duelFoe?.figure.anim, this.camera)
@@ -15850,6 +15962,7 @@ export class Game {
 
     // the horde (10.7): crowd soldiers with their swords, bows, hats and arrows
     if (this.horde && this.hordeVis) this.hordeVis.draw(this.horde, surfaceAt)
+    this.siege?.draw(animDt, this.camera, (this.phase === 'play' || this.phase === 'ending') && !this.paused && !this.overlayOpen(), (x, z, size, up) => this.blobs.add(x, z, size, up))
     this.crowd.end()
     this.updateReviveRings(time)
     this.updateChargeOrb(player)
@@ -15962,6 +16075,10 @@ export class Game {
       if (!this.warlordBar) this.warlordBar = new WarlordBar(this.hud)
       const w = this.fighters.find((f) => f.alive && f.legion === 'warlord')
       this.warlordBar.update(w ? { hp: w.hp, maxHp: w.maxHp, el: w.bendEl, slam: this.warSlam?.f === w } : null)
+    } else if (this.siege) {
+      if (!this.warlordBar) this.warlordBar = new WarlordBar(this.hud)
+      const w = this.phase === 'play' ? this.siege.foe : null
+      this.warlordBar.update(w ? { ...w, slam: false } : null)
     } else if (this.rival) {
       // combat-depth 32: the rival's bar (name, life pips, balance; flashes on a peril)
       if (!this.warlordBar) this.warlordBar = new WarlordBar(this.hud)
@@ -16084,7 +16201,7 @@ export class Game {
   }
 
   private objectiveText(): string {
-    return objectiveLine(this.mode, this.matchView())
+    return this.siege ? this.siege.objective : objectiveLine(this.mode, this.matchView())
   }
 
   /** The match as modes.ts sees it (one reused object). */
@@ -16267,6 +16384,7 @@ export class Game {
           rivalCoresLeft: rivalsLeft,
           rivalCores: rivals,
         })
+    if (this.siege) Object.assign(target, this.siege.mood(target.tension, lowHp))
     // the Harmony Storm (9.7): the storm music over everything while it lasts (it is the fight's big moment)
     const so = this.storm.active ? this.stormOwner : null
     if (so) {
@@ -16293,7 +16411,7 @@ export class Game {
     const mm = this.minimap
     if (!mm) return
     // (Trial 2 has one foe, and the camera keeps them in the picture)
-    const show = (this.phase === 'play' || this.phase === 'ending') && !this.pairBend
+    const show = (this.phase === 'play' || this.phase === 'ending') && !this.pairBend && !this.siege // (a siege has a map of its own)
     if (show !== this.radarShown) {
       this.radarShown = show
       mm.setVisible(show)
@@ -17257,6 +17375,11 @@ export class Game {
         openBase: (place?: string) => stage2.open(place),
         closeBase: () => stage2.close(),
         baseInfo: () => stage2.info(),
+        /** A base siege (Stage 3) made up on the spot, what it is doing, and its buttons. */
+        startSiege: (side: 'attacker' | 'defender', own: FactionId, foe: FactionId, o?: object) => self.launchSiege(toElement(own), madeUp(side, own, foe, o)),
+        siegeInfo: () => self.siege?.info() ?? null,
+        siegeMatch: () => self.siege?.match ?? null,
+        siegeSkip: () => self.siege?.cutscene?.skip(),
         /** The main menu (src/hub): is it up, does it draw, its fighter */
         hubInfo,
         setDesign(id: ElementId, d: unknown) {
