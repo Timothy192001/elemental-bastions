@@ -96,7 +96,7 @@ import { loadBasesSave } from '../bases/factions/save/index.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
 import { progression } from '../progression/index.ts'
 import { getDesign, isPlain, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
-import { baseHubInfo, baseHubOpen, closeBaseHub, openBase } from '../bases/hub/index.ts'
+import { stage2, type FightEnd } from '../bases/integration/stage2/index.ts'
 import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
 import { gearInfo, wearGear } from './gear.ts'
 import { hubInfo, hubUp, mountHub } from '../hub/hub.ts'
@@ -1964,6 +1964,14 @@ export class Game {
         this.design(back)
       },
     })
+    stage2.init({
+      reduceMotion: () => this.reduceMotion,
+      idle: () => this.phase === 'menu' && !this.launching,
+      launch: (side, setup) => {
+        this.setupFor = side
+        return this.launch(side, setup)
+      },
+    })
     const strip = el<HTMLElement>('corestrip')
     for (const id of ORDER) {
       const def = ELEMENTS[id]
@@ -2051,6 +2059,7 @@ export class Game {
 
   private frame = (now: number): void => {
     requestAnimationFrame(this.frame)
+    stage2.update((now - this.last) / 1000)
     // test hook filmLook: frames are stepped and drawn one by one by the capture (trailer.cjs) instead
     if (this.filmHold) {
       this.last = now
@@ -2165,7 +2174,7 @@ export class Game {
     {
       const me = this.phase === 'play' ? this.player() : null
       this.hurtFx.update(raw, me ? me.hp / me.maxHp : 1, !!me?.alive)
-      if (me?.alive && !this.paused) shopInGame.trail(raw, me.faction, this.fx, this.smokeFx, { x: me.x, y: me.figure.root.position.y, z: me.z, ground: heightAt(me.x, me.z), vx: me.mv.vx, vz: me.mv.vz })
+      if (me?.alive && !this.paused) stage2.trail(raw, this.fx, this.smokeFx, { x: me.x, y: me.figure.root.position.y, z: me.z, ground: heightAt(me.x, me.z), vx: me.mv.vx, vz: me.mv.vz })
       this.updateFightHud(raw, me ?? null) // combat-depth 5
       const pl = this.player()
       progression.frame(raw, {
@@ -2452,10 +2461,12 @@ export class Game {
   start(id: ElementId, setup: unknown = this.setup): void {
     if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
     closeFactionPicker() // (only a test hook gets here with it up)
-    closeBaseHub()
+    stage2.close()
+    const fromBase = stage2.started(this.baseEnd('left'))
     this.element = id
     this.setup = normalizeSetup(setup, id)
-    saveMatchSetup(this.setup)
+    // (a fight from the base is not what the player picks in the menu)
+    if (!fromBase) saveMatchSetup(this.setup)
     // Trial (Tim 16 Dec): the captains wear Fogline's people (captain.ts useTrialLook); pooled captains of the
     // other look are dropped so no soldier borrows one
     const trial = trialPeople(this.setup.mode) && !this.forged()
@@ -2722,6 +2733,12 @@ export class Game {
     if (!own) worn = null // (it has not come in: the captain plays the captain's moves)
     if (!bends && !this.oldKit) this.beginOpen(player, worn) // the bending of Trial 2, in every mode
     if (duelish) this.setupDuel(player, worn) // combat-depth 35 (and Trial)
+    if (stage2.edge) {
+      // the hero of the base: its gear and skills
+      player.maxHp *= stage2.edge.health
+      player.hp = player.maxHp
+      player.speed *= stage2.edge.speed
+    }
     const tf = this.duelFoe as Fighter | null // set by setupDuel
     this.trialBeat = this.mode.id === 'trial' && tf ? newBeat(tf.reach, this.skillName(tf), Math.random) : null
     this.trialBusy = this.trialBlocked = this.trialWhiff = false
@@ -2805,7 +2822,7 @@ export class Game {
 
   /** Is a settings panel or help card open over the match? (The world holds still under it.) */
   private overlayOpen(): boolean {
-    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen() || factionPickerOpen() || baseHubOpen()
+    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen() || factionPickerOpen() || stage2.isOpen
   }
 
   // ---------------- the character designer (character-designer.ts, gear.ts) ----------------
@@ -2875,7 +2892,7 @@ export class Game {
     // (an outfit of its own whose file did not come: the body keeps the one it has, under built plates if that is the robes)
     const kit = this.motion.gearNow(cap)
     wearGear(cap, d, this.harmonist ? 'black' : p.faction, { plates: !file, kit })
-    shopInGame.dress(cap, p.faction, this.harmonist)
+    stage2.dress(cap, p.faction, this.harmonist)
     // character-forge's gauntlets and accessories are still on their way: built ones until they are in
     if (!kit && late) {
       void this.motion.gear(this.motion.whose(cap), d).then((come) => {
@@ -2916,6 +2933,11 @@ export class Game {
       el('ebf-pause-mode').textContent = `${this.mode.name} · ${ELEMENTS[this.element].bastion}`
       el('ebf-pause-line').textContent = this.objectiveText()
       this.pauseEl.style.setProperty('--accent', hexCss(ELEMENTS[this.element].accent))
+      const base = stage2.kind
+      const button = (what: string): HTMLElement => this.pauseEl.querySelector<HTMLElement>(`[data-pause="${what}"]`)!
+      button('restart').hidden = base === 'siege'
+      button('setup').hidden = base !== null
+      button('quit').textContent = base === 'siege' ? 'Give up the siege' : base ? 'Back to base' : 'Quit to menu'
       this.pauseEl.querySelector<HTMLButtonElement>('.ebf-primary')?.focus({ preventScroll: true })
       this.audio.ui()
     }
@@ -2926,6 +2948,7 @@ export class Game {
     else if (what === 'restart') {
       this.setPaused(false)
       this.phase = 'ended'
+      stage2.again()
       void this.launch(this.element, this.setup)
     } else if (what === 'setup') {
       this.setPaused(false)
@@ -2950,7 +2973,15 @@ export class Game {
     this.openSetup(id)
   }
 
+  /** What a fight from the base (src/bases/integration/stage2) comes to. */
+  private baseEnd(outcome: FightEnd['outcome']): FightEnd {
+    const at = stage2.target
+    const core = at && this.coreState[at]
+    return { outcome, damage: this.stats.damage, destroyed: core ? (core.alive ? 1 - Math.max(0, core.hp) / this.coreMax : 1) : 0 }
+  }
+
   private showMenu(): void {
+    const left = this.baseEnd('left')
     this.setPaused(false)
     this.countT = -1
     this.showCount('')
@@ -2972,6 +3003,7 @@ export class Game {
     setSettingsAccent('#e2b84a')
     this.haltMusic()
     progression.card(document.getElementById('ebcd-card'), this.element)
+    if (stage2.home(left)) this.setup = normalizeSetup(loadMatchSetup(), this.element)
   }
 
   /**
@@ -2990,6 +3022,7 @@ export class Game {
         const wear = this.motion.outfit(this.element, getDesign(this.element).outfit, who) ?? this.motion.character(this.element, who)
         if (wear !== this.playerWears()) await Promise.race([this.motion.ready([wear], () => new Promise<void>((r) => requestAnimationFrame(() => r()))), this.sleep(1200)])
       }
+      stage2.again()
       this.start(this.element, this.setup)
       const p = this.player()
       if (!p) return
@@ -4677,7 +4710,7 @@ export class Game {
         else if (sp > 0.5 && !(isDodging(f.mv) && !f.mv.dodgeRoll && !f.mv.dodgeAir)) f.yaw = turnToward(f.yaw, runYaw(f, this.moveIntent), dt, f.mv.flying ? 5 : 11, f.mv.grounded ? 11 : 7)
         f.bob += dt * (3 + mag * 9)
         if (this.regenWait > 0) this.regenWait -= dt
-        else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
+        else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * (stage2.edge?.heal ?? 1) * dt)
         const canAttack = !isDodging(f.mv) && !isDashing(f.mv) && !isSliding(f.mv) && !f.grd.holding && !stunned && !this.sOff // combat-depth 34: no attacks in a standoff
         if (this.depth) this.challengeInput(f, mag, dt) // combat-depth 34
         // Strike: a tap is a sword hit (buffered briefly so an early tap still chains); holding charges
@@ -9159,6 +9192,11 @@ export class Game {
     if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage, this.storm.warding), knock: 0 }
     const mk = this.mightFor(attacker, victim) // Tim 13 Dec: element hits by your side hit harder, most on plain soldiers
     if (mk !== 1) strike = { ...strike, damage: strike.damage * mk }
+    // the base's gear and skills (stage2): only in a fight started from there
+    const edge = stage2.edge
+    if (edge && (attacker?.role === 'player' || victim.role === 'player')) {
+      strike = { ...strike, damage: strike.damage * (attacker?.role === 'player' ? edge.dealt : 1) * (victim.role === 'player' ? edge.taken : 1) }
+    }
     // combat-depth 6: a riposte (after a perfect parry) or counter (after a perfect dodge) boosts the next melee hit
     let bonusBal = 0
     if (attacker && from === null && this.fight.bonus.size > 0) {
@@ -10847,6 +10885,13 @@ export class Game {
   private bendInstead(id: BendMoveId): boolean {
     const p = this.player()
     if (!p) return false
+    if (stage2.edge?.locked.includes(id)) {
+      this.audio.deny()
+      const why = `${BEND_MOVES[id].name} is not learned yet: Your Base, Skills`
+      if (this.coarse()) this.announce(why, true) // (phones have no hint line)
+      else this.hint(why)
+      return true
+    }
     if (id === 'dodge') {
       if (this.depth && this.tryShed(p)) return true
       if (this.depth && p.stunT > 0 && this.fight.safetyRoll(p.id)) {
@@ -10995,7 +11040,7 @@ export class Game {
     f.lean = -b
     f.bob += dt * (3 + f.moving * 9)
     if (this.regenWait > 0) this.regenWait -= dt
-    else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * dt)
+    else if (f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + STAT.regenPerSec * (stage2.edge?.heal ?? 1) * dt)
 
     // Punch, the Ground Pound after a second jump, and (Combat Depth, Duel) the heavy, Surge and the Challenge
     const down = this.input.attack && live
@@ -12275,7 +12320,7 @@ export class Game {
     const band = ast ? getWarband().name : undefined
     const got = recordMatch({ won: win, kills: this.stats.kills, seconds, cores: this.stats.cores, posts: this.stats.posts, waves: this.stand?.cleared, hero, lines: ast?.linesTaken, band })
     shopInGame.finish(this.end, { won: win, seconds, practice: !!this.setup.duel?.dojo })
-    const stance = win ? shopInGame.stance(this.element) : null
+    const stance = win ? stage2.stance(this.element) : null
     if (stance) this.motion.play(this.player()?.figure.anim, stance, 0.2)
     const standLineBest = hero
       ? standBestLine(got.record, HEROES[hero].name, this.stand?.cleared ?? 0, this.stats.kills)
@@ -12358,7 +12403,12 @@ export class Game {
     }
     xpLine.textContent = `${got.account.name}: +${got.gained} XP · ${lv.rank}, level ${lv.level}${got.levelUp ? ' — level up!' : ''}${this.rivalBeaten ? ` · Rival beaten: ${rivalFullName(this.rivalBeaten)}` : ''}` // combat-depth 32
     progression.finish(this.end, win, (back) => this.design(back))
-    el<HTMLButtonElement>('rematch').focus({ preventScroll: true })
+    const base = stage2.kind
+    stage2.finish(this.end, this.baseEnd(win ? 'win' : 'loss'))
+    el('rematch').hidden = base === 'siege'
+    el('resetup').hidden = base !== null
+    el('rechoose').textContent = base ? 'Back to base' : 'Main menu'
+    el<HTMLButtonElement>(base === 'siege' ? 'rechoose' : 'rematch').focus({ preventScroll: true })
 
     if (win) this.audio.victory()
     else this.audio.defeat()
@@ -16071,7 +16121,7 @@ export class Game {
   }
 
   /** Last Stand announcer (9.7): a line at the top of the screen and the gong. */
-  private announce(text: string): void {
+  private announce(text: string, quiet = false): void {
     if (!this.callEl) {
       this.callEl = document.createElement('div')
       this.callEl.id = 'ebf-call'
@@ -16086,7 +16136,7 @@ export class Game {
     this.callEl.hidden = false
     this.callT = CALLS.show
     this.callLog.push(`${Math.round(this.matchTime)}s ${text}`)
-    this.audio.gong()
+    if (!quiet) this.audio.gong()
   }
 
   private followSun(): void {
@@ -17203,10 +17253,10 @@ export class Game {
         openDesigner: () => self.design(),
         /** Elemental Bases: the faction in the save, and whether the Faction Picker is up. */
         factionInfo: () => ({ faction: loadBasesSave().faction, open: factionPickerOpen() }),
-        /** Elemental Bases: open a building's screen (army, blacksmith, arena, war-gate), close it, and what it holds. */
-        openBase: (place: string) => openBase(place, { reduceMotion: self.reduceMotion }),
-        closeBase: closeBaseHub,
-        baseInfo: baseHubInfo,
+        /** Elemental Bases: open the base ('base'), or one building's screen (army, blacksmith, arena, war-gate), close it, and all it holds. */
+        openBase: (place?: string) => stage2.open(place),
+        closeBase: () => stage2.close(),
+        baseInfo: () => stage2.info(),
         /** The main menu (src/hub): is it up, does it draw, its fighter */
         hubInfo,
         setDesign(id: ElementId, d: unknown) {

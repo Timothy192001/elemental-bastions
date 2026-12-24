@@ -46,7 +46,6 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
 
   await load('flame')
   const was = await hubPick()
-  const save = await saved()
   const roots = { army: '.ebtr-root', blacksmith: '.ebbs-root', arena: '.ebag-root', 'war-gate': '.ebwg-root' }
   for (const [id, root] of Object.entries(roots)) {
     say(`${id} opens`, (await open(id)) && (await info()).building === id)
@@ -74,14 +73,8 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   s = (await info()).state
   say('a piece is forged from it', Object.keys(s.items).length === 1 && s.resources.gold < 210, JSON.stringify(s.resources))
   await page.keyboard.press('Escape')
-  await open('arena')
-  await click('.ebag-enter')
-  say('the Arena lets go with no match to start', (await info()).building === null && (await open('arena')))
-  await page.keyboard.press('Escape')
-  await open('war-gate')
-  await click('.ebwg-defend .ebwg-go')
-  say('the War Gate closes on a choice', (await info()).building === null)
-  say('the save is untouched', (await saved()) === save)
+  // (what the Arena and the War Gate start is stage2.cjs's to check)
+  say('the older save has a copy of the purse', JSON.parse(await saved()).resources.gold === s.resources.gold)
 
   // over a running match the world holds still, and goes on after
   await page.evaluate(() => window.__bastions.menuMode('trial2'))

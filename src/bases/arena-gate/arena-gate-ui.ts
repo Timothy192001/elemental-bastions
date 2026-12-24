@@ -102,7 +102,7 @@ export function createArenaGate(props: ArenaGateProps): ArenaGate {
   prize.setAttribute('aria-live', 'polite')
   const win = make('p', 'ebag-win')
   const rest = make('p', 'ebag-rest')
-  prize.append(make('h3', '', 'Skill Points'), win, rest)
+  prize.append(make('h3', '', 'Bonus Mastery XP'), win, rest)
 
   const enter = button('ebag-enter')
   panel.append(level, prize, enter)
