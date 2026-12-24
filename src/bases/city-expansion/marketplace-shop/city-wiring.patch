@@ -1,0 +1,90 @@
+--- a/src/bases/integration/city-details/plan.ts
++++ b/src/bases/integration/city-details/plan.ts
+@@ -7,6 +7,7 @@
+ import { siteFromLayout, type FloraSite } from '../../city-details/flora-foliage/index.ts'
+ import { cityGroundPlan, cityHeight, citySolids, groundTheme, type CityGroundPlan } from '../../city-details/ground-cobbles-paths/index.ts'
+ import { cityPlaces, type CityPlaces } from '../../city-details/lighting-atmosphere/index.ts'
++import { marketPoints } from '../../city-expansion/marketplace-shop/marketPoints.ts'
+ import { SMITH, starterCitizenWaypoints, type CitizenWaypoint } from '../../city-details/living-citizens/index.ts'
+ import type { DistrictLot, PrefabId } from '../../city-details/modular-buildings/index.ts'
+ import { propFootprint, type PropKind, type PropPlacement } from '../../city-details/street-props/index.ts'
+@@ -299,6 +300,7 @@
+     waypoints: cityWaypoints(layout),
+     points: [
+       ...buildingPoints(layout),
++      ...marketPoints(layout),
+       ...layout.interactions.filter((p) => p.id === 'citadel-door').map((p) => ({ zoneId: 'citadel', label: 'Citadel: your base', x: p.x, z: p.z })),
+     ],
+     taken: taken.shapes,
+--- a/src/bases/integration/city-details/in-game.ts
++++ b/src/bases/integration/city-details/in-game.ts
+@@ -5,6 +5,7 @@
+ import type { MotionStage } from '../../../game/motion-stage.ts'
+ import { getSettings } from '../../../game/settings.ts'
+ import { TIMES_OF_DAY, type TimeOfDay } from '../../city-details/lighting-atmosphere/index.ts'
++import { createMarketplace, type Marketplace } from '../../city-expansion/marketplace-shop/index.ts'
+ import { FACTION_COLORS, type FactionId } from '../../core/index.ts'
+ import { openFactionPicker } from '../../factions/choice.ts'
+ import { loadBasesSave } from '../../factions/save/index.ts'
+@@ -59,6 +60,7 @@
+   private readonly menuWas: boolean
+   private readonly focusWas = document.activeElement
+   private hero: BaseHero | null = null
++  private readonly market: Marketplace = createMarketplace()
+   private ratio: number
+   private slow = 0
+   private walked = 0
+@@ -156,7 +158,7 @@
+   /** Once a frame. */
+   update(dt: number): void {
+     if (!this.ready || this.gone) return
+-    const covered = stage2.isOpen
++    const covered = stage2.isOpen || this.market.isOpen
+     if (covered !== this.busy) {
+       this.busy = covered
+       this.controls.enable(!covered)
+@@ -219,6 +221,7 @@
+   }
+ 
+   private enter(zone: string): void {
++    if (zone === 'marketplace') return void this.market.open()
+     // (the Citadel is the base's own screen: upgrades, skills, gear and looks)
+     stage2.open(zone === 'citadel' ? 'base' : (buildingOf(zone) ?? 'base'))
+   }
+@@ -245,7 +248,7 @@
+ 
+   /** Escape leaves; the number keys pick a mode in the menu underneath, which nobody sees. */
+   private readonly key = (e: KeyboardEvent): void => {
+-    if (stage2.isOpen || e.ctrlKey || e.metaKey || e.altKey) return
++    if (stage2.isOpen || this.market.isOpen || e.ctrlKey || e.metaKey || e.altKey) return
+     if (e.key === 'Escape') {
+       if (!e.repeat) city.close()
+     } else if (!/^Digit/.test(e.code)) return
+@@ -278,6 +281,7 @@
+     window.removeEventListener('resize', this.fit)
+     this.controls.dispose()
+     this.prompt.dispose()
++    this.market.destroy()
+     this.hero?.dispose()
+     this.world.dispose()
+     this.renderer.dispose()
+--- a/tools/shots/city-details.cjs
++++ b/tools/shots/city-details.cjs
+@@ -126,7 +126,7 @@
+         say('and through it, to the homes outside', i.at.z > 50, JSON.stringify(i.at))
+       }
+       // each door
+-      const points = { army: '.ebtr-root', blacksmith: '.ebbs-root', arena: '.ebag-root', 'war-gate': '.ebwg-root', base: '.ebst-root' }
++      const points = { army: '.ebtr-root', blacksmith: '.ebbs-root', arena: '.ebag-root', 'war-gate': '.ebwg-root', base: '.ebst-root', market: '.ebmk-root' }
+       const seen = new Set()
+       for (const [label, x, z] of await page.evaluate(() => window.__bastions.cityPoints())) {
+         await page.evaluate(([x, z]) => { window.__bastions.cityWarp(x, z, 0); window.__bastions.cityRun(0.2) }, [x, z])
+@@ -139,7 +139,7 @@
+         const back = await page.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.ebct-root'))
+         say(`${label}: opens "${at}" and goes back to the city`, prompt === label && !!at && back, `prompt ${prompt}`)
+       }
+-      say('all five of the base\'s screens can be reached on foot', seen.size === 5, [...seen].join())
++      say('all six of the base\'s screens can be reached on foot', seen.size === 6, [...seen].join())
+       const before = (await info()).time
+       await page.click('.ebct-root [data-do="time"]')
+       say('the hour can be changed', (await info()).time !== before)
