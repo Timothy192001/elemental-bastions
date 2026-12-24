@@ -1,20 +1,24 @@
 // Shape the sampled stride before guards, casts, reactions and foot locks. The same clip may have
 // quite different carriage on different skeletons, so measure it in figure space.
-import { quatBetween, quatCopy, quatInvMul, quatMix, quatMul, ramp } from './motion-math.ts'
+import { quatAxis, quatBetween, quatCopy, quatInvMul, quatMix, quatMul, ramp } from './motion-math.ts'
 import { makeJoints, placeJoints, turnBone, type Pose } from './motion-pose.ts'
-import { BONE, FINGER_START, PARENT, type RigRest } from './motion-rig.ts'
+import { BONE, boneIndex, FINGER_START, PARENT, type RigRest } from './motion-rig.ts'
 import { gaitWeight } from './run-feel.ts'
 
 const joints = makeJoints()
 const q = new Float32Array(12)
+const legs = [
+  { calf: BONE.calfL, foot: BONE.footL, ball: BONE.ballL, hem: boneIndex('hem_back_l') },
+  { calf: BONE.calfR, foot: BONE.footR, ball: BONE.ballR, hem: boneIndex('hem_back_r') },
+]
 
 /** Belt correction in radians. Retain a little of the clip's rise and fall. */
 export function strideLift(pitch: number): number {
   return (pitch - 0.045) * 0.94
 }
 
-export function carryStride(p: Pose, rest: RigRest, speed: number, forward: number): void {
-  const P = placeJoints(joints, p, rest, BONE.calfR + 1).pos
+export function carryStride(p: Pose, rest: RigRest, speed: number, forward: number, calm = false): void {
+  const P = placeJoints(joints, p, rest, calm ? BONE.ballR + 1 : BONE.calfR + 1).pos
   const neck = BONE.neck * 3
   const hip = BONE.pelvis * 3
   const pitch = Math.atan2(P[neck + 2] - P[hip + 2], P[neck + 1] - P[hip + 1])
@@ -25,11 +29,31 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
   turnBone(p, BONE.thighR, 1, 0, 0, lift)
   turnBone(p, BONE.neck, 1, 0, 0, lift * 0.8)
 
+  // Shorten the heel recovery under the robe before foot locking. Only spend
+  // clearance the swinging foot has above the ground, preserving its pitch.
+  if (calm) {
+    for (const { calf, foot, ball, hem } of legs) {
+      const angle = Math.atan2(P[calf * 3 + 2] - P[foot * 3 + 2], P[calf * 3 + 1] - P[foot * 3 + 1])
+      const room = Math.min(P[foot * 3 + 1] - rest.ankle, P[ball * 3 + 1] - rest.ball)
+      const lower = Math.min(Math.max(0, angle - 0.45) * 0.76, Math.max(0, room - 0.02) / (rest.leg * 0.55))
+      // Keep each knee on its own side of the rear seam, with soles level.
+      const spread = calf === BONE.calfL ? 0.055 : -0.055
+      turnBone(p, PARENT[calf], 0, 0, 1, spread)
+      turnBone(p, foot, 0, 0, 1, -spread)
+      turnBone(p, calf, 1, 0, 0, -lower)
+      turnBone(p, foot, 1, 0, 0, lower)
+      // The rear hem inherits the calf turn. Counter a little of that lift
+      // before the cloth simulation adds its own swing.
+      quatAxis(q, 0, 1, 0, 0, -0.08 * ramp(angle, 0.3, 1.05))
+      quatMix(p.rot, hem * 4, p.rot, hem * 4, q, 0, 0.85)
+    }
+  }
   // Follow the opposite knee on Trial 2's actual blended stride, including phase changes
   // on push-off. Leave the walking swing and sideways guard to their clips.
   const run = gaitWeight(speed) * ramp(forward, 0.25, 0.9)
   if (run < 0.001) return
-  strideArms(arms, (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg)
+  const relax = calm ? 0.36 - 0.18 * ramp(speed, 3.9, 5.15) : 0
+  strideArms(arms, (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg, relax)
   placeJoints(joints, p, rest, FINGER_START)
   aim(p, BONE.armL, BONE.foreL, 0, run)
   aim(p, BONE.foreL, BONE.handL, 3, run)
@@ -41,14 +65,14 @@ const arms = new Float64Array(12)
 
 /** Unit directions for the upper and lower arms, left then right. Both animation
  * paths measure the right knee's lead over the left in leg lengths. */
-export function strideArms(out: Float64Array, lead: number): void {
+export function strideArms(out: Float64Array, lead: number, relax = 0): void {
   const swing = 0.72 * Math.tanh(lead / 0.68)
   for (let i = 0; i < 12; i += 6) {
     const side = i === 0 ? 1 : -1
     // Drive the elbow back past the ribs, closing it as the hand comes forward.
     const a = swing * side - 0.33
     direction(out, i, 0.16 * side, a)
-    direction(out, i + 3, -0.19 * side, a + Math.PI / 2 + swing * side * 0.21)
+    direction(out, i + 3, -0.19 * side, a + Math.PI / 2 - relax + swing * side * 0.21)
   }
 }
 
@@ -76,7 +100,7 @@ function aim(p: Pose, bone: number, end: number, i: number, w: number): void {
 // the shoulder along as the chest turns. After blending and follow-through,
 // constrain both segments against the ribcage and the wider hip of the robe.
 // Keep the sagittal swing, axial twist and segment lengths of the actual rig.
-export function clearSleeves(p: Pose, rest: RigRest): void {
+export function clearSleeves(p: Pose, rest: RigRest, moving = 0): void {
   const P = placeJoints(joints, p, rest, FINGER_START).pos
   for (let i = 0; i < 12; i += 6) {
     const side = i === 0 ? 1 : -1
@@ -85,7 +109,7 @@ export function clearSleeves(p: Pose, rest: RigRest): void {
     const hip = P[BONE.pelvis * 3] * side
     // Give the hanging hand a little more room as it passes the sash.
     const reach = Math.abs(P[(arm + 2) * 3 + 2] - P[BONE.pelvis * 3 + 2]) / rest.leg
-    const wrist = Math.max(chest, hip) + rest.leg * (0.333 - 0.033 * ramp(reach, 0.13, 0.32))
+    const wrist = Math.max(chest, hip) + rest.leg * (0.333 + 0.047 * moving - 0.033 * ramp(reach, 0.13, 0.32))
     let lateral = P[arm * 3] * side
     for (let k = 0; k < 2; k++) {
       const b = (arm + k) * 3
@@ -93,7 +117,7 @@ export function clearSleeves(p: Pose, rest: RigRest): void {
       const y = P[b + 4] - P[b + 1]
       const z = P[b + 5] - P[b + 2]
       const length = Math.hypot(x, y, z)
-      const edge = k ? wrist : chest + rest.leg * 0.296
+      const edge = k ? wrist : chest + rest.leg * 0.296 + moving * (Math.max(0, hip - chest) + rest.leg * 0.039)
       const dx = Math.min(length * 0.55, Math.max(x, edge - lateral))
       const scale = Math.sqrt(Math.max(0, length * length - dx * dx)) / (Math.hypot(y, z) || 1)
       const at = i + k * 3

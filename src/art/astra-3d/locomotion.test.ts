@@ -5,7 +5,7 @@ import { makeGraph } from '../../game/motion-graph.ts'
 import { buildLibrary } from '../../game/motion-library.ts'
 import { mergeManifests, parseManifest } from '../../game/motion-manifest.ts'
 import { makeJoints, makePose, placeJoints } from '../../game/motion-pose.ts'
-import { BONE } from '../../game/motion-rig.ts'
+import { BONE, boneIndex } from '../../game/motion-rig.ts'
 import type { MotionInput, MotionPlace } from '../../game/motion-types.ts'
 
 interface Fs { readFileSync(p: URL): Uint8Array; readdirSync(p: URL): string[] }
@@ -50,6 +50,14 @@ for (const name of ['stone', 'earth', 'fire', 'air', 'water'] as const) {
         assert.ok(s * delta(BONE.spine3, a) > 0.17, msg + ' shoulder')
         assert.ok(s * delta(BONE.spine3, f) > 0.275, msg + ' elbow')
         assert.ok(s * delta(BONE.spine3, h) > 0.29 && s * delta(BONE.pelvis, h) > 0.29, msg + ' wrist')
+        if (v && i > 30) {
+          const finger = boneIndex(s === 1 ? 'middle_03_l' : 'middle_03_r')
+          const calf = s === 1 ? BONE.calfL : BONE.calfR
+          const foot = s === 1 ? BONE.footL : BONE.footR
+          assert.ok(s * delta(BONE.spine3, f) > 0.32 && s * delta(BONE.pelvis, h) > 0.34, msg + ' moving sleeve')
+          assert.ok(s * delta(BONE.pelvis, finger) > 0.28, msg + ' fingers clear the robe')
+          assert.ok(delta(foot, calf, 1) > 0.26 && delta(foot, BONE.pelvis, 1) > 0.60, msg + ' heel below the rear hem')
+        }
         if (!v && i > 60) {
           assert.ok(s * delta(BONE.pelvis, h) > 0.321, msg + ' sash clearance')
           const bend = Math.atan2(delta(f, h, 2), -delta(f, h, 1)) - Math.atan2(delta(a, f, 2), -delta(a, f, 1))
