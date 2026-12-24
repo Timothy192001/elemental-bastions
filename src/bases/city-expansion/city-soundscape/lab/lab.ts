@@ -131,9 +131,5 @@ async function measure(m: Measure) {
   return { rms: db(Math.sqrt(sum / (l.length - from))), peak: db(peak), each, played: at.info().voices.played, dropped: at.info().voices.dropped }
 }
 
-declare global {
-  interface Window {
-    lab: { city: CitySoundscape; ear: Listener; measure: typeof measure }
-  }
-}
-window.lab = { city, ear, measure }
+const lab = { city, ear, measure }
+;(window as unknown as { lab: typeof lab }).lab = lab

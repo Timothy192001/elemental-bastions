@@ -164,7 +164,4 @@ const lab = {
   },
   info: () => ({ ...quarters.info(), render: { ...renderer.info.render }, programs: renderer.info.programs?.length, memory: { ...renderer.info.memory } }),
 }
-declare global {
-  interface Window { lab: typeof lab }
-}
-window.lab = lab
+;(window as unknown as { lab: typeof lab }).lab = lab
