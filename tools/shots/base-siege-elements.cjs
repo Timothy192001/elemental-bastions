@@ -41,7 +41,7 @@ const server = http.createServer((q, r) => {
       await page.screenshot({ path: path.join(out, `${a}-v-${d}-${n}.jpg`), type: 'jpeg', quality: 84 })
     }
     const run = (what, most) => page.evaluate(([w, n]) => { const b = window.__bastions, m = b.siegeMatch(); const ok = new Function('m', `return ${w}`); for (let i = 0; i < n && !ok(m) && !m.result; i++) b.advanceSim(0.5); const s = m.scene.squads[0]; return { phase: m.phase, x: s?.x ?? 0, z: s?.z ?? 0, at: m.opening } }, [what, most])
-    await page.evaluate(() => { const b = window.__bastions; b.filmLook(true); document.getElementById('hint').style.display = 'none'; document.getElementById('lookmsg').style.display = 'none'; b.siegeMatch().command({ command: 'shield-march', lane: 'center' }) })
+    await page.evaluate((lane) => { const b = window.__bastions; b.filmLook(true); document.getElementById('hint').style.display = 'none'; document.getElementById('lookmsg').style.display = 'none'; b.siegeMatch().command({ command: 'shield-march', lane }) }, a === 'stone' ? 'left' : 'center')
     let i = await run('m.scene.squads[0]?.z > -78', 160)
     await shot('march', [i.x + 9, 5, i.z - 10], [i.x - 2, 1.5, i.z + 8])
     await page.evaluate(() => window.__bastions.siegeMatch().command({ command: 'attack-wall' }))
@@ -50,7 +50,7 @@ const server = http.createServer((q, r) => {
     await shot('assault', [i.x + 12, 7, -66], [i.x - 2, 3, -44])
     i = await run("m.phase !== 'stage1_outer_siege'", 300)
     const x = i.at?.x ?? i.x
-    await shot('breach', [x + 7, 5, -62], [x, 3, -43])
+    await page.evaluate(() => window.__bastions.advanceSim(1.2)); await shot("breach", [x + 7, 5, -62], [x, 3, -43])
     console.log(pair, JSON.stringify(i))
   }
   console.log(errors.length ? `errors: ${errors.slice(0, 3).join('\n')}` : 'no errors')

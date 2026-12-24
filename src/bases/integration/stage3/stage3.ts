@@ -217,6 +217,14 @@ export class Stage3 {
     this.h.play()
   }
 
+  /** What Stone has to know (a gate is timber, its breach is for stone walls), once its captain has spoken. */
+  private tipT = 6
+
+  private tip(dt: number): void {
+    if (this.tipT <= 0 || this.cut || this.side !== 'attacker' || this.match.o.attacker !== 'stone') return
+    if ((this.tipT -= dt) <= 0) this.h.announce('Stone cracks walls, not the gate: send them left or right.')
+  }
+
   private leader: { x: number; z: number; yaw: number; mv: { vx: number; vz: number } } | null = null
 
   /** The walk-up is playing: it has the camera. */
@@ -225,6 +233,7 @@ export class Stage3 {
   }
 
   update(dt: number): void {
+    this.tip(dt)
     const m = this.match
     const p = this.h.hero()
     if (p) {

@@ -44,6 +44,8 @@ export const MATCH = {
   shield: { pool: 0.8, mend: 20, raiseAt: 0.35, beset: 5 },
   /** Battering: what a crew does to a gate no channeling opens, against its plain blows. */
   ram: 1.8,
+  /** Stone's breach is for stone walls (a gate is timber): there its hands and hammers have to do. */
+  stoneRam: 2.8,
   /** How near its section a squad begins to breach, and how fast its soldiers take their places. */
   breachAt: 9,
   toPlace: 5,
@@ -1097,7 +1099,7 @@ export class SiegeMatch {
     // hands and hammers while the element gathers (and always at a gate, for Stone)
     if (c && placed && !busy) for (const b of this.of('attack')) if (b.channel === c.section) for (const s of b.q.members) {
       const k = b.bodies.get(s.id)!
-      if (isFit(s) && c.soldiers.includes(s) && this.swing(k)) this.strikeWall(c.section, TROOPS.blow * TROOPS.power[k.tier] * MATCH.ram * (k.role === 'breacher' ? 1.4 : 1))
+      if (isFit(s) && c.soldiers.includes(s) && this.swing(k)) this.strikeWall(c.section, TROOPS.blow * TROOPS.power[k.tier] * (own === 'stone' ? MATCH.stoneRam : MATCH.ram) * (k.role === 'breacher' ? 1.4 : 1))
     }
   }
 
@@ -1273,7 +1275,12 @@ export class SiegeMatch {
       if (b.march.up) b.march.lower()
       b.march.step(dt, b.q.members.length, 0, null)
       b.q.speed = 0.01
-      for (const k of b.bodies.values()) k.swing = -1
+      for (const s of b.q.members) {
+        const k = b.bodies.get(s.id)!
+        k.swing = -1
+        // (whoever stood on the part that fell comes down with it)
+        if (this.opening && Math.abs(s.x - this.opening.x) < this.opening.width / 2 + 0.5) k.lift = Math.max(0, k.lift - 9 * dt)
+      }
     }
     this.army.step(dt)
     for (const c of this.champions) walkChampion(c, null, 0, dt, () => {})

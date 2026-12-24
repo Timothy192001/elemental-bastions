@@ -426,11 +426,16 @@ export class SiegeWorld {
       cloth.add(place(tint(box(0.9, 3, 0.04), own.cloth), x + 4.5, y + 4.4, z + 3))
     }
     // the base's own banners, on the towers by the gate and along the wall
+    const dyed = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide })
     for (const x of [-30, -20, 20, 30]) {
-      cloth.add(place(tint(box(1.6, 4, 0.06), t.cloth), x, 4, FACE - 0.1))
-      cloth.add(place(tint(box(1.0, 1.0, 0.07), t.glow), x, 4.6, FACE - 0.12, 0))
+      const flag = new Parts()
+      flag.add(place(tint(box(1.6, 4, 0.06), t.cloth), x, 4, FACE - 0.1))
+      flag.add(place(tint(box(1.0, 1.0, 0.07), t.glow), x, 4.6, FACE - 0.12, 0))
+      const m = flag.mesh(dyed)
+      this.keep(m)
+      if (m) this.flags.push({ x, m })
     }
-    this.keep(cloth.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide })))
+    this.keep(cloth.mesh(dyed))
     this.keep(wood.mesh(this.woodMat))
   }
 
@@ -544,16 +549,20 @@ export class SiegeWorld {
     if (this.flying.length < WORLD.bolts) this.flying.push({ ax, ay, az, bx, by, bz, f, t: 0, time: Math.max(0.15, Math.hypot(bx - ax, bz - az) / 24) })
   }
 
+  /** The base's banners on the front wall: one falls with the part it hangs on. */
+  private readonly flags: { x: number; m: THREE.Object3D }[] = []
+
   /** A part of the wall is down: what is left of it are the stubs beside the gap. */
   private open(id: string): void {
     const m = this.front.get(id)
     if (m) m.visible = false
     const part = this.match.walls.parts.find((p) => p.id === id)
     const gap = this.match.walls.openings.find((o) => o.id === id)
+    if (part) for (const f of this.flags) if (f.x > part.box.minX - 0.8 && f.x < part.box.maxX + 0.8) f.m.visible = false
     if (!part || !gap || part.kind === 'gate') return
     const P = new Parts()
     const b = part.box
-    for (const s of [{ ...b, maxX: gap.area.minX }, { ...b, minX: gap.area.maxX }]) if (s.maxX - s.minX > 0.2) wallParts(P, s, LAYOUT.wallHeight * 0.8, TONES[this.match.o.defender], part.outX, part.outZ)
+    for (const s of [{ ...b, maxX: gap.area.minX }, { ...b, minX: gap.area.maxX }]) if (s.maxX - s.minX > 0.2) wallParts(P, s, LAYOUT.wallHeight, TONES[this.match.o.defender], part.outX, part.outZ)
     const stub = P.mesh(this.stoneMat)
     if (!stub) return
     this.own.push(stub.geometry)

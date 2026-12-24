@@ -871,5 +871,5 @@ body.eb-siege #clock, body.eb-siege #corestrip, body.eb-siege #ebb-target { disp
 /* its captions come often: over the fight, not across the hero */
 body.eb-siege #ebf-call { top: 25%; font-size: clamp(16px, 3.2vh, 24px); }
 /* on a phone: between the squad cards and the clock; the start card would lie over the squads */
-body.eb-siege.eb-phone #ebx-brief { display: none; }
+body.eb-siege.eb-phone #ebx-brief { display: none !important; }
 body.eb-siege.eb-phone.ebe-open #ebf-call { left: calc(258px + env(safe-area-inset-left)); width: calc(100% - 510px - env(safe-area-inset-left) - env(safe-area-inset-right)); top: calc(48px + env(safe-area-inset-top)); padding: 0; font-size: 15px; line-height: 1.25; }
