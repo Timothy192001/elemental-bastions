@@ -134,7 +134,11 @@ export function poseFigure(o: Pose, figure: Figure, t: number, base: Pose, rest:
   placeJoints(J, o, rest, FINGER_START)
   const hips = way(BONE.thighL, BONE.thighR)
   const chest = way(BONE.armL, BONE.armR)
-  o.hips[0] = 0
+  // Carry the hips over the weighted leg in a staggered stance. A square
+  // horse stance stays centred. The feet below still pivot about their marks.
+  const [left, right] = figure.feet
+  const stagger = left[1] - right[1]
+  o.hips[0] = Math.abs(stagger) > 0.2 ? (left[0] - right[0]) * fwd / (stagger * LEG) : 0
   o.hips[1] += low / LEG + air * 0.003
   o.hips[2] = fwd / LEG
   // square to the foe first, whatever way the stance underneath stood; then the figure's own turn, hips before shoulders

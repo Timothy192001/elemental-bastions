@@ -9,6 +9,8 @@
 // speed-blended idle / walk / jog / sprint base, and one full-body action on top (jump, roll, block,
 // combo hit, hit reaction, death) that fades in and out. The rules stay where they are; this only
 // decides what the body looks like doing them.
+import { strideArms, strideLift } from './motion-gait.ts'
+import { soleShift } from './grounding.ts'
 import { WORN_EDGE, edgeVertices } from './worn-edges.ts'
 import { KATA_HIT, LEG_CLIPS, castOnTheMove, castPace } from './move-anim.ts'
 import { HIT_SWAY, headExtra, kickSway, makeSway, stepSway, swayResting } from './hit-sway.ts'
@@ -132,7 +134,9 @@ const LEAN_BONES: [string, number][] = [
   ['spine_02', 0.3],
   ['spine_03', 0.3],
 ]
-const ARM_BONES = ['upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r']
+const ARM_BONES = ['upperarm_l', 'lowerarm_l', 'upperarm_r', 'lowerarm_r']
+const ARM_ENDS = ['lowerarm_l', 'hand_l', 'lowerarm_r', 'hand_r']
+const _strideArms = new Float64Array(12)
 
 // Head and upper body turn toward where the player looks; shares of the turn per bone.
 const LOOK_BONES: [string, number][] = [
@@ -481,8 +485,8 @@ export class CaptainAnimator {
   private head: THREE.Object3D | null = null
   private headSmooth = new THREE.Quaternion()
   private headInit = false
-  private arms: { bone: THREE.Object3D; mean: THREE.Quaternion }[] = []
-  private armsInit = false
+  private arms: THREE.Object3D[] = []
+  private armEnds: (THREE.Object3D | null)[] = []
   private locks: FootLock[] = [0, 1].map(() => ({
     on: false, standing: false, w: 0, j: 0, p: new THREE.Vector3(), ankle: new THREE.Vector3(),
     yaw: 0, yawOff: 0, stepT: -1, from: new THREE.Vector3(),
@@ -620,13 +624,14 @@ export class CaptainAnimator {
     this.head = root.getObjectByName('Head') ?? null
     for (const name of ARM_BONES) {
       const bone = root.getObjectByName(name)
-      if (bone) this.arms.push({ bone, mean: new THREE.Quaternion() })
+      if (bone) this.arms.push(bone)
     }
+    this.armEnds = ARM_ENDS.map((name) => root.getObjectByName(name) ?? null)
     for (const bone of [
       ...this.lookBones.map((l) => l.bone),
       ...this.legs.flatMap((l) => [l.thigh, l.calf, l.foot]),
       ...this.leanBones.map((l) => l.bone),
-      ...this.arms.map((a) => a.bone),
+      ...this.arms,
       ...this.findIdleBones(root),
     ]) {
       if (this.procBones.includes(bone)) continue
@@ -1323,8 +1328,8 @@ export class CaptainAnimator {
     if (!this.lite) this.applyGait(dt, s, w[2], w[3])
     this.applyLook(dt, s)
     this.applyManner(dt, s)
-    this.pumpArms(dt, s)
     this.applyLean(dt, s)
+    this.carryStride(s)
     this.applyIdle(dt, standing, s)
     this.applyJump(dt, s)
     if (!this.lite) this.applySettle()
@@ -1349,6 +1354,26 @@ export class CaptainAnimator {
       const casting = (this.overKey.startsWith('cast-') || this.bendOn) && this.overUntil > 0
       this.face.update(dt, s, this.look, casting, glanceLead(this.idle) * this.standW, this.exert)
     }
+  }
+
+  private lastShift = 0
+
+  /** Once, after reactions and stances. Both animators rebuild the uncorrected
+   * root every tick. Only the visual child moves, never the physics or camera. */
+  groundBoots(dt: number, s: CaptainState): void {
+    if (!s.alive || this.lite || this.soles.length !== 2 || s.downT >= 0) return
+    const root = this.root
+    root.updateMatrixWorld(true)
+    const ground = s.groundAt ?? (() => s.baseY)
+    const left = soleLow(this.soles[0], ground)
+    const right = soleLow(this.soles[1], ground)
+    const graph = this.motion?.body.graph
+    const onFoot = s.grounded && !this.flipping && !s.flying && !s.dodging && !s.sliding && s.height <= 0.001 &&
+      (graph ? graph.lift <= 0 && /^(idle|loco|start|stop|pivot|land|guard|guard:loco)$/.test(graph.state) : !this.bendOn)
+    const shift = soleShift(left, right, onFoot, this.lastShift, dt)
+    this.lastShift = shift
+    root.position.y += shift / (root.parent?.matrixWorld.elements[5] || 1)
+    root.updateMatrixWorld(true)
   }
 
   /** The boot bones (left, right), for contact shadows (realism pass). */
@@ -1971,7 +1996,7 @@ export class CaptainAnimator {
       b.pelvis.position.copy(b.pelvis.parent.worldToLocal(_d))
       this.turnWorld(b.spine_01, left, drop * 1.8)
     }
-    for (const a of this.arms) if (a.bone.name.startsWith('upperarm')) this.turnWorld(a.bone, left, arm)
+    for (const a of this.arms) if (a.name.startsWith('upperarm')) this.turnWorld(a, left, arm)
     if (sink > 0.002 && s.grounded) {
       // the chest folds over the knees (with the dip's own 1.8 above), the head keeps its eyes ahead but
       // lags, and the arms come forward and out for balance
@@ -1979,9 +2004,9 @@ export class CaptainAnimator {
       this.turnWorld(b.neck_01, left, -sink * 1.2 + headLag * ABSORB.headDip)
       const fwd = _d.set(0, 0, 1).applyQuaternion(_q)
       for (const a of this.arms) {
-        if (!a.bone.name.startsWith('upperarm')) continue
-        this.turnWorld(a.bone, left, -sink * ABSORB.armFwd)
-        this.turnWorld(a.bone, fwd, (a.bone.name.endsWith('_l') ? 1 : -1) * sink * ABSORB.armOut)
+        if (!a.name.startsWith('upperarm')) continue
+        this.turnWorld(a, left, -sink * ABSORB.armFwd)
+        this.turnWorld(a, fwd, (a.name.endsWith('_l') ? 1 : -1) * sink * ABSORB.armOut)
       }
     }
   }
@@ -2014,7 +2039,7 @@ export class CaptainAnimator {
     // (no whole-skeleton refresh: the getWorld* reads below refresh their own parents; smoothness pass)
     this.root.getWorldQuaternion(_q)
     const left = _a.set(1, 0, 0).applyQuaternion(_q)
-    const upR = this.arms.find((a) => a.bone.name === 'upperarm_r')?.bone ?? null
+    const upR = this.arms.find((a) => a.name === 'upperarm_r') ?? null
     // recoil: the chest rocks back, the arms are pushed in
     this.turnWorld(b.spine_03, left, -this.recoil)
     this.turnWorld(upR, left, this.recoil * 0.8)
@@ -2141,25 +2166,33 @@ export class CaptainAnimator {
     if (this.element === 'air') this.air.multiplyScalar(HANG_AIR.airFlutter)
   }
 
-  // Arms swing wider and faster at a sprint: each arm bone is pushed further from its average swing.
-  private pumpArms(dt: number, s: CaptainState): void {
-    if (this.arms.length === 0) return
-    if (!this.armsInit) {
-      for (const a of this.arms) a.mean.copy(a.bone.quaternion)
-      this.armsInit = true
+  // Mixer fallback. Measure the same belt angle and knee lead as the motion graph.
+  private carryStride(s: CaptainState): void {
+    if (this.lite || !s.alive || !s.grounded || s.dodging || s.flying || s.blocking || this.bendOn || this.legs.length !== 2) return
+    const free = (1 - this.overW) * (1 - this.bendW)
+    const moving = smoothstep(0.15, 1.2, this.strideV) * free
+    if (moving < 0.002) return
+    const [left, right] = this.legs
+    const body = this.root.getWorldQuaternion(_glideBody)
+    const ahead = _e.set(0, 0, 1).applyQuaternion(body)
+    const { pelvis, neck_01: neck } = this.idleBones
+    if (pelvis && neck) {
+      const spine = neck.getWorldPosition(_a).sub(pelvis.getWorldPosition(_b))
+      const lift = strideLift(Math.atan2(spine.dot(ahead), spine.y)) * moving
+      const axis = _d.set(1, 0, 0).applyQuaternion(body)
+      this.turnWorld(pelvis, axis, -lift)
+      this.turnWorld(left.thigh, axis, lift)
+      this.turnWorld(right.thigh, axis, lift)
+      this.turnWorld(neck, axis, lift * 0.8)
     }
-    const onFoot = s.grounded && !s.flying ? 1 - this.overW : 0
-    // (and each captain's own swing, bigger or smaller: life-motion.ts persona)
-    const own = 1 + (this.me.pump - 1) * Math.max(0, Math.min(1, (s.speed - 1) / 2)) * onFoot
-    // (a winded runner's arms swing looser and lower)
-    const tired = 1 + (tiredRun(this.exert, s.speed).pump - 1) * onFoot
-    const k = (1 + 0.35 * Math.max(0, Math.min(1, (s.speed - 6) / 3)) * onFoot) * own * tired
-    for (const a of this.arms) {
-      // the average follows the clip slowly (over about a stride), so a pose change is not amplified
-      // (a bending move's arms are not part of the swing: they never go into the average)
-      if (this.bendW <= 0) a.mean.slerp(a.bone.quaternion, 1 - Math.exp(-3 * dt))
-      if (Math.abs(k - 1) > 0.001) a.bone.quaternion.copy(_e2q.copy(a.mean).slerp(a.bone.quaternion, k))
-    }
+    const w = this.gaitW * free
+    if (w < 0.002 || s.backpedal || this.arms.length !== 4) return
+    const knee = left.calf.getWorldPosition(_a)
+    const leg = knee.distanceTo(left.thigh.getWorldPosition(_b)) + knee.distanceTo(left.foot.getWorldPosition(_b))
+    const lead = right.calf.getWorldPosition(_b).sub(knee).dot(ahead)
+    const effort = this.me.pump * tiredRun(this.exert, s.speed).pump
+    strideArms(_strideArms, effort * lead / (leg || 1))
+    this.aimLimbs(this.arms, this.armEnds, _strideArms, body, w)
   }
 
   // The head stays steadier than the body: it follows a smoothed copy of its own turning, half way
@@ -2284,7 +2317,7 @@ export class CaptainAnimator {
   // Feet on the ground. With a height function (the player), the hips drop and each foot is lifted
   // onto the slope under it. For everyone standing, each boot is then tilted to the slope it stands
   // on, lifted out if the clip pushes the sole into the ground, and settled down if it hovers just
-  // above it. Six points under each sole (heel, toe, edges; `solePoints`) are what touch the ground.
+  // above it. The contact samples follow the boots as the toes bend.
   private plantFeet(dt: number, s: CaptainState): void {
     const floats = this.bendOn && BEND_FLOATS.test(this.overKey)
     const want = s.alive && s.grounded && !s.dodging && !s.flying && !s.sliding && !floats ? 1 : 0
@@ -2514,7 +2547,7 @@ export class CaptainAnimator {
     if (touching && !lock.on) {
       // planted where it is drawn now: full strength at once, nothing jumps. A lock still fading out
       // moves the boot by its leftover offset, so the new one keeps that offset.
-      _c.copy(pts[lock.j].local).applyMatrix4(pts[lock.j].bone.matrixWorld)
+      soleWorld(_c, pts[lock.j])
       const kx = (lock.p.x - _c.x) * lock.w, kz = (lock.p.z - _c.z) * lock.w
       lock.on = true
       lock.standing = false
@@ -2522,7 +2555,7 @@ export class CaptainAnimator {
       lock.p.set(_a.x + kx, _a.y, _a.z + kz)
       lock.w = 1
     }
-    const cur = _c.copy(pts[lock.j].local).applyMatrix4(pts[lock.j].bone.matrixWorld)
+    const cur = soleWorld(_c, pts[lock.j])
     if (lock.on && touching && Math.hypot(cur.x - lock.p.x, cur.z - lock.p.z) > FOOT_LOCK_REACH) {
       // the leg would stretch too far but the clip keeps the foot down: a quick lifted catch-up step
       // from where the boot is drawn, instead of letting it slide
@@ -2541,7 +2574,7 @@ export class CaptainAnimator {
     if (lock.w < 0.01) return
     // move the ankle by however far the locked point has drifted (its own vector: legIK uses the scratch ones)
     l.foot.getWorldPosition(_a)
-    if (Math.abs(lock.yawOff) > 0.002) _c.copy(pts[lock.j].local).applyMatrix4(pts[lock.j].bone.matrixWorld)
+    if (Math.abs(lock.yawOff) > 0.002) soleWorld(_c, pts[lock.j])
     const t = this.lockTarget.set(_a.x + (lock.p.x - _c.x) * lock.w, _a.y, _a.z + (lock.p.z - _c.z) * lock.w)
     if (t.distanceToSquared(_a) > 1e-6) this.legIK(l, t)
     if (lock.on) {
@@ -2567,7 +2600,7 @@ export class CaptainAnimator {
   private shownAnkle(lock: FootLock, l: { foot: THREE.Object3D }, pts: SolePoint[], ankle: THREE.Vector3): THREE.Vector3 {
     lock.yaw = soleYaw(pts)
     if (!lock.on || lock.w < 0.01) return ankle
-    const cur = _c.copy(pts[lock.j].local).applyMatrix4(pts[lock.j].bone.matrixWorld)
+    const cur = soleWorld(_c, pts[lock.j])
     l.foot.getWorldPosition(_a)
     return _a.set(_a.x + (lock.p.x - cur.x) * lock.w, _a.y, _a.z + (lock.p.z - cur.z) * lock.w)
   }
@@ -2624,9 +2657,13 @@ export class CaptainAnimator {
 
 // ---- boot soles ----
 // A sole point: a spot under the boot, fixed in its bone's frame (foot or toe ball).
-interface SolePoint {
-  bone: THREE.Object3D
-  local: THREE.Vector3
+type SolePoint = { bone: THREE.Object3D; local: THREE.Vector3; weight: number }[]
+
+const _sole = new THREE.Vector3()
+function soleWorld(out: THREE.Vector3, point: SolePoint): THREE.Vector3 {
+  out.setScalar(0)
+  for (const w of point) out.addScaledVector(_sole.copy(w.local).applyMatrix4(w.bone.matrixWorld), w.weight)
+  return out
 }
 const _up = new THREE.Vector3(0, 1, 0)
 const SOLE_SETTLE = 0.025 // a boot this close above the ground is settled onto it
@@ -2666,9 +2703,10 @@ const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 /** A boot's heading on the ground: from its heel point to its toe point (solePoints order). */
 function soleYaw(pts: SolePoint[]): number {
-  _v.copy(pts[0].local).applyMatrix4(pts[0].bone.matrixWorld)
+  if (pts.length < 2) return 0
+  soleWorld(_v, pts[0])
   const hx = _v.x, hz = _v.z
-  _v.copy(pts[1].local).applyMatrix4(pts[1].bone.matrixWorld)
+  soleWorld(_v, pts[1])
   return Math.atan2(_v.x - hx, _v.z - hz)
 } // released if the clip's foot gets this far from where it was planted
 
@@ -2681,7 +2719,7 @@ function smoothstep(a: number, b: number, x: number): number {
 function soleLow(pts: SolePoint[], gy: (x: number, z: number) => number): number {
   let low = Infinity
   for (const p of pts) {
-    _v.copy(p.local).applyMatrix4(p.bone.matrixWorld)
+    soleWorld(_v, p)
     low = Math.min(low, _v.y - gy(_v.x, _v.z))
   }
   return low
@@ -2691,7 +2729,7 @@ function soleLow(pts: SolePoint[], gy: (x: number, z: number) => number): number
 function soleLowest(pts: SolePoint[], gy: (x: number, z: number) => number, out: THREE.Vector3): number {
   let best = 0, low = Infinity
   for (let i = 0; i < pts.length; i++) {
-    _v.copy(pts[i].local).applyMatrix4(pts[i].bone.matrixWorld)
+    soleWorld(_v, pts[i])
     const h = _v.y - gy(_v.x, _v.z)
     if (h < low) {
       low = h
@@ -2702,51 +2740,14 @@ function soleLowest(pts: SolePoint[], gy: (x: number, z: number) => number, out:
   return best
 }
 
-/** Six points under each boot (left, right), found once per captain from the sole mesh's bind pose:
- * heel, toe, and the inner and outer edges at the heel and the ball. Each is kept in the frame of the
- * bone that carries it, so it follows the toe bending. */
-function solePoints(root: THREE.Object3D): SolePoint[][] {
-  let sole: THREE.SkinnedMesh | null = null
-  root.traverse((o) => {
-    const m = o as THREE.SkinnedMesh
-    if (m.isSkinnedMesh && meshMat(m).includes('leg_sole')) sole = m
-  })
-  if (!sole) return anySolePoints(root)
-  const m = sole as THREE.SkinnedMesh
-  const pos = m.geometry.getAttribute('position')
-  const si = m.geometry.getAttribute('skinIndex')
-  const sw = m.geometry.getAttribute('skinWeight')
-  const bones = m.skeleton.bones
-  const out: SolePoint[][] = []
-  for (const side of ['l', 'r']) {
-    const pts: { bone: number; p: THREE.Vector3 }[] = []
-    for (let i = 0; i < pos.count; i++) {
-      let best = -1, bw = 0
-      for (let k = 0; k < 4; k++) {
-        const j = si.getComponent(i, k), w = sw.getComponent(i, k)
-        const n = bones[j]?.name ?? ''
-        if (w > bw && (n === `foot_${side}` || n === `ball_${side}`)) { best = j; bw = w }
-      }
-      if (best < 0 || bw < 0.3) continue
-      pts.push({ bone: best, p: new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.bindMatrix) })
-    }
-    if (pts.length < 6) { out.push([]); continue }
-    out.push(sixUnder(pts).map((q) => ({
-      bone: bones[q.bone],
-      local: q.p.clone().applyMatrix4(m.skeleton.boneInverses[q.bone]),
-    })))
-  }
-  return out
-}
-
 /** Heel, toe and the four corners of what lies lowest (y up, z towards the toes). */
 function sixUnder<T extends { p: THREE.Vector3 }>(pts: readonly T[]): T[] {
   const lowY = Math.min(...pts.map((q) => q.p.y))
   const under = pts.filter((q) => q.p.y - lowY < 0.012)
   const zs = under.map((q) => q.p.z)
   const z0 = Math.min(...zs), z1 = Math.max(...zs)
-  const back = under.filter((q) => q.p.z < z0 + (z1 - z0) * 0.3)
-  const front = under.filter((q) => q.p.z > z0 + (z1 - z0) * 0.55)
+  const back = under.filter((q) => q.p.z <= z0 + (z1 - z0) * 0.3)
+  const front = under.filter((q) => q.p.z >= z0 + (z1 - z0) * 0.55)
   const by = (arr: readonly T[], f: (t: T) => number) => arr.reduce((a, b) => (f(b) < f(a) ? b : a))
   return [
     by(under, (q) => q.p.z), by(under, (q) => -q.p.z),
@@ -2755,18 +2756,20 @@ function sixUnder<T extends { p: THREE.Vector3 }>(pts: readonly T[]): T[] {
   ]
 }
 
-/**
- * The soles of a body whose shoes are not a part of their own (a character file from outside, `bending-body.ts`): the
- * lowest points of whatever hangs on its feet, standing as it was bound. (Its meshes may be in any unit or turned any
- * way, so they are measured in the body's own space.)
- */
-function anySolePoints(root: THREE.Object3D): SolePoint[][] {
-  root.updateMatrixWorld(true)
-  const home = root.matrixWorld.clone().invert()
-  const feet: { p: THREE.Vector3; sole: SolePoint }[][] = [[], []]
+/** Use the sole mesh where available, otherwise find the boot surfaces from
+ * foot and toe weights. Measure in the body's own space regardless of units. */
+function solePoints(root: THREE.Object3D): SolePoint[][] {
+  let separate = false
   root.traverse((o) => {
     const m = o as THREE.SkinnedMesh
-    if (!m.isSkinnedMesh) return
+    if (m.isSkinnedMesh && meshMat(m).includes('leg_sole')) separate = true
+  })
+  root.updateMatrixWorld(true)
+  const home = root.matrixWorld.clone().invert()
+  const feet: { p: THREE.Vector3; mesh: THREE.SkinnedMesh; index: number }[][] = [[], []]
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh
+    if (!m.isSkinnedMesh || (separate && !meshMat(m).includes('leg_sole'))) return
     const pos = m.geometry.getAttribute('position')
     const si = m.geometry.getAttribute('skinIndex')
     const sw = m.geometry.getAttribute('skinWeight')
@@ -2780,12 +2783,46 @@ function anySolePoints(root: THREE.Object3D): SolePoint[][] {
         if (w > bw && (foot[j] ?? -1) >= 0) { best = j; bw = w }
       }
       if (best < 0) continue
-      const bone = m.skeleton.bones[best]
-      const local = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.bindMatrix).applyMatrix4(m.skeleton.boneInverses[best])
-      feet[foot[best]].push({ p: local.clone().applyMatrix4(bone.matrixWorld).applyMatrix4(home), sole: { bone, local } })
+      const p = m.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(m.matrixWorld).applyMatrix4(home)
+      feet[foot[best]].push({ p, mesh: m, index: i })
     }
   })
-  return feet.every((f) => f.length >= 6) ? feet.map((f) => sixUnder(f).map((q) => q.sole)) : []
+  if (feet.some((f) => f.length < 6)) return []
+  return feet.map((f) => {
+    // The six lock points are the edges of the sole. Rounded boots touch inside
+    // those edges. Keep the lowest vertices for a range of pitches and rolls,
+    // and follow their actual skin weights as the toes flex.
+    const locks = sixUnder(f)
+    const points = new Set(locks)
+    // The fold between the toe and the ball can touch first during push-off.
+    // Sample each section separately, including the middle of that fold.
+    const start = locks[0].p.z
+    const span = locks[1].p.z - start
+    for (let i = 0; i < 4; i++) {
+      const section = f.filter(({ p }) => (i === 0 || p.z >= start + span * i / 4) && (i === 3 || p.z < start + span * (i + 1) / 4))
+      if (!section.length) continue
+      for (const pitch of [-1.5, -0.22, 0, 0.22, 1.5]) {
+        for (const roll of [-0.5, 0, 0.5]) {
+          const height = ({ p }: typeof f[number]) => p.y + pitch * p.z + roll * p.x
+          points.add(section.reduce((a, b) => height(a) < height(b) ? a : b))
+        }
+      }
+    }
+    // Cache the bind offsets, since a change of detail may replace the mesh.
+    return Array.from(points, ({ mesh, index }) => {
+      const { skinWeight, skinIndex, position } = mesh.geometry.attributes
+      const bound = new THREE.Vector3().fromBufferAttribute(position, index).applyMatrix4(mesh.bindMatrix)
+      const sole: SolePoint = []
+      for (let k = 0; k < 4; k++) {
+        const weight = skinWeight.getComponent(index, k)
+        if (!weight) continue
+        const j = skinIndex.getComponent(index, k)
+        const local = bound.clone().applyMatrix4(mesh.skeleton.boneInverses[j])
+        sole.push({ bone: mesh.skeleton.bones[j], local, weight })
+      }
+      return sole
+    })
+  })
 }
 
 // ---- loading (cached; each captain gets its own skeleton clone) ----

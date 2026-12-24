@@ -23,12 +23,12 @@ export interface StrandPreset {
 }
 
 export const STRANDS: Record<StrandKind, StrandPreset> = {
-  robe: { speed: 10, damp: 0.42, inertia: 0.0045, drag: 0.017, out: 0.2, into: 0.03, side: 0.12, sag: 0.04, flutter: 0.004, end: [0.1, 0.35] },
-  hem: { speed: 8, damp: 0.34, inertia: 0.006, drag: 0.034, out: 0.34, into: 0.035, side: 0.2, sag: 0.06, flutter: 0.007, end: [0.1, 0.25] },
+  robe: { speed: 10, damp: 0.53, inertia: 0.0045, drag: 0.017, out: 0.2, into: 0.03, side: 0.12, sag: 0.04, flutter: 0.004, end: [0.1, 0.35] },
+  hem: { speed: 8, damp: 0.44, inertia: 0.006, drag: 0.034, out: 0.34, into: 0.035, side: 0.2, sag: 0.06, flutter: 0.007, end: [0.1, 0.25] },
   cloak: { speed: 6.5, damp: 0.36, inertia: 0.008, drag: 0.06, out: 0.7, into: 0.03, side: 0.25, sag: 0.1, flutter: 0.01, end: [0.1, 0.8] },
-  sash: { speed: 9, damp: 0.24, inertia: 0.011, drag: 0.06, out: 0.75, into: 0.05, side: 0.5, sag: 0.12, flutter: 0.016, end: [0.05, 0.4] },
+  sash: { speed: 9, damp: 0.38, inertia: 0.011, drag: 0.06, out: 0.75, into: 0.05, side: 0.5, sag: 0.12, flutter: 0.016, end: [0.05, 0.4] },
   hood: { speed: 13, damp: 0.5, inertia: 0.0016, drag: 0.006, out: 0.07, into: 0.015, side: 0.05, sag: 0.012, flutter: 0.0015, end: [0.1, 0.1] },
-  hair: { speed: 15, damp: 0.3, inertia: 0.005, drag: 0.013, out: 0.24, into: 0.05, side: 0.2, sag: 0.05, flutter: 0.006, end: [0.09, 0.06] },
+  hair: { speed: 15, damp: 0.44, inertia: 0.005, drag: 0.013, out: 0.24, into: 0.05, side: 0.2, sag: 0.05, flutter: 0.006, end: [0.09, 0.06] },
 }
 
 /** How each style's own air stirs its cloth while it stands: m/s of it, how much of that turns round, waves a second, lift. */

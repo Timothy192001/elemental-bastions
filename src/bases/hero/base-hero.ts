@@ -66,13 +66,13 @@ export class BaseHero {
   update(dt: number, level = 0): void {
     if (!(dt > 0)) return
     this.time += dt
-    const { animator, lod, root } = this.captain
+    const { animator, lod } = this.captain
     this.root.updateMatrixWorld(true)
     lod.set(level)
     animator.update(dt, this.state)
     const body = animator.motion?.body
     if (body) this.stance.update(dt, body, this.state.speed > 0.6)
-    root.updateMatrixWorld(true)
+    animator.groundBoots(dt, this.state)
     const e = this.root.matrixWorld.elements
     const g = AIR.calm + AIR.gust * gustAt(e[12], e[14], this.time)
     this.wind.x = WIND.dirX * g
