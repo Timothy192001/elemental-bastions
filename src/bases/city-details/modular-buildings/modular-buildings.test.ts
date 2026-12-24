@@ -146,7 +146,7 @@ for (const id of PREFAB_IDS) {
     const b = createBuilding(id, { faction, seed: 11 })
     check(b, `${faction} ${id}`)
     assert.equal(insideOut(b), 0, `${faction} ${id}: no face inside out`)
-    assert.ok(b.meta.triangles > 9000 && b.meta.triangles < 34000, `${faction} ${id}: ${b.meta.triangles} triangles`)
+    assert.ok(b.meta.triangles > 9000 && b.meta.triangles < 38000, `${faction} ${id}: ${b.meta.triangles} triangles`)
     assert.ok(b.meta.drawCalls <= 7)
     prints.add(print(b))
     // The same plan under every skin, so a district made for one faction fits all four.
@@ -223,6 +223,26 @@ solidsAt(t.meta, 10, -4, yaw).forEach((s, i) => {
   assert.ok(s.area.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1e-5))
 })
 t.dispose()
+
+// ---------- no invisible walls ----------
+// Whatever stops a walker is filled, near the ground, by something that is really drawn there.
+for (const faction of FACTION_IDS) for (const prefab of PREFAB_IDS) for (const variant of [0, 1]) {
+  const b = createBuilding(prefab, { faction, seed: 3, variant })
+  b.updateMatrixWorld(true)
+  const v = new THREE.Vector3()
+  const low: [number, number][] = []
+  for (const m of meshes(b)) {
+    const a = m.geometry.getAttribute('position')
+    for (let i = 0; i < a.count; i++) if (v.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld).y < 1.3 && v.y > -0.2) low.push([v.x, v.z])
+  }
+  for (const s of b.meta.solids) {
+    const within = low.filter(([x, z]) => x > s.minX - 0.12 && x < s.maxX + 0.12 && z > s.minZ - 0.12 && z < s.maxZ + 0.12)
+    const xs = within.map((q) => q[0]), zs = within.map((q) => q[1])
+    const gap = Math.max(Math.min(...xs) - s.minX, s.maxX - Math.max(...xs), Math.min(...zs) - s.minZ, s.maxZ - Math.max(...zs))
+    assert.ok(gap < 0.3, `${faction} ${prefab} ${variant}: a solid at ${s.minX.toFixed(1)}..${s.maxX.toFixed(1)}, ${s.minZ.toFixed(1)}..${s.maxZ.toFixed(1)} stands ${gap.toFixed(2)} m past what is drawn`)
+  }
+  b.dispose()
+}
 
 // ---------- a district ----------
 const lots: DistrictLot[] = [

@@ -18,6 +18,8 @@ class Sheet {
   readonly uv: number[] = []
   readonly col: number[] = []
   readonly idx: number[] = []
+  /** cloth: 0 where it is held to 1 where it hangs free */
+  readonly sway: number[] = []
 }
 
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -50,6 +52,8 @@ export class MeshKit {
   readonly far: boolean
   /** Darkens by height in the building's frame: soot under eaves, damp at the foot. */
   shade: ((y: number) => number) | null = null
+  /** How freely the cloth drawn now hangs at a point of the current frame, 0 (held) to 1. */
+  sway: ((q: V3) => number) | null = null
   /** Which way wood grain runs on flat faces: along x, y or z of the frame, or as the face lies. */
   grain: 0 | 1 | 2 | null = null
   private readonly sheets = new Map<Slot, Sheet>()
@@ -99,6 +103,7 @@ export class MeshKit {
     p.set(n[0], n[1], n[2]).transformDirection(this.frame)
     s.nor.push(p.x, p.y, p.z)
     s.uv.push(u, v)
+    s.sway.push(this.sway && slot === 'cloth' ? Math.min(1, Math.max(0, this.sway(q))) : 0)
     const c = this.colour.set(tint)
     s.col.push(c.r * dim, c.g * dim, c.b * dim)
     return s.pos.length / 3 - 1
@@ -362,7 +367,8 @@ function toGeometry(sheets: readonly Sheet[], tones: readonly number[], uv: bool
     faces += s.idx.length
   }
   const pos = new Float32Array(count * 3)
-  // Normals and colours packed small (and in whole words, as phone GPUs like them); colour carries an alpha of 1.
+  // Normals and colours packed small (and in whole words, as phone GPUs like them). Nothing here is see-through, so the
+  // colour's alpha is free to say how still a vertex stays: 1, and less where cloth hangs loose (surfaces.ts).
   const nor = new Int8Array(count * 4)
   const col = new Uint16Array(count * 4).fill(65535)
   const tex = new Float32Array(uv ? count * 2 : 0)
@@ -377,6 +383,7 @@ function toGeometry(sheets: readonly Sheet[], tones: readonly number[], uv: bool
         col[(v + i) * 4 + c] = Math.round(Math.max(0, Math.min(1, s.col[i * 3 + c] * tones[k])) * 65535)
       }
     }
+    if (uv) for (let i = 0; i < s.sway.length; i++) col[(v + i) * 4 + 3] = Math.round((1 - s.sway[i]) * 65535)
     if (uv) tex.set(s.uv, v * 2)
     for (let i = 0; i < s.idx.length; i++) idx[f + i] = s.idx[i] + v
     v += s.pos.length / 3
