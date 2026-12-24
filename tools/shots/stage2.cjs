@@ -50,6 +50,8 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   const click = (sel) => page.evaluate((s) => document.querySelector(s).click(), sel)
   const tab = (name) => page.evaluate((n) => [...document.querySelectorAll('.ebst-tabs button')].find((b) => b.textContent === n).click(), name)
   const said = () => page.evaluate(() => document.querySelector('.ebst-say').textContent)
+  /** (the walk-up takes no Skip in its first second) */
+  const walkedUp = () => page.waitForFunction(() => { window.__bastions.siegeSkip(); return window.__bastions.snapshot().state === 'play' }, null, { polling: 100 })
   const queued = () => page.evaluate(() => window.__bastions.stage4Info().queue !== 'closed')
   const phase = () => page.evaluate(() => document.body.dataset.state)
   /** nothing sticks out sideways, no button is under 44 px, none lies over another */
@@ -164,8 +166,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     await started()
     i = await info()
     say('the AI base is attacked at once', i.fight?.what.side === 'attacker' && await page.evaluate(() => !!window.__bastions.siegeInfo()))
-    await page.evaluate(() => window.__bastions.siegeSkip())
-    await page.waitForFunction(() => window.__bastions.snapshot().state === 'play', null, { polling: 100 })
+    await walkedUp()
     await page.evaluate(() => window.__bastions.pause(true))
     say('a siege cannot be restarted from the pause menu', await page.evaluate(() => document.querySelector('[data-pause="restart"]').hidden && document.querySelector('[data-pause="quit"]').textContent === 'Give up the siege'))
     await page.evaluate(() => { window.__bastions.pause(false); window.__bastions.siegeMatch().end('attacker', 'citadel-captured') })
@@ -183,7 +184,8 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     await click('.ebqs-ai')
     await started()
     say('a defense runs', await page.evaluate(() => window.__bastions.siegeInfo()?.side === 'defender'))
-    await page.evaluate(() => { window.__bastions.skipIntro(); window.__bastions.pauseAction('quit') })
+    await walkedUp()
+    await page.evaluate(() => window.__bastions.pauseAction('quit'))
     const gone = await info()
     say('giving up is a loss', gone.profile.rating.rating < i.profile.rating.rating && gone.profile.rating.lossStreak === 1 && /gave up/.test(await said()), await said())
     await shot('after-loss')

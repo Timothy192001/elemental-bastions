@@ -163,7 +163,8 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
 
   if (PART === 'online') {
     const live = spawn(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', 'server/main.ts'], { cwd: repo, env: { ...env, PORT: '47399', HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'inherit'] })
-    await new Promise((r) => live.stdout.once('data', r))
+    process.on('exit', () => live.kill())
+    await new Promise((r, no) => { live.stdout.once('data', r); live.once('exit', (c) => no(new Error(`the server stopped (${c})`))) })
     const [a, b] = await Promise.all([device({ ...owner('flame'), eb_account: '' }), device(owner('tide', { levels: { 'outer-walls': 7, 'elemental-turrets': 6 } }))])
     await Promise.all([a.up(), b.up()])
     const gate = async (d, side) => {
@@ -191,8 +192,9 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     say('the defender meets the attacker\'s own army', fb.what.side === 'defender' && fb.what.opponent.faction === 'flame' && fb.what.opponent.garrison.length === 3)
     say('both are told that the computer leads it', /computer leads/.test(na) && /computer leads/.test(nb), `${na} / ${nb}`)
     await b.page.context().close()
-    await a.page.evaluate(() => window.__bastions.siegeSkip())
-    await a.until(() => document.body.dataset.state === 'play')
+    // (the walk-up takes no Skip in its first second)
+    const walkedUp = () => a.until(() => { window.__bastions.siegeSkip(); return document.body.dataset.state === 'play' })
+    await walkedUp()
     await a.page.evaluate(() => window.__bastions.advanceSim(12))
     await a.page.waitForTimeout(1500)
     await a.shot('siege')
@@ -207,7 +209,8 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     await gate(a, 'attack')
     await a.until(() => window.__bastions.siegeInfo() && !window.__bastions.loadInfo().up)
     say('a quiet queue ends with an AI base', (await a.base()).fight.what.opponent.id.startsWith('ai-'))
-    await a.page.evaluate(() => { window.__bastions.siegeSkip(); window.__bastions.pauseAction('quit') })
+    await walkedUp()
+    await a.page.evaluate(() => window.__bastions.pauseAction('quit'))
     live.kill()
     await gate(a, 'attack')
     await a.until(() => window.__bastions.stage4Info().queue === 'stopped')

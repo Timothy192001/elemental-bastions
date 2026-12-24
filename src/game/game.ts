@@ -17398,7 +17398,7 @@ export class Game {
         /** The character designer: open it, set a design (the player's fighter changes at once), what it shows and what is worn. */
         openDesigner: () => self.design(),
         /** Elemental Bases: the faction in the save, and whether the Faction Picker is up. */
-        factionInfo: () => ({ faction: loadBasesSave().faction, open: factionPickerOpen() }),
+        factionInfo: () => ({ faction: loadBasesSave().faction, open: factionPickerOpen() || !!document.querySelector('.ebfp-root:not([hidden])') }),
         /** Elemental Bases: open the base ('base'), or one building's screen (army, blacksmith, arena, war-gate), close it, and all it holds. */
         openCity: (faction?: Parameters<typeof city.open>[0], o?: Parameters<typeof city.open>[1]) => city.open(faction, o),
         closeCity: () => city.close(),
