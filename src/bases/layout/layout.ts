@@ -14,7 +14,8 @@ import {
   type Polygon,
   type Rect,
 } from './geometry.ts'
-import { BASE_THEMES, LAYOUT_FACTIONS, type BaseTheme, type LayoutFaction } from './themes.ts'
+import { FACTION_IDS, type FactionId } from '../core/index.ts'
+import { BASE_THEMES, type BaseTheme } from './themes.ts'
 
 export type ZoneId = 'spawn-plaza' | 'marketplace' | 'training-ground' | 'workshop' | 'arena' | 'war-gate' | 'citadel'
 
@@ -105,7 +106,7 @@ export interface CameraBounds extends Rect {
 }
 
 export interface BaseLayout {
-  faction: LayoutFaction
+  faction: FactionId
   seed: number
   theme: Readonly<BaseTheme>
   walls: BaseWalls
@@ -187,8 +188,8 @@ function makeWalls(): BaseWalls {
  * The starter base for a faction. The same faction and seed (a whole number) always give the same base;
  * the seed swaps which side things stand on and nudges their sizes, never the overall plan.
  */
-export function starterBaseLayout(faction: LayoutFaction, seed: number): BaseLayout {
-  const rnd = random(Math.imul(seed, 31) + LAYOUT_FACTIONS.indexOf(faction))
+export function starterBaseLayout(faction: FactionId, seed: number): BaseLayout {
+  const rnd = random(Math.imul(seed, 31) + FACTION_IDS.indexOf(faction))
   const between = (lo: number, hi: number): number => cm(lo + (hi - lo) * rnd())
 
   // Which side (-1 or 1 along x) the front and back pairs stand on.

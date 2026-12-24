@@ -2,9 +2,7 @@
 // robe: cloth, leather and a sash, no armour plate and nothing legendary. The body is made in base-hero.ts.
 
 import type { ElementId } from '../../game/elements.ts'
-
-export type HeroFaction = 'stone' | 'tide' | 'flame' | 'gale'
-export const HERO_FACTIONS: readonly HeroFaction[] = ['stone', 'tide', 'flame', 'gale']
+import { FACTION_IDS, type FactionId } from '../core/index.ts'
 
 /** Linear red, green, blue, as materials hold them. */
 export type Rgb = readonly [number, number, number]
@@ -26,7 +24,7 @@ export interface StarterOutfit {
   hair: Rgb
 }
 
-export const STARTER_OUTFITS: Readonly<Record<HeroFaction, StarterOutfit>> = {
+export const STARTER_OUTFITS: Readonly<Record<FactionId, StarterOutfit>> = {
   stone: {
     id: 'stone-starter', name: 'Quarry Robe', note: 'Undyed hooded robe, brown sash, worn leather bracers and boots.', tier: 'starter',
     element: 'earth', fighter: 'stone', accentCloth: ['wrap'], leaveOff: [], skin: [0.141, 0.054, 0.032], hair: [0.021, 0.015, 0.012],
@@ -98,7 +96,7 @@ export function normalizeCustomization(raw?: unknown): HeroCustomization {
 }
 
 /** An unknown faction gets the hooded Stone hero. */
-export const normalizeFaction = (v: unknown): HeroFaction => HERO_FACTIONS.find((f) => f === v) ?? 'stone'
+export const normalizeFaction = (v: unknown): FactionId => FACTION_IDS.find((f) => f === v) ?? 'stone'
 
 export function linear(hex: number): Rgb {
   const c = (n: number): number => {
@@ -109,7 +107,7 @@ export function linear(hex: number): Rgb {
 }
 
 export interface HeroLook {
-  faction: HeroFaction
+  faction: FactionId
   outfit: StarterOutfit
   custom: HeroCustomization
   /** what the skin and hair pictures are multiplied by (1, 1, 1 = as painted) */

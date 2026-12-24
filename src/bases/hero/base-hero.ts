@@ -11,9 +11,10 @@ import { gameShelf, wearMotion, type LibraryShelf } from '../../game/motion-body
 import { forgeBody, forgeManifest, forgeSources, forgeStatus, forgeWorn, loadForge, onForge } from '../../game/motion-loader.ts'
 import { pickCharacter } from '../../game/motion-cast.ts'
 import { WIND, gustAt } from '../../game/wind.ts'
+import type { FactionId } from '../core/index.ts'
 import { HeroPaint } from './paint.ts'
 import { leaveOff } from './parts.ts'
-import { heroLook, type HeroCustomization, type HeroFaction, type HeroLook } from './starter.ts'
+import { heroLook, type HeroCustomization, type HeroLook } from './starter.ts'
 
 export interface BaseHeroOptions {
   /** the running game's stage, when there is one: the hero then shares its clips instead of working them out again */
@@ -110,7 +111,7 @@ async function clips(): Promise<LibraryShelf | null> {
  * A hero in their faction's starter outfit, coloured by whatever `customization` a save holds (missing or unknown parts
  * keep the fighter's own colours). Never rejects; null when the fighter or its movements could not be loaded.
  */
-export async function createBaseHero(faction: HeroFaction, customization?: Partial<HeroCustomization> | null, options: BaseHeroOptions = {}): Promise<BaseHero | null> {
+export async function createBaseHero(faction: FactionId, customization?: Partial<HeroCustomization> | null, options: BaseHeroOptions = {}): Promise<BaseHero | null> {
   const look = heroLook(faction, customization)
   const { element } = look.outfit
   try {

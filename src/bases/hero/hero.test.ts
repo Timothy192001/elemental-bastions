@@ -5,7 +5,8 @@ import { strandFor } from '../../character/secondary-motion/rig.ts'
 import { styleOf } from '../../character/terms.ts'
 import { HeroPaint } from './paint.ts'
 import { leaveOff, trimIndex } from './parts.ts'
-import { ACCENTS, DEFAULT_CUSTOMIZATION, HAIR_COLORS, HERO_FACTIONS, SKIN_TONES, STARTER_OUTFITS, heroLook, linear, normalizeCustomization, normalizeFaction } from './starter.ts'
+import { FACTION_IDS } from '../core/index.ts'
+import { ACCENTS, DEFAULT_CUSTOMIZATION, HAIR_COLORS, SKIN_TONES, STARTER_OUTFITS, heroLook, linear, normalizeCustomization, normalizeFaction } from './starter.ts'
 
 interface Fs { readFileSync(p: URL): Uint8Array; readdirSync(p: URL): string[] }
 const fs = (await import('node:fs' as string)) as Fs
@@ -17,9 +18,9 @@ function gltf(url: URL): Gltf {
 }
 
 // ---- the four starter outfits, against the fighters' real files
-assert.deepEqual(HERO_FACTIONS, ['stone', 'tide', 'flame', 'gale'])
-assert.equal(new Set(HERO_FACTIONS.map((f) => STARTER_OUTFITS[f].id)).size, 4)
-for (const f of HERO_FACTIONS) {
+assert.deepEqual(Object.keys(STARTER_OUTFITS).sort(), [...FACTION_IDS].sort())
+assert.equal(new Set(FACTION_IDS.map((f) => STARTER_OUTFITS[f].id)).size, 4)
+for (const f of FACTION_IDS) {
   const o = STARTER_OUTFITS[f]
   assert.equal(o.tier, 'starter')
   assert.equal(styleOf(o.element), f, `${f} is that element's style`)
@@ -52,7 +53,7 @@ assert.deepEqual([plain.skinTint, plain.hairTint, plain.accent], [[1, 1, 1], [1,
 const near = (a: number, b: number, m: string): void => assert.ok(Math.abs(a - b) < 1e-6, `${m}: ${a} / ${b}`)
 // the same tone is the same skin on every fighter, however dark their picture
 for (const s of SKIN_TONES.slice(1))
-  for (const f of HERO_FACTIONS) {
+  for (const f of FACTION_IDS) {
     const look = heroLook(f, { skin: s.id })
     look.skinTint.forEach((k, i) => near(k * look.outfit.skin[i], linear(s.hex!)[i], `${f} ${s.id}`))
   }

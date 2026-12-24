@@ -73,6 +73,9 @@ The game today is still “break the three rival cores.” The work from here is
 - **Not checked on a real phone.** The account's transfer code does not carry the progression yet; Online 1v1 does not count.
 - **One wallet with the shop** (`src/progression/purse.ts`): Coins saved in the shop move over once; both spend the same Coins. A match no longer pays the shop's 15 / 35 Coins (and 30 for the day's first win): Coins come from bounties, new ranks and the first match. Shards for wins are as they were.
 
+- **2026-12-24 — Elemental Bases, Stage 1 Wave 2 (branch `claude/eb-stage1-wave2-integration`).** PRs 59, 60, 61, 64, 65, 68 and 70 brought together: base layout, walker, starter hero, Training Ground, Blacksmith, Arena doors, War Gate.
+  - `src/bases/hub/` opens the four building screens with one purse and one set of camps. **Players cannot reach it yet:** no base is drawn, so only the hook `openBase(place)` opens it, and nothing ordered there is saved.
+  - Next: draw the layout with the walker and hero in it; give the save room for camps, forged pieces and the Workshop level; decide which matches the Arena and War Gate start (the hub's host callbacks are empty in the game). Check: `tools/shots/base-hub.cjs`.
 - **2026-12-23 — Elemental Bases, Stage 1 Wave 1 (branch `claude/eb-stage1-wave1-integration`).** PRs 53, 54, 55 and 58 brought together under `src/bases/`; shared types only in `core/`, the picker's bars from the stat table.
   - **First launch** opens on the Faction Picker (also for players who already have an account: nobody has a faction yet); Settings has a **Faction** button to change it. The choice is stored and changes nothing else yet: no mode, side, stat or control.
   - `package.json` had `pretest` twice, so the first of them did not run (`hit-reactions.test.ts`, then the hub's and shop's `test:menu`); all run now. Check: `tools/shots/faction.cjs`.

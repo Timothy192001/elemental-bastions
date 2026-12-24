@@ -1,9 +1,5 @@
 // How each faction dresses its starter base: hints for whoever draws it. No rules read these.
-
-/** The same four ids as Elemental Bases' shared `FactionId`, so either type can be passed. */
-export type LayoutFaction = 'stone' | 'tide' | 'flame' | 'gale'
-
-export const LAYOUT_FACTIONS: readonly LayoutFaction[] = ['stone', 'flame', 'gale', 'tide']
+import type { FactionId } from '../core/index.ts'
 
 export interface BaseTheme {
   /** The base's own name, and those of its two landmarks. */
@@ -20,7 +16,7 @@ export interface BaseTheme {
   palette: { ground: number; wall: number; trim: number; glow: number }
 }
 
-export const BASE_THEMES: Readonly<Record<LayoutFaction, Readonly<BaseTheme>>> = {
+export const BASE_THEMES: Readonly<Record<FactionId, Readonly<BaseTheme>>> = {
   stone: {
     baseName: 'Slatehold Yard',
     citadelName: 'The Plumbstone',

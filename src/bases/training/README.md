@@ -1,6 +1,6 @@
 # Army Training Ground (EB 1.11)
 
-Train a faction's soldiers and watch them drill. Import from `index.ts`. Nothing in the game opens it yet.
+Train a faction's soldiers and watch them drill. Import from `index.ts`. `../hub/` opens it.
 
 - `training.ts` (pure): `SOLDIERS` (two per faction: a guard and a caller), `TRAINING` and `DRILL` (every number),
   `newTrainingGround`, `trainBlock` (why one cannot be queued), `queueTraining`, `cancelTraining`, `tickTraining`,

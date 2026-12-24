@@ -1,10 +1,10 @@
 // Run: node --experimental-strip-types --disable-warning=ExperimentalWarning src/bases/layout/layout.test.ts
 import assert from 'node:assert/strict'
+import { FACTION_IDS } from '../core/index.ts'
 import {
   inPolygon,
   inRect,
   isWalkable,
-  LAYOUT_FACTIONS,
   octagon,
   polygonsOverlap,
   rectPolygon,
@@ -57,7 +57,7 @@ function reached(l: BaseLayout, seen: Set<string>, p: Point): boolean {
 }
 
 const shapes = new Set<string>()
-for (const faction of LAYOUT_FACTIONS) {
+for (const faction of FACTION_IDS) {
   for (let seed = 0; seed < SEEDS; seed++) {
     const l = starterBaseLayout(faction, seed)
     const at = `${faction} ${seed}`
@@ -109,7 +109,7 @@ for (const faction of LAYOUT_FACTIONS) {
     assert.ok(l.camera.minZ > l.walls.inner.minZ && l.camera.maxZ < l.walls.inner.maxZ)
   }
 }
-assert.equal(shapes.size, LAYOUT_FACTIONS.length * SEEDS, 'every faction and seed has its own base')
+assert.equal(shapes.size, FACTION_IDS.length * SEEDS, 'every faction and seed has its own base')
 
 // The reach check can fail: a wall of crates across the market's street cuts the market off.
 {
@@ -125,6 +125,6 @@ assert.equal(shapes.size, LAYOUT_FACTIONS.length * SEEDS, 'every faction and see
 
 // Outside the walls nobody walks, and the names are each faction's own.
 assert.equal(isWalkable(starterBaseLayout('tide', 3), 0, 60), false)
-assert.equal(new Set(LAYOUT_FACTIONS.map((f) => starterBaseLayout(f, 0).theme.baseName)).size, 4)
+assert.equal(new Set(FACTION_IDS.map((f) => starterBaseLayout(f, 0).theme.baseName)).size, 4)
 
 console.log('starter base layout: ok')
