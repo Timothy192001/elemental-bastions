@@ -1,24 +1,4 @@
 where,group,file,found,instead,lines
-on screen,move,src/game/bending-fireair-moves.ts,Air Scooter,Gale Orb,273
-on screen,bend,src/game/bending-input.ts,bend,throw / raise / command / move,272
-on screen,bend,src/game/bending-input.ts,bender,warrior,305
-on screen,bend,src/game/game.ts,Bend,throw / raise / command / move,855
-on screen,bend,src/game/game.ts,bender,warrior,10454
-on screen,bend,src/game/game.ts,bending,elemental arts,855
-on screen,bend,src/game/gamepad.ts,bend,throw / raise / command / move,52
-on screen,move,src/game/kit.ts,Air Scooter,Gale Orb,41
-on screen,move,src/game/kit.ts,Scooter,Orb,48
-on screen,bend,src/game/loadout-panel.ts,Bender,Warrior,86
-on screen,bend,src/game/modes.ts,bending,elemental arts,198
-on screen,bend,src/game/setup-panel.ts,Bending,Elemental arts,105 106 373
-on screen,bend,src/game/setup-panel.ts,bender,warrior,406 423
-on screen,bend,src/game/tutorial.ts,Bend,throw / raise / command / move,245
-on screen,bend,src/game/tutorial.ts,Bending,Elemental arts,230 235
-on screen,bend,src/game/tutorial.ts,bend,throw / raise / command / move,225 230 235 245
-on screen,bend,src/game/tutorial.ts,bending,elemental arts,225 230
-on screen,kingdom,src/hub/modes.ts,Kingdom,city / bastion,50
-on screen,bend,src/hub/modes.ts,bender,warrior,36
-on screen,bend,src/hub/modes.ts,benders,warriors,40
 shipped name,show,public/models/forge/animation-manifest.json,Air bending,Gale arts,66
 shipped name,move,public/models/forge/animation-manifest.json,Air scooter,Gale Orb,2072
 shipped name,move,public/models/forge/animation-manifest.json,Air_Scooter,gale_orb,69 2068
@@ -73,6 +53,8 @@ shipped name,bend,public/models/rigged/bending_anims.glb,bending_anims,wield_ani
 id,bend,server/duel-match.ts,bending,wield,8 9 10 11 12 13
 id,bend,src/audio/combat-events.ts,bending,wield,7 8 9
 id,bend,src/audio/held-events.ts,bending,wield,4
+id,bend,src/bases/siege/hud/lab/index.html,bend,wield,12
+id,bend,src/bases/siege/shield-march/lab/lab.ts,bending,wield,8
 id,bend,src/character/flair.ts,bending,wield,5
 id,bend,src/game/arena-air.ts,bending,wield,5
 id,move,src/game/bend-icons.ts,air-scooter,gale-orb,89
@@ -154,8 +136,8 @@ id,bend,src/game/element-sfx.ts,bend,wield,4
 id,move,src/game/fight-style.ts,air-scooter,gale-orb,53
 id,bend,src/game/fight-style.ts,bending,wield,11
 id,bend,src/game/fracture-map.ts,bending,wield,11
-id,bend,src/game/game.ts,bend,wield,233 348 6168 6207
-id,bend,src/game/game.ts,bending,wield,197 347 349 350 351 352 353 354 15464
+id,bend,src/game/game.ts,bend,wield,237 352 6309 6348
+id,bend,src/game/game.ts,bending,wield,201 351 353 354 355 356 357 358 15647
 id,bend,src/game/heavy-input.ts,bend,wield,62
 id,bend,src/game/hit-feel.ts,bending,wield,10
 id,bend,src/game/input.ts,bending,wield,5
@@ -209,9 +191,9 @@ id,bend,src/net/duel-screen.ts,bending,wield,5 6 10
 id,bend,src/net/duel-view.ts,bending,wield,7 8 9
 id,bend,src/net/input-buffer.ts,bending,wield,8
 id,bend,src/net/protocol.ts,bending,wield,7 8 9
-id,bend,src/style.css,Bending,Wield,618
-id,bend,src/style.css,bender,wield,617
-id,bend,src/style.css,bending,wield,752
+id,bend,src/style.css,Bending,Wield,620
+id,bend,src/style.css,bender,wield,619
+id,bend,src/style.css,bending,wield,754
 code,bend,package.json,bend,wield,19
 code,bend,package.json,bending,wield,19
 code,bend,server/duel-match.ts,BENDING,WIELD,9 250 251
@@ -226,6 +208,14 @@ code,bend,server/duel-match.ts,stepBendAi,stepWieldAi,13 342
 code,bend,src/audio/combat-events.ts,BendFx,WieldFx,8 73 84 87
 code,bend,src/audio/dsp.ts,bend,wield,155 158 160
 code,bend,src/audio/held-events.ts,BendThing,WieldThing,4 25
+code,bend,src/bases/city-details/flora-foliage/surfaces.ts,bend,wield,442 445 451
+code,bend,src/bases/city-details/living-citizens/poses.ts,bend,wield,229 235 243 250 256 260
+code,bend,src/bases/city-details/modular-buildings/surfaces.ts,bend,wield,127 134 136
+code,bend,src/bases/perf/README.md,bends,wield,83
+code,bend,src/bases/perf/lab/bench.cjs,bends,wield,50
+code,bend,src/bases/siege/shield-march/lab/lab.ts,loadBendPack,loadWieldPack,8 100
+code,bend,src/bases/siege/turrets-visuals/rules.ts,bendLimb,wieldLimb,325
+code,bend,src/bases/siege/turrets-visuals/visuals.ts,bendLimb,wieldLimb,15 517 534
 code,bend,src/character/README.md,bending,wield,24
 code,bend,src/character/flair.ts,bend,wield,29
 code,bend,src/combat/hit-reactions/body.ts,bendTo,wieldTo,136 139 196
@@ -535,74 +525,74 @@ code,bend,src/game/fight-style.ts,BendMoveId,WieldMoveId,11 30
 code,bend,src/game/fight-style.ts,bendThink,wieldThink,73
 code,bend,src/game/flip-arc.ts,bend,wield,134 150 152 153 155 156 158 160 162 164 166 169 171 172 174 175 177 179 180 181 182 187 189 190 192 193 195 196 198 199 200 216 248 259 274
 code,bend,src/game/flow.ts,bend,wield,62 95 103 104 105 106 107
-code,bend,src/game/game.ts,BENDING,WIELD,351 9260 9262 10645 11007 11090
-code,bend,src/game/game.ts,BENDS,WIELD,219 6073 6178 6268
-code,bend,src/game/game.ts,BEND_CAM,WIELD_CAM,774 2694 2695 15031 15033 15034 15169 15188 15189
-code,bend,src/game/game.ts,BEND_CLIP,WIELD_CLIP,7 814
-code,bend,src/game/game.ts,BEND_DUST,WIELD_DUST,770 11055
-code,bend,src/game/game.ts,BEND_MOVES,WIELD_MOVES,350 10907 12329
-code,bend,src/game/game.ts,BEND_RIVAL,WIELD_RIVAL,267 15577
-code,bend,src/game/game.ts,BEND_TUNING,WIELD_TUNING,220 6254 6621
-code,bend,src/game/game.ts,BendDevice,WieldDevice,353 10502
-code,bend,src/game/game.ts,BendDir,WieldDir,229 574 589 6177
-code,bend,src/game/game.ts,BendField,WieldField,318 9013
-code,bend,src/game/game.ts,BendFlight,WieldFlight,231 568
-code,bend,src/game/game.ts,BendMove,WieldMove,230 544 569 588 6145 6469 6478
-code,bend,src/game/game.ts,BendMoveId,WieldMoveId,350 10847 17147 17151
-code,bend,src/game/game.ts,BendRunner,WieldRunner,347 1207 10507 10510 10684
-code,bend,src/game/game.ts,BendShot,WieldShot,567 1458 5593 5622 5684 5834 5864 5948 5981 6024 6069 6085 6367 6444
-code,bend,src/game/game.ts,BendStick,WieldStick,347 1208 10544
-code,bend,src/game/game.ts,BendStrike,WieldStrike,347 10784 11042
-code,bend,src/game/game.ts,PendingBend,PendingWield,586 1459 6259
-code,bend,src/game/game.ts,areaBend,areaWield,5010 6226 6249 6469
-code,bend,src/game/game.ts,bend,wield,7647 8972 8973 12329
-code,bend,src/game/game.ts,bendBlow,wieldBlow,10515 11042
-code,bend,src/game/game.ts,bendCd,wieldCd,539 3370 4447 4521 4686 6189 6500 6522 6524 6586 6599 7747 14578 16337
-code,bend,src/game/game.ts,bendDevice,wieldDevice,2447 2764 10502
-code,bend,src/game/game.ts,bendDodged,wieldDodged,10679 10700 10894 13061
-code,bend,src/game/game.ts,bendEl,wieldEl,415 1021 3201 3213 3282 3793 4545 4571 4752 4804 5003 5011 5012 5032 5047 5056 5060 5086 5096 5097 5146 5159 5189 5191 5192 5193 5194 5249 5334 5340 5342 5349 5359 5363 5428 5431 5433 5454 5455 5457 5477 5478 5488 5496 5536 5539 5548 5557 5722 5789 6152 6156 6163 6178 6183 6190 6195 6203 6220 6227 6233 6239 6240 6250 6251 6267 6268 6270 6279 6280 6309 6313 6317 6320 6333 6334 6335 6336 6382 6387 6449 6454 6455 6457 6479 6517 6541 6543 6544 6551 6553 6562 6569 6836 6856 6863 6894 7502 7574 7650 7652 7668 8477 8480 8612 8616 8626 8627 8628 8793 8927 8934 9037 9043 9050 9055 9102 9230 9258 9292 9293 9302 9352 9355 9414 9517 9608 9612 9613 9739 9767 9780 9809 9848 9877 9879 9898 9920 9990 10087 10134 10150 10571 10657 10660 10662 10701 10702 10814 10821 10886 10888 10909 10922 11087 11346 11347 11460 11468 11473 11480 11541 11551 11602 11605 11606 11652 11653 11784 11953 12079 12089 12733 12771 12831 12834 12845 12959 13014 13026 13066 13073 13115 13138 13149 13163 13171 13173 13236 13265 13314 13343 13457 13465 13509 13512 13520 13588 13614 13697 13735 13737 13768 13775 13781 13817 13819 13873 13900 14575 14581 14610 15140 15885 15909 15914 16228 16528 16536 16806 17277 17278 17282 18135 18203
-code,bend,src/game/game.ts,bendField,wieldField,2498 4466 8962 9013
-code,bend,src/game/game.ts,bendGuide,wieldGuide,353 2447
-code,bend,src/game/game.ts,bendHint,wieldHint,353 2764
-code,bend,src/game/game.ts,bendHits,wieldHits,6331 6367
-code,bend,src/game/game.ts,bendHurt,wieldHurt,6384 6461 6473 6478
-code,bend,src/game/game.ts,bendImpact,wieldImpact,6332 6374 6395 6418 6429 6438 6444
-code,bend,src/game/game.ts,bendInfo,wieldInfo,16330
-code,bend,src/game/game.ts,bendInstead,wieldInstead,10716 10847
-code,bend,src/game/game.ts,bendKit,wieldKit,353 2409 2410 2414 10448
-code,bend,src/game/game.ts,bendLift,wieldLift,1211 2696 15034 15077 15164
-code,bend,src/game/game.ts,bendLook,wieldLook,6145 6280
-code,bend,src/game/game.ts,bendMats,wieldMats,1482 6136 6139
-code,bend,src/game/game.ts,bendMove,wieldMove,4561 10537
-code,bend,src/game/game.ts,bendPose,wieldPose,354 7642
-code,bend,src/game/game.ts,bendPunch,wieldPunch,1209 2696 10561 10639 10641 10643 10644 10651 10652 10899 11002 11004 11005 11006 11023 11027 11030
-code,bend,src/game/game.ts,bendPunchWas,wieldPunchWas,1210 10639 10640 11002 11003
-code,bend,src/game/game.ts,bendRange,wieldRange,6504
-code,bend,src/game/game.ts,bendShots,wieldShots,1458 6284 6303 6304 6340 6630 6632 8477 8869 16333
-code,bend,src/game/game.ts,bendStick,wieldStick,1208 10548 10875
-code,bend,src/game/game.ts,bendStops,wieldStops,10707 10776
-code,bend,src/game/game.ts,bendThink,wieldThink,6502 6587 6601
-code,bend,src/game/game.ts,bendThinkT,wieldThinkT,545 3374 6499 6500 6502
-code,bend,src/game/game.ts,bendWear,wieldWear,15472 15573 15577
-code,bend,src/game/game.ts,bender,wield,2698
-code,bend,src/game/game.ts,benders,wield,3816
-code,bend,src/game/game.ts,bending,wield,1207 1677 1805 2079 2447 2763 3012 3416 3420 3485 5002 5438 7641 7644 7645 7647 7649 8476 9037 10380 10508 10510 10524 10525 10538 10685 10695 11047 12294 12333 12984 15025 15033 15069 15155 15669 15690 15799 15886 16361 17144 17148 17152 17156
-code,bend,src/game/game.ts,bends,wield,2692 2694 2695 2718 2720 2723 2734 15025 15026 15069 15070 15073 15088 15103
-code,bend,src/game/game.ts,botBend,botWield,4915 6498
-code,bend,src/game/game.ts,botBendAt,botWieldAt,6523 6530 6533
-code,bend,src/game/game.ts,botBendChoice,botWieldChoice,221 6559
-code,bend,src/game/game.ts,castBend,castWield,4716 6177 6564
-code,bend,src/game/game.ts,clearBends,clearWield,3017 6629
-code,bend,src/game/game.ts,fireBend,fireWield,6259 6300
-code,bend,src/game/game.ts,freeBendLook,freeWieldLook,6339 6345 6387
-code,bend,src/game/game.ts,makeBending,makeWield,10325 10507 10703 15321 15463
-code,bend,src/game/game.ts,normalizeBender,normalizeWield,402 2698
-code,bend,src/game/game.ts,openBend,openWield,2447 3420 3915 4466 4479 4564 4936 6372 7731 9147 10684 10863 11973 12792 14029 14160
-code,bend,src/game/game.ts,openBending,openWield,17163
-code,bend,src/game/game.ts,pairBend,pairWield,3002 3422 3424 4560 5177 8626 9037 10367 10414 10694 11753 12294 15683 15754 16246
-code,bend,src/game/game.ts,pendingBends,pendingWield,1459 6224 6289 6290 6299 6631 6633 16334
-code,bend,src/game/game.ts,preloadBending,preloadWield,2793 15269 15330 15460 15468 15570
-code,bend,src/game/game.ts,updateBends,updateWield,3490 6288
+code,bend,src/game/game.ts,BENDING,WIELD,355 9415 9417 10800 11184 11267
+code,bend,src/game/game.ts,BENDS,WIELD,223 6214 6319 6409
+code,bend,src/game/game.ts,BEND_CAM,WIELD_CAM,780 2746 2747 15217 15219 15220 15355 15374 15375
+code,bend,src/game/game.ts,BEND_CLIP,WIELD_CLIP,7 820
+code,bend,src/game/game.ts,BEND_DUST,WIELD_DUST,776 11232
+code,bend,src/game/game.ts,BEND_MOVES,WIELD_MOVES,354 11022 11084 12508
+code,bend,src/game/game.ts,BEND_RIVAL,WIELD_RIVAL,271 15761
+code,bend,src/game/game.ts,BEND_TUNING,WIELD_TUNING,224 6395 6762
+code,bend,src/game/game.ts,BendDevice,WieldDevice,357 10657
+code,bend,src/game/game.ts,BendDir,WieldDir,233 578 593 6318
+code,bend,src/game/game.ts,BendField,WieldField,322 9155
+code,bend,src/game/game.ts,BendFlight,WieldFlight,235 572
+code,bend,src/game/game.ts,BendMove,WieldMove,234 548 573 592 6286 6610 6619
+code,bend,src/game/game.ts,BendMoveId,WieldMoveId,354 11017 17343 17347
+code,bend,src/game/game.ts,BendRunner,WieldRunner,351 1213 10662 10665 10839
+code,bend,src/game/game.ts,BendShot,WieldShot,571 1464 5734 5763 5825 5975 6005 6089 6122 6165 6210 6226 6508 6585
+code,bend,src/game/game.ts,BendStick,WieldStick,351 1214 10699
+code,bend,src/game/game.ts,BendStrike,WieldStrike,351 10945 11219
+code,bend,src/game/game.ts,PendingBend,PendingWield,590 1465 6400
+code,bend,src/game/game.ts,areaBend,areaWield,5151 6367 6390 6610
+code,bend,src/game/game.ts,bend,wield,7788 9114 9115 12508
+code,bend,src/game/game.ts,bendBlow,wieldBlow,10670 11219
+code,bend,src/game/game.ts,bendCd,wieldCd,543 3510 4588 4662 4827 6330 6641 6663 6665 6727 6740 7889 14764 16533
+code,bend,src/game/game.ts,bendDevice,wieldDevice,2491 2825 10657
+code,bend,src/game/game.ts,bendDodged,wieldDodged,10834 10855 11071 13247
+code,bend,src/game/game.ts,bendEl,wieldEl,419 1027 3341 3353 3422 3934 4686 4712 4893 4945 5144 5152 5153 5173 5188 5197 5201 5227 5237 5238 5287 5300 5330 5332 5333 5334 5335 5390 5475 5481 5483 5490 5500 5504 5569 5572 5574 5595 5596 5598 5618 5619 5629 5637 5677 5680 5689 5698 5863 5930 6293 6297 6304 6319 6324 6331 6336 6344 6361 6368 6374 6380 6381 6391 6392 6408 6409 6411 6420 6421 6450 6454 6458 6461 6474 6475 6476 6477 6523 6528 6590 6595 6596 6598 6620 6658 6682 6684 6685 6692 6694 6703 6710 6977 6997 7004 7035 7643 7715 7791 7793 7809 8619 8622 8754 8758 8768 8769 8770 8935 9069 9076 9179 9185 9192 9197 9244 9252 9385 9413 9447 9448 9457 9507 9510 9569 9672 9763 9767 9768 9894 9922 9935 9964 10003 10032 10034 10053 10075 10145 10242 10289 10305 10726 10812 10815 10817 10856 10857 10953 10984 10991 11063 11065 11086 11099 11264 11523 11524 11637 11645 11650 11657 11718 11728 11779 11782 11783 11829 11830 11963 12132 12258 12268 12919 12957 13017 13020 13031 13145 13200 13212 13252 13259 13301 13324 13335 13349 13357 13359 13422 13451 13500 13529 13643 13651 13695 13698 13706 13774 13800 13883 13921 13923 13954 13961 13967 14003 14005 14059 14086 14761 14767 14796 15326 16076 16100 16105 16424 16724 16732 17002 17491 17492 17496 18349 18417
+code,bend,src/game/game.ts,bendField,wieldField,2550 4607 9104 9155
+code,bend,src/game/game.ts,bendGuide,wieldGuide,357 2491
+code,bend,src/game/game.ts,bendHint,wieldHint,357 2825
+code,bend,src/game/game.ts,bendHits,wieldHits,6472 6508
+code,bend,src/game/game.ts,bendHurt,wieldHurt,6525 6602 6614 6619
+code,bend,src/game/game.ts,bendImpact,wieldImpact,6473 6515 6536 6559 6570 6579 6585
+code,bend,src/game/game.ts,bendInfo,wieldInfo,16526
+code,bend,src/game/game.ts,bendInstead,wieldInstead,10871 11017
+code,bend,src/game/game.ts,bendKit,wieldKit,357 2453 2454 2458 10603
+code,bend,src/game/game.ts,bendLift,wieldLift,1217 2748 15220 15263 15350
+code,bend,src/game/game.ts,bendLook,wieldLook,6286 6421
+code,bend,src/game/game.ts,bendMats,wieldMats,1488 6277 6280
+code,bend,src/game/game.ts,bendMove,wieldMove,4702 10692
+code,bend,src/game/game.ts,bendPose,wieldPose,358 7783
+code,bend,src/game/game.ts,bendPunch,wieldPunch,1215 2748 10716 10794 10796 10798 10799 10806 10807 11076 11179 11181 11182 11183 11200 11204 11207
+code,bend,src/game/game.ts,bendPunchWas,wieldPunchWas,1216 10794 10795 11179 11180
+code,bend,src/game/game.ts,bendRange,wieldRange,6645
+code,bend,src/game/game.ts,bendShots,wieldShots,1464 6425 6444 6445 6481 6771 6773 8619 9011 16529
+code,bend,src/game/game.ts,bendStick,wieldStick,1214 10703 11052
+code,bend,src/game/game.ts,bendStops,wieldStops,10862 10937
+code,bend,src/game/game.ts,bendThink,wieldThink,6643 6728 6742
+code,bend,src/game/game.ts,bendThinkT,wieldThinkT,549 3514 6640 6641 6643
+code,bend,src/game/game.ts,bendWear,wieldWear,15655 15757 15761
+code,bend,src/game/game.ts,bender,wield,2750
+code,bend,src/game/game.ts,benders,wield,3957
+code,bend,src/game/game.ts,bending,wield,1213 1683 1811 2119 2491 2824 3152 3556 3560 3626 5143 5579 7782 7785 7786 7788 7790 8618 9179 10535 10663 10665 10679 10680 10693 10840 10850 11224 12473 12513 13170 15211 15219 15255 15341 15853 15874 15983 16077 16557 17340 17344 17348 17352
+code,bend,src/game/game.ts,bends,wield,2744 2746 2747 2771 2773 2776 2793 15211 15212 15255 15256 15259 15274 15289
+code,bend,src/game/game.ts,botBend,botWield,5056 6639
+code,bend,src/game/game.ts,botBendAt,botWieldAt,6664 6671 6674
+code,bend,src/game/game.ts,botBendChoice,botWieldChoice,225 6700
+code,bend,src/game/game.ts,castBend,castWield,4857 6318 6705
+code,bend,src/game/game.ts,clearBends,clearWield,3157 6770
+code,bend,src/game/game.ts,fireBend,fireWield,6400 6441
+code,bend,src/game/game.ts,freeBendLook,freeWieldLook,6480 6486 6528
+code,bend,src/game/game.ts,makeBending,makeWield,10480 10662 10858 15507 15646
+code,bend,src/game/game.ts,normalizeBender,normalizeWield,406 2750
+code,bend,src/game/game.ts,openBend,openWield,2491 3115 3560 4056 4607 4620 4705 5077 6513 7873 9297 10839 11040 12152 12978 14215 14346
+code,bend,src/game/game.ts,openBending,openWield,17359
+code,bend,src/game/game.ts,pairBend,pairWield,3084 3562 3564 4701 5318 8768 9179 10522 10569 10849 11930 12473 15867 15938 16442
+code,bend,src/game/game.ts,pendingBends,pendingWield,1465 6365 6430 6431 6440 6772 6774 16530
+code,bend,src/game/game.ts,preloadBending,preloadWield,2854 15455 15516 15643 15651 15754
+code,bend,src/game/game.ts,updateBends,updateWield,3631 6429
 code,bend,src/game/harmonist.ts,BENDER_NAMES,WIELD_NAMES,17
 code,bend,src/game/harmonist.ts,BENDER_NOTES,WIELD_NOTES,18
 code,bend,src/game/harmonist.ts,BENDER_ORDER,WIELD_ORDER,16
@@ -758,6 +748,17 @@ comment,bend,src/audio/combat-events.ts,bending,elemental arts,72
 comment,bend,src/audio/dsp.ts,bending,elemental arts,57
 comment,bend,src/audio/foley-sounds.ts,bending,elemental arts,20
 comment,bend,src/audio/held-events.ts,bending,elemental arts,24
+comment,plain,src/bases/city-details/district-composer/blueprints.ts,bend,throw / raise / command / move (leave it where something really curves),223
+comment,plain,src/bases/city-details/flora-foliage/materials.ts,bend,throw / raise / command / move (leave it where something really curves),1
+comment,plain,src/bases/city-details/flora-foliage/theme.ts,bend,throw / raise / command / move (leave it where something really curves),23
+comment,plain,src/bases/city-details/ground-cobbles-paths/kit.ts,bends,throw / raise / command / move (leave it where something really curves),281 285
+comment,plain,src/bases/city-details/lighting-atmosphere/effects.ts,bend,throw / raise / command / move (leave it where something really curves),275 276
+comment,plain,src/bases/city-details/living-citizens/rig.ts,bend,throw / raise / command / move (leave it where something really curves),2
+comment,plain,src/bases/city-details/modular-buildings/mesh-kit.ts,bend,throw / raise / command / move (leave it where something really curves),280
+comment,plain,src/bases/city-details/street-props/mesh-kit.ts,bends,throw / raise / command / move (leave it where something really curves),504
+comment,plain,src/bases/siege/shield-march-visuals/shaders.ts,bends,throw / raise / command / move (leave it where something really curves),3
+comment,plain,src/bases/siege/turrets-visuals/rules.ts,Bends,throw / raise / command / move (leave it where something really curves),320
+comment,plain,src/bases/siege/turrets-visuals/visuals.ts,bends,throw / raise / command / move (leave it where something really curves),146
 comment,plain,src/bases/training/training.ts,bends,throw / raise / command / move (leave it where something really curves),5
 comment,plain,src/combat/hit-reactions/body.ts,Bend,throw / raise / command / move (leave it where something really curves),195
 comment,plain,src/combat/hit-reactions/body.ts,bends,throw / raise / command / move (leave it where something really curves),13 175
@@ -892,19 +893,19 @@ comment,bend,src/game/fist-visuals.ts,bending,elemental arts,7
 comment,plain,src/game/flip-arc.ts,bend,throw / raise / command / move (leave it where something really curves),36 126 272
 comment,bend,src/game/flow.ts,bending,elemental arts,61
 comment,plain,src/game/fortress-visuals.ts,bends,throw / raise / command / move (leave it where something really curves),32
-comment,bend,src/game/game.ts,Bending,Elemental arts,536 813 926 964 1457 5310 6133 9245 12723 12839
-comment,show,src/game/game.ts,Earth bending,Stone arts,6204
-comment,plain,src/game/game.ts,bend,throw / raise / command / move (leave it where something really curves),546 558 957 4669 4684 9783 10693 11677
-comment,bend,src/game/game.ts,bendCd,wieldCd,6521
-comment,bend,src/game/game.ts,bendImpact,wieldImpact,6194
-comment,bend,src/game/game.ts,bendLift,wieldLift,1205
-comment,bend,src/game/game.ts,bendPunch,wieldPunch,1205
-comment,bend,src/game/game.ts,bender,warrior,3075 5436
-comment,bend,src/game/game.ts,benders,warriors,3801 3974
-comment,bend,src/game/game.ts,bending,elemental arts,346 683 728 1205 2723 3417 3419 4641 6490 7640 8856 8931 9012 9146 10321 10499 10671 10683 15154 15459 15462 17142 17272
-comment,plain,src/game/game.ts,bends,throw / raise / command / move (leave it where something really curves),413 13771 14404
-comment,bend,src/game/game.ts,fireBend,fireWield,6194
-comment,bend,src/game/game.ts,openBending,openWield,10673
+comment,bend,src/game/game.ts,Bending,Elemental arts,540 819 932 970 1463 5451 6274 9400 12909 13025
+comment,show,src/game/game.ts,Earth bending,Stone arts,6345
+comment,plain,src/game/game.ts,bend,throw / raise / command / move (leave it where something really curves),550 562 963 4810 4825 9938 10848 11854
+comment,bend,src/game/game.ts,bendCd,wieldCd,6662
+comment,bend,src/game/game.ts,bendImpact,wieldImpact,6335
+comment,bend,src/game/game.ts,bendLift,wieldLift,1211
+comment,bend,src/game/game.ts,bendPunch,wieldPunch,1211
+comment,bend,src/game/game.ts,bender,warrior,3215 5577
+comment,bend,src/game/game.ts,benders,warriors,3942 4115
+comment,bend,src/game/game.ts,bending,elemental arts,350 687 734 1211 2776 3557 3559 4782 6631 7781 8998 9073 9154 9296 10476 10654 10826 10838 15340 15642 15645 17338 17486
+comment,plain,src/game/game.ts,bends,throw / raise / command / move (leave it where something really curves),417 13957 14590
+comment,bend,src/game/game.ts,fireBend,fireWield,6335
+comment,bend,src/game/game.ts,openBending,openWield,10828
 comment,plain,src/game/ground-decals.ts,bends,throw / raise / command / move (leave it where something really curves),149
 comment,plain,src/game/ground-fracture.ts,bends,throw / raise / command / move (leave it where something really curves),121
 comment,plain,src/game/hand-pose.ts,bend,throw / raise / command / move (leave it where something really curves),5 66 85
@@ -1042,69 +1043,69 @@ tools and papers,plain,.claude/skills/phone-game-builder/references/pitfalls.md,
 tools and papers,plain,.claude/skills/phone-game-builder/references/reuse-kit.md,bend,throw / raise / command / move (leave it where something really curves),44
 tools and papers,bend,.claude/skills/phone-game-builder/scripts/harvest.py,bending,elemental arts,67
 tools and papers,move,CLAUDE.md,Air Scooter,Gale Orb,81
-tools and papers,show,CLAUDE.md,Avatar-style,"take out (say ""four elements"" or name the element)",243
-tools and papers,bend,CLAUDE.md,BENDER,WARRIOR,293 326
-tools and papers,bend,CLAUDE.md,BENDING,Elemental arts,245
-tools and papers,bend,CLAUDE.md,BEND_AI,WIELD_AI,257
+tools and papers,show,CLAUDE.md,Avatar-style,"take out (say ""four elements"" or name the element)",256
+tools and papers,bend,CLAUDE.md,BENDER,WARRIOR,306 339
+tools and papers,bend,CLAUDE.md,BENDING,Elemental arts,258
+tools and papers,bend,CLAUDE.md,BEND_AI,WIELD_AI,270
 tools and papers,bend,CLAUDE.md,BEND_CLIP,WIELD_CLIP,126
-tools and papers,bend,CLAUDE.md,BEND_FOLLOW,WIELD_FOLLOW,254
-tools and papers,bend,CLAUDE.md,BEND_KITS,WIELD_KITS,243 253
-tools and papers,bend,CLAUDE.md,BEND_MOVES,WIELD_MOVES,244 253
-tools and papers,bend,CLAUDE.md,BEND_ORDER,WIELD_ORDER,244 253
-tools and papers,bend,CLAUDE.md,BEND_RIVAL,WIELD_RIVAL,243
-tools and papers,bend,CLAUDE.md,BendEarthVisuals,WieldEarthVisuals,259
-tools and papers,bend,CLAUDE.md,BendFlowVisuals,WieldFlowVisuals,263
-tools and papers,bend,CLAUDE.md,BendHud,WieldHud,274
-tools and papers,bend,CLAUDE.md,BendInput,WieldInput,274
-tools and papers,bend,CLAUDE.md,BendLook,WieldLook,252 253
-tools and papers,bend,CLAUDE.md,BendPlan,WieldPlan,244 290
-tools and papers,bend,CLAUDE.md,BendRunner,WieldRunner,258 269
-tools and papers,bend,CLAUDE.md,BendShot,WieldShot,164 231
-tools and papers,bend,CLAUDE.md,BendSignatureVisuals,WieldSignatureVisuals,253
-tools and papers,bend,CLAUDE.md,BendStance,WieldStance,244
-tools and papers,bend,CLAUDE.md,BendThing,WieldThing,253
-tools and papers,bend,CLAUDE.md,BendWaterVisuals,WieldWaterVisuals,260
-tools and papers,bend,CLAUDE.md,BendWorld,WieldWorld,246 255 260 262
+tools and papers,bend,CLAUDE.md,BEND_FOLLOW,WIELD_FOLLOW,267
+tools and papers,bend,CLAUDE.md,BEND_KITS,WIELD_KITS,256 266
+tools and papers,bend,CLAUDE.md,BEND_MOVES,WIELD_MOVES,257 266
+tools and papers,bend,CLAUDE.md,BEND_ORDER,WIELD_ORDER,257 266
+tools and papers,bend,CLAUDE.md,BEND_RIVAL,WIELD_RIVAL,256
+tools and papers,bend,CLAUDE.md,BendEarthVisuals,WieldEarthVisuals,272
+tools and papers,bend,CLAUDE.md,BendFlowVisuals,WieldFlowVisuals,276
+tools and papers,bend,CLAUDE.md,BendHud,WieldHud,287
+tools and papers,bend,CLAUDE.md,BendInput,WieldInput,287
+tools and papers,bend,CLAUDE.md,BendLook,WieldLook,265 266
+tools and papers,bend,CLAUDE.md,BendPlan,WieldPlan,257 303
+tools and papers,bend,CLAUDE.md,BendRunner,WieldRunner,271 282
+tools and papers,bend,CLAUDE.md,BendShot,WieldShot,177 244
+tools and papers,bend,CLAUDE.md,BendSignatureVisuals,WieldSignatureVisuals,266
+tools and papers,bend,CLAUDE.md,BendStance,WieldStance,257
+tools and papers,bend,CLAUDE.md,BendThing,WieldThing,266
+tools and papers,bend,CLAUDE.md,BendWaterVisuals,WieldWaterVisuals,273
+tools and papers,bend,CLAUDE.md,BendWorld,WieldWorld,259 268 273 275
 tools and papers,bend,CLAUDE.md,BenderKind,WieldKind,85
 tools and papers,bend,CLAUDE.md,Bending,Elemental arts,85 90
 tools and papers,move,CLAUDE.md,Scooter,Orb,82
-tools and papers,plain,CLAUDE.md,bend,throw / raise / command / move (leave it where something really curves),51 102 242 248 283 491
-tools and papers,bend,CLAUDE.md,bendBlow,wieldBlow,243
+tools and papers,plain,CLAUDE.md,bend,throw / raise / command / move (leave it where something really curves),51 102 255 261 296 510
+tools and papers,bend,CLAUDE.md,bendBlow,wieldBlow,256
 tools and papers,bend,CLAUDE.md,bendClip,wieldClip,126
-tools and papers,bend,CLAUDE.md,bendCues,wieldCues,258
-tools and papers,bend,CLAUDE.md,bendDevice,wieldDevice,243
+tools and papers,bend,CLAUDE.md,bendCues,wieldCues,271
+tools and papers,bend,CLAUDE.md,bendDevice,wieldDevice,256
 tools and papers,bend,CLAUDE.md,bendEl,wieldEl,85
 tools and papers,bend,CLAUDE.md,bendField,wieldField,53
-tools and papers,bend,CLAUDE.md,bendGuide,wieldGuide,274
-tools and papers,bend,CLAUDE.md,bendHits,wieldHits,372
-tools and papers,bend,CLAUDE.md,bendHurt,wieldHurt,296
-tools and papers,bend,CLAUDE.md,bendImpact,wieldImpact,164 238
-tools and papers,bend,CLAUDE.md,bendInstead,wieldInstead,246
-tools and papers,bend,CLAUDE.md,bendMove,wieldMove,243
-tools and papers,bend,CLAUDE.md,bendPose,wieldPose,279
-tools and papers,bend,CLAUDE.md,bendStops,wieldStops,246
+tools and papers,bend,CLAUDE.md,bendGuide,wieldGuide,287
+tools and papers,bend,CLAUDE.md,bendHits,wieldHits,385
+tools and papers,bend,CLAUDE.md,bendHurt,wieldHurt,309
+tools and papers,bend,CLAUDE.md,bendImpact,wieldImpact,177 251
+tools and papers,bend,CLAUDE.md,bendInstead,wieldInstead,166 259
+tools and papers,bend,CLAUDE.md,bendMove,wieldMove,256
+tools and papers,bend,CLAUDE.md,bendPose,wieldPose,292
+tools and papers,bend,CLAUDE.md,bendStops,wieldStops,259
 tools and papers,bend,CLAUDE.md,bendThink,wieldThink,80
-tools and papers,bend,CLAUDE.md,bend_pack,wield_pack,279
-tools and papers,bend,CLAUDE.md,bender,warrior,85 250 253 275 496
-tools and papers,bend,CLAUDE.md,benders,warriors,117 121 122 246
-tools and papers,bend,CLAUDE.md,bending,elemental arts,27 52 53 84 94 109 161 195 199 204 244 245 246 249 251 252 253 254 255 256 257 258 259 260 261 262 263 264 267 268 269 274 277 279 285 291 294 372 395 461
-tools and papers,bend,CLAUDE.md,bending_anims,wield_anims,279
-tools and papers,plain,CLAUDE.md,bends,throw / raise / command / move (leave it where something really curves),229 284 298 300
-tools and papers,bend,CLAUDE.md,botBend,botWield,80 82 92 241 368
-tools and papers,bend,CLAUDE.md,botBendAt,botWieldAt,241
-tools and papers,bend,CLAUDE.md,castBend,castWield,164 368 372
-tools and papers,bend,CLAUDE.md,fireBend,fireWield,164
-tools and papers,bend,CLAUDE.md,freeBendLook,freeWieldLook,231
-tools and papers,bend,CLAUDE.md,makeBending,makeWield,243
-tools and papers,show,CLAUDE.md,nation,city / bastion,313
-tools and papers,show,CLAUDE.md,nation's,city / bastion,313
-tools and papers,bend,CLAUDE.md,openBend,openWield,246
-tools and papers,bend,CLAUDE.md,openBending,openWield,246
-tools and papers,bend,CLAUDE.md,pairBend,pairWield,246
-tools and papers,bend,CLAUDE.md,stepBend,stepWield,245
-tools and papers,bend,CLAUDE.md,stepBendWorld,stepWieldWorld,255
-tools and papers,bend,CLAUDE.md,updateBends,updateWield,65 231 296 372
-tools and papers,show,CLAUDE.md,water bender,Tide warrior,281
+tools and papers,bend,CLAUDE.md,bend_pack,wield_pack,292
+tools and papers,bend,CLAUDE.md,bender,warrior,85 263 266 288 515
+tools and papers,bend,CLAUDE.md,benders,warriors,117 121 122 259
+tools and papers,bend,CLAUDE.md,bending,elemental arts,27 52 53 84 94 109 174 208 212 217 257 258 259 262 264 265 266 267 268 269 270 271 272 273 274 275 276 277 280 281 282 287 290 292 298 304 307 385 408 477
+tools and papers,bend,CLAUDE.md,bending_anims,wield_anims,292
+tools and papers,plain,CLAUDE.md,bends,throw / raise / command / move (leave it where something really curves),242 297 311 313
+tools and papers,bend,CLAUDE.md,botBend,botWield,80 82 92 254 381
+tools and papers,bend,CLAUDE.md,botBendAt,botWieldAt,254
+tools and papers,bend,CLAUDE.md,castBend,castWield,177 381 385
+tools and papers,bend,CLAUDE.md,fireBend,fireWield,177
+tools and papers,bend,CLAUDE.md,freeBendLook,freeWieldLook,244
+tools and papers,bend,CLAUDE.md,makeBending,makeWield,256
+tools and papers,show,CLAUDE.md,nation,city / bastion,326
+tools and papers,show,CLAUDE.md,nation's,city / bastion,326
+tools and papers,bend,CLAUDE.md,openBend,openWield,259
+tools and papers,bend,CLAUDE.md,openBending,openWield,259
+tools and papers,bend,CLAUDE.md,pairBend,pairWield,259
+tools and papers,bend,CLAUDE.md,stepBend,stepWield,258
+tools and papers,bend,CLAUDE.md,stepBendWorld,stepWieldWorld,268
+tools and papers,bend,CLAUDE.md,updateBends,updateWield,65 244 309 385
+tools and papers,show,CLAUDE.md,water bender,Tide warrior,294
 tools and papers,game,COMBAT_MASTER_PROMPT.md,Absolver,say the rule without the name,9 80
 tools and papers,show,COMBAT_MASTER_PROMPT.md,Avatar,"take out (say ""four elements"" or name the element)",9
 tools and papers,game,COMBAT_MASTER_PROMPT.md,Battlefront,say the rule without the name,13
@@ -1155,39 +1156,39 @@ tools and papers,plain,ELEMENTAL_BASTIONS_MASTER_PLAN.md,bend,throw / raise / co
 tools and papers,bend,ELEMENTAL_BASTIONS_MASTER_PLAN.md,benders,warriors,46
 tools and papers,bend,ELEMENTAL_BASTIONS_MASTER_PLAN.md,bending,elemental arts,592
 tools and papers,plain,ELEMENTAL_BASTIONS_MASTER_PLAN.md,bends,throw / raise / command / move (leave it where something really curves),59 150 277 682 701
-tools and papers,move,HANDOFF.md,Air Scooter,Gale Orb,575
-tools and papers,bend,HANDOFF.md,BEND_KITS,WIELD_KITS,203
-tools and papers,game,HANDOFF.md,Battlefield,say the rule without the name,666
-tools and papers,bend,HANDOFF.md,BendShot,WieldShot,874
-tools and papers,bend,HANDOFF.md,Bending,Elemental arts,255 564 573 574 598 1284 1306
-tools and papers,show,HANDOFF.md,Earth Kingdom,Stone city,383
-tools and papers,game,HANDOFF.md,Ghost of Tsushima,say the rule without the name,1313
-tools and papers,game,HANDOFF.md,Overwatch,say the rule without the name,666
-tools and papers,move,HANDOFF.md,Scooter,Orb,559 577
-tools and papers,show,HANDOFF.md,air bending,Gale arts,1288
-tools and papers,show,HANDOFF.md,air temple,slim towers under cone roofs,681
-tools and papers,plain,HANDOFF.md,bend,throw / raise / command / move (leave it where something really curves),114 285 333 334 384 706 847 965 1042 1051 1124 1134 1152 1154 1244 1272 1322 1345
-tools and papers,bend,HANDOFF.md,bendEl,wieldEl,576 600 602
-tools and papers,bend,HANDOFF.md,bendHits,wieldHits,405
-tools and papers,bend,HANDOFF.md,bendHurt,wieldHurt,576
-tools and papers,bend,HANDOFF.md,bendImpact,wieldImpact,874 933
-tools and papers,bend,HANDOFF.md,bendInfo,wieldInfo,1310
-tools and papers,bend,HANDOFF.md,bendLook,wieldLook,768
-tools and papers,bend,HANDOFF.md,bendThink,wieldThink,639
-tools and papers,bend,HANDOFF.md,bender,warrior,27 171 176 203 249 256 472 499 509 511 541 598 605
-tools and papers,bend,HANDOFF.md,benders,warriors,27 55 134 386 403 404 597 605
-tools and papers,bend,HANDOFF.md,bending,elemental arts,55 112 115 126 135 187 195 203 204 207 214 242 245 257 282 404 541 573 690 722 785 844 845 864 871 903 927 931 1233 1281 1284 1300 1304 1307 1376
-tools and papers,plain,HANDOFF.md,bends,throw / raise / command / move (leave it where something really curves),251 544 634 637 669 721 749 837 860 959 1116 1146 1163 1218 1323
-tools and papers,bend,HANDOFF.md,botBend,botWield,558 852
-tools and papers,bend,HANDOFF.md,botBendChoice,botWieldChoice,1308
-tools and papers,bend,HANDOFF.md,castBend,castWield,768 874
-tools and papers,show,HANDOFF.md,fire bends,Flame moves,839
-tools and papers,bend,HANDOFF.md,fireBend,fireWield,874
-tools and papers,show,HANDOFF.md,nation's,city / bastion,683
-tools and papers,bend,HANDOFF.md,normalizeBender,normalizeWield,598
-tools and papers,move,HANDOFF.md,scooter,Orb,558
-tools and papers,show,HANDOFF.md,water bender,Tide warrior,249 256
-tools and papers,show,HANDOFF.md,water bends,Tide moves,827
+tools and papers,move,HANDOFF.md,Air Scooter,Gale Orb,587
+tools and papers,bend,HANDOFF.md,BEND_KITS,WIELD_KITS,215
+tools and papers,game,HANDOFF.md,Battlefield,say the rule without the name,678
+tools and papers,bend,HANDOFF.md,BendShot,WieldShot,886
+tools and papers,bend,HANDOFF.md,Bending,Elemental arts,267 576 585 586 610 1296 1318
+tools and papers,show,HANDOFF.md,Earth Kingdom,Stone city,395
+tools and papers,game,HANDOFF.md,Ghost of Tsushima,say the rule without the name,1325
+tools and papers,game,HANDOFF.md,Overwatch,say the rule without the name,678
+tools and papers,move,HANDOFF.md,Scooter,Orb,571 589
+tools and papers,show,HANDOFF.md,air bending,Gale arts,1300
+tools and papers,show,HANDOFF.md,air temple,slim towers under cone roofs,693
+tools and papers,plain,HANDOFF.md,bend,throw / raise / command / move (leave it where something really curves),126 297 345 346 396 718 859 977 1054 1063 1136 1146 1164 1166 1256 1284 1334 1357
+tools and papers,bend,HANDOFF.md,bendEl,wieldEl,588 612 614
+tools and papers,bend,HANDOFF.md,bendHits,wieldHits,417
+tools and papers,bend,HANDOFF.md,bendHurt,wieldHurt,588
+tools and papers,bend,HANDOFF.md,bendImpact,wieldImpact,886 945
+tools and papers,bend,HANDOFF.md,bendInfo,wieldInfo,1322
+tools and papers,bend,HANDOFF.md,bendLook,wieldLook,780
+tools and papers,bend,HANDOFF.md,bendThink,wieldThink,651
+tools and papers,bend,HANDOFF.md,bender,warrior,33 183 188 215 261 268 484 511 521 523 553 610 617
+tools and papers,bend,HANDOFF.md,benders,warriors,33 61 146 398 415 416 609 617
+tools and papers,bend,HANDOFF.md,bending,elemental arts,61 124 127 138 147 199 207 215 216 219 226 254 257 269 294 416 553 585 702 734 797 856 857 876 883 915 939 943 1245 1293 1296 1312 1316 1319 1388
+tools and papers,plain,HANDOFF.md,bends,throw / raise / command / move (leave it where something really curves),263 556 646 649 681 733 761 849 872 971 1128 1158 1175 1230 1335
+tools and papers,bend,HANDOFF.md,botBend,botWield,570 864
+tools and papers,bend,HANDOFF.md,botBendChoice,botWieldChoice,1320
+tools and papers,bend,HANDOFF.md,castBend,castWield,780 886
+tools and papers,show,HANDOFF.md,fire bends,Flame moves,851
+tools and papers,bend,HANDOFF.md,fireBend,fireWield,886
+tools and papers,show,HANDOFF.md,nation's,city / bastion,695
+tools and papers,bend,HANDOFF.md,normalizeBender,normalizeWield,610
+tools and papers,move,HANDOFF.md,scooter,Orb,570
+tools and papers,show,HANDOFF.md,water bender,Tide warrior,261 268
+tools and papers,show,HANDOFF.md,water bends,Tide moves,839
 tools and papers,move,MASTER_PLAN.md,Air Scooter,Gale Orb,243
 tools and papers,show,MASTER_PLAN.md,Avatar,"take out (say ""four elements"" or name the element)",116 243
 tools and papers,show,MASTER_PLAN.md,Avatar-style,"take out (say ""four elements"" or name the element)",95 243
@@ -1279,6 +1280,11 @@ tools and papers,bend,src/audio/held-audio.test.ts,bending,elemental arts,8 9 10
 tools and papers,bend,src/audio/held-audio.test.ts,newBendFighter,newWieldFighter,10 54 55
 tools and papers,bend,src/audio/held-audio.test.ts,newBendWorld,newWieldWorld,12 53
 tools and papers,bend,src/audio/held-audio.test.ts,stepBendWorld,stepWieldWorld,12 62
+tools and papers,plain,src/bases/city-details/banners-emblems-water/landmarks.test.ts,bend,throw / raise / command / move (leave it where something really curves),114 121 122
+tools and papers,plain,src/bases/city-details/flora-foliage/flora.test.ts,bends,throw / raise / command / move (leave it where something really curves),116
+tools and papers,plain,src/bases/city-details/living-citizens/living-citizens.test.ts,bend,throw / raise / command / move (leave it where something really curves),148
+tools and papers,plain,src/bases/city-details/living-citizens/living-citizens.test.ts,bends,throw / raise / command / move (leave it where something really curves),167
+tools and papers,plain,src/bases/city-details/street-props/street-props.test.ts,bend,throw / raise / command / move (leave it where something really curves),85
 tools and papers,show,src/bases/hero/hero.test.ts,avatar,"take out (say ""four elements"" or name the element)",97
 tools and papers,show,src/bases/hero/hero.test.ts,ba sing se,take out,97
 tools and papers,bend,src/bases/hero/hero.test.ts,bbend,bwield,97
@@ -1290,6 +1296,41 @@ tools and papers,show,src/bases/hero/hero.test.ts,nation,city / bastion,97
 tools and papers,show,src/bases/hero/hero.test.ts,sokka,take out,97
 tools and papers,show,src/bases/hero/hero.test.ts,water bender,Tide warrior,103
 tools and papers,show,src/bases/hero/hero.test.ts,zuko,take out,97
+tools and papers,show,src/bases/menu/menu.test.ts,avatar,"take out (say ""four elements"" or name the element)",37
+tools and papers,show,src/bases/menu/menu.test.ts,nation,city / bastion,37
+tools and papers,bend,src/bases/progression/skills/skills.test.ts,BEND_KITS,WIELD_KITS,2 29
+tools and papers,bend,src/bases/progression/skills/skills.test.ts,BEND_MOVES,WIELD_MOVES,2 35
+tools and papers,show,src/bases/progression/skills/skills.test.ts,aang,take out,148
+tools and papers,show,src/bases/progression/skills/skills.test.ts,appa,take out,148
+tools and papers,show,src/bases/progression/skills/skills.test.ts,avatar,"take out (say ""four elements"" or name the element)",148
+tools and papers,show,src/bases/progression/skills/skills.test.ts,azula,take out,148
+tools and papers,bend,src/bases/progression/skills/skills.test.ts,bending,elemental arts,2
+tools and papers,show,src/bases/progression/skills/skills.test.ts,dai li,take out,149
+tools and papers,game,src/bases/progression/skills/skills.test.ts,genshin,say the rule without the name,150
+tools and papers,show,src/bases/progression/skills/skills.test.ts,iroh,take out,148
+tools and papers,show,src/bases/progression/skills/skills.test.ts,katara,take out,148
+tools and papers,show,src/bases/progression/skills/skills.test.ts,korra,take out,148
+tools and papers,show,src/bases/progression/skills/skills.test.ts,momo,take out,148
+tools and papers,game,src/bases/progression/skills/skills.test.ts,mortal kombat,say the rule without the name,150
+tools and papers,game,src/bases/progression/skills/skills.test.ts,naruto,say the rule without the name,150
+tools and papers,show,src/bases/progression/skills/skills.test.ts,nations,city / bastion,148
+tools and papers,game,src/bases/progression/skills/skills.test.ts,nioh,say the rule without the name,150
+tools and papers,show,src/bases/progression/skills/skills.test.ts,omashu,take out,149
+tools and papers,game,src/bases/progression/skills/skills.test.ts,overwatch,say the rule without the name,151
+tools and papers,move,src/bases/progression/skills/skills.test.ts,scooter,Orb,149
+tools and papers,game,src/bases/progression/skills/skills.test.ts,sekiro,say the rule without the name,150
+tools and papers,game,src/bases/progression/skills/skills.test.ts,star wars,say the rule without the name,150
+tools and papers,game,src/bases/progression/skills/skills.test.ts,street fighter,say the rule without the name,150
+tools and papers,game,src/bases/progression/skills/skills.test.ts,tekken,say the rule without the name,150
+tools and papers,show,src/bases/progression/skills/skills.test.ts,toph,take out,148
+tools and papers,show,src/bases/progression/skills/skills.test.ts,water bender,Tide warrior,153
+tools and papers,show,src/bases/progression/skills/skills.test.ts,white lotus,take out,149
+tools and papers,game,src/bases/progression/skills/skills.test.ts,zelda,say the rule without the name,151
+tools and papers,show,src/bases/progression/skills/skills.test.ts,zuko,take out,148
+tools and papers,plain,src/bases/siege/squads/squads.test.ts,bend,throw / raise / command / move (leave it where something really curves),137
+tools and papers,plain,src/bases/siege/squads/squads.test.ts,bends,throw / raise / command / move (leave it where something really curves),146 147
+tools and papers,plain,src/bases/siege/turrets-visuals/rules.test.ts,bend,throw / raise / command / move (leave it where something really curves),54 59
+tools and papers,bend,src/bases/siege/turrets-visuals/rules.test.ts,bendLimb,wieldLimb,4 35
 tools and papers,plain,src/character/stances/stances.test.ts,bend,throw / raise / command / move (leave it where something really curves),220 248 257
 tools and papers,plain,src/combat/hit-reactions/hit-reactions.test.ts,bend,throw / raise / command / move (leave it where something really curves),168
 tools and papers,plain,src/game/air-fx.test.ts,BENDS,throw / raise / command / move (leave it where something really curves),3 41 61 62 63
@@ -1713,7 +1754,7 @@ tools and papers,bend,tools/shots/arena-shots.cjs,BENDER,WARRIOR,2 18
 tools and papers,bend,tools/shots/arena-shots.cjs,bender,warrior,14 17
 tools and papers,bend,tools/shots/art.cjs,bendInfo,wieldInfo,34
 tools and papers,bend,tools/shots/art.cjs,openBending,openWield,17
-tools and papers,bend,tools/shots/base-hub.cjs,bending,elemental arts,93
+tools and papers,bend,tools/shots/base-hub.cjs,bending,elemental arts,86
 tools and papers,bend,tools/shots/bend-hud.cjs,bend,throw / raise / command / move,name
 tools and papers,plain,tools/shots/bend-hud.cjs,bend,throw / raise / command / move (leave it where something really curves),34 50 259 323 388
 tools and papers,bend,tools/shots/bend-lab.cjs,bend,throw / raise / command / move,name
@@ -1732,10 +1773,14 @@ tools and papers,bend,tools/shots/effects-audit.cjs,openBending,openWield,39
 tools and papers,bend,tools/shots/element-show.cjs,bender,warrior,4 52
 tools and papers,bend,tools/shots/element-show.cjs,bending,elemental arts,3
 tools and papers,bend,tools/shots/element-show.cjs,openBending,openWield,51
-tools and papers,bend,tools/shots/every-mode.cjs,BENDER,WARRIOR,6 57 66 102 186
-tools and papers,bend,tools/shots/every-mode.cjs,bender,warrior,2 66
-tools and papers,bend,tools/shots/every-mode.cjs,benders,warriors,87
-tools and papers,bend,tools/shots/every-mode.cjs,bending,elemental arts,88 185
+tools and papers,plain,tools/shots/elemental-bases/CHECKLIST.md,bend,throw / raise / command / move (leave it where something really curves),30
+tools and papers,bend,tools/shots/elemental-bases/README.md,BENDER,WARRIOR,42 46
+tools and papers,plain,tools/shots/elemental-bases/lab/lab.ts,bend,throw / raise / command / move (leave it where something really curves),113 114 115
+tools and papers,plain,tools/shots/elemental-bases/walk.cjs,bend,throw / raise / command / move (leave it where something really curves),63
+tools and papers,bend,tools/shots/every-mode.cjs,BENDER,WARRIOR,6 17 58 67 103 187
+tools and papers,bend,tools/shots/every-mode.cjs,bender,warrior,2 67
+tools and papers,bend,tools/shots/every-mode.cjs,benders,warriors,88
+tools and papers,bend,tools/shots/every-mode.cjs,bending,elemental arts,89 186
 tools and papers,bend,tools/shots/feel.cjs,bender,warrior,58
 tools and papers,show,tools/shots/fire.cjs,Fire bend,Flame move,1
 tools and papers,plain,tools/shots/fire.cjs,bend,throw / raise / command / move (leave it where something really curves),93 94 119 120 121 122
