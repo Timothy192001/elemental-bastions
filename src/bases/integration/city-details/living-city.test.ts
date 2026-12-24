@@ -134,4 +134,19 @@ const to = [0.5, 0.3, 0.1] as const
 tintBetween(grey, to).forEach((k, i) => near(k * grey[i], to[i], 'tint'))
 ok(tintBetween([0, 0, 0], [1, 1, 1]).every((k) => k <= 4), 'never blown out')
 
+// a dressed wall keeps its names (Defend's gate finds the city's iron, stone and timber by them) and is dressed once
+const painted = new ArtSurfaces()
+const picture = (): THREE.Texture => new THREE.DataTexture(new Uint8Array(4 * 16).fill(128), 4, 4)
+const sets = (painted as unknown as { sets: Map<string, unknown> }).sets
+for (const kind of ['flagstone', 'ashlar', 'timber', 'forged']) {
+  sets.set(kind, { maps: { map: picture(), normalMap: picture(), roughnessMap: picture() }, mean: grey })
+}
+for (const [name, finish] of Object.entries(FINISHES)) {
+  const source = new THREE.MeshStandardMaterial({ name })
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), source)
+  ok(painted.apply(mesh) === 1 && mesh.material !== source && mesh.material.name === name, `${name} is dressed and keeps its name`)
+  ok(painted.dress(mesh.material, finish) === mesh.material && painted.apply(mesh) === 0, `${name} is dressed once`)
+}
+painted.dispose()
+
 console.log(`living-city: ${checks} checks passed`)

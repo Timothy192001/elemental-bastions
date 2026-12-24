@@ -1,6 +1,6 @@
 # Walking the base
 
-A walk starts in **Military Outpost**, facing the market. The two buttons at the top switch between the outpost and **Giant City**. Both views use one walker, camera, hero, clock and War Gate opening state. The walker keeps its position wherever the destination is clear.
+A walk starts in **Military Outpost**, facing the market. The buttons at the top switch between the outpost, **Giant City** and **Defend** (a raid on the outpost's walls: `../city-defense/README.md`). The outpost and the city use one walker, camera, hero, clock and War Gate opening state. The walker keeps its position wherever the destination is clear.
 
 In the outpost, **Build** highlights six plots. Select a marker or a numbered button to face a plot, choose a structure and place it. Occupied plots offer upgrades through level 3 and removal. Walk and look controls stay active. Done or Escape closes the panel. Switching to the city also closes it.
 
@@ -30,6 +30,8 @@ Buildings are cosmetic and cost no resources. They persist locally by faction un
 One `LivingCity` belongs to each view and only the active one runs. `LIFE` holds the budget per quality tier. The top half of the file is pure: `wallWatch` (one guard a beat, all four sides), `stallKeepers`, `wallFlags`, `smokeVents`, `gust`. The figures come from `living-citizens`, the flags join the landmarks' instanced pennants, the smoke is drawn in the atmosphere's own air (`CityAtmosphere.smoke`), and the sparks are one pool that the smith's own hammer strokes feed. Nobody is added to the open yard. `cityInfo().life` gives the counts.
 
 The upper wards form the distant skyline. The courtyard, stations and outer quarter beyond the opening gate are playable. Only the active district updates its inhabitants, building detail and props. The two views share the material libraries. The lower quality tier skips sun shadows.
+
+The War Gate's carved archway (`city-expansion/faction-emblem-banners-3d`) stands on both walls, the night lights (`city-expansion/night-lighting-plus`) work in every view. `prepareDefense()` makes the yard for Defend the first time it is asked for: no castle wall, no citizens, open ground and the gate road outside.
 
 ## Checks
 

@@ -64,6 +64,8 @@ export class ArtSurfaces {
   /** Timber's maps a quarter turn round. The picture itself is shared, so it is uploaded once. */
   private readonly turned = new Map<THREE.Texture, THREE.Texture>()
   private readonly dressed = new Map<THREE.Material, THREE.MeshStandardMaterial>()
+  /** what came out of `dress`: never dressed a second time */
+  private readonly made = new WeakSet<THREE.Material>()
 
   /** Paints the pack, a surface at a time. Without a page (tests in node) nothing is painted and nothing changes. */
   async paint(seed: number, rest: () => Promise<void>): Promise<void> {
@@ -84,13 +86,14 @@ export class ArtSurfaces {
   /** The same material in the pack's surface; the original is not touched, for other cities share it. */
   dress(source: THREE.MeshStandardMaterial, finish: Finish): THREE.MeshStandardMaterial {
     const set = this.sets.get(finish.kind)
-    if (!set) return source
+    if (!set || this.made.has(source)) return source
     let m = this.dressed.get(source)
     if (m) return m
     const face = (t: THREE.Texture): THREE.Texture => (finish.turned ? this.turn(t) : t)
     const bytes = source.map && bytesOf(source.map)
     m = source.clone()
-    m.name = `${source.name}-art`
+    // (it keeps its name: the raid's gate looks up what the walls wear by it)
+    this.made.add(m)
     m.map = face(set.maps.map)
     m.normalMap = face(set.maps.normalMap)
     m.normalScale.setScalar(1)
