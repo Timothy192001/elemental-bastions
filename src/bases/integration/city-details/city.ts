@@ -12,6 +12,7 @@ import { buildCityPerimeter, disposeFortressMaterials, perimeterFromLayout, walk
 import type { FactionId } from '../../core/index.ts'
 import { buildShapes, pushOut, WALKER, type BaseCollider, type PolyCollider } from '../../walker/index.ts'
 import { zoneOf, type Point } from '../../layout/index.ts'
+import { architectureTheme } from './faction-architecture.ts'
 import { courtyard } from './courtyard.ts'
 import { construct, drillAndForge, highCity, market, Mason } from './architecture.ts'
 import { plots, settlementStore, spawn, footprint, type Building } from './construction.ts'
@@ -64,6 +65,7 @@ export class CityWorld {
   /** The same walker receives a fresh footprint list on a build, a view change or a gate transition. */
   onColliders: (() => void) | null = null
   private readonly o: CityWorldOptions
+  private readonly style: ReturnType<typeof architectureTheme>
   private sky!: CitySky
   private kit!: CityThemeKit
   private library!: StreetPropLibrary
@@ -87,6 +89,7 @@ export class CityWorld {
   constructor(o: CityWorldOptions) {
     this.o = o
     this.quality = o.quality
+    this.style = architectureTheme(o.faction, o.seed)
     this.settlement = settlementStore(o.faction)
     this.plan = planCityDetails(o.faction, o.seed)
   }
@@ -114,7 +117,7 @@ export class CityWorld {
         this.sky = keep(sky, sky.group, () => sky.dispose())
       }],
       ['Cutting the stone', async () => {
-        const kit = this.kit = createCityThemeKit({ faction, seed, textureSize: q.kit })
+        const kit = this.kit = createCityThemeKit({ faction, seed, textureSize: q.kit, palette: this.style.palette })
         undo.push(() => disposeThemeKit(kit))
         await kit.warm()
         if (this.gone) return
@@ -126,17 +129,17 @@ export class CityWorld {
       ['Packing the courtyard', () => {
         floor = courtyard(layout, this.kit)
         keep(floor, floor.root, floor.dispose)
-        const yard = new Mason()
-        drillAndForge(yard, zoneOf(layout, 'training-ground').centre, this.plan.places.fires.find((p) => p.kind === 'hearth')!)
-        const pieces = yard.finish(this.kit, q.shadows)
-        this.still.push(...pieces.solids)
-        keep(pieces, pieces.root, pieces.dispose)
-        this.library = new StreetPropLibrary({ theme: faction, seed, textureSize: q.props })
+        this.library = new StreetPropLibrary({ theme: this.style.props, textureSize: q.props })
         undo.push(() => {
           this.library.dispose()
           disposeFortressMaterials()
           disposeBuildingAssets()
         })
+        const yard = new Mason(this.library)
+        drillAndForge(yard, zoneOf(layout, 'training-ground').centre, this.plan.places.fires.find((p) => p.kind === 'hearth')!, this.plan.props)
+        const pieces = yard.finish(this.kit, q.shadows)
+        this.still.push(...pieces.solids)
+        keep(pieces, pieces.root, pieces.dispose)
       }],
       ['Raising the garrison', () => {
         this.districts.outpost = this.makeDistrict('outpost')
@@ -181,22 +184,36 @@ export class CityWorld {
     root.name = view
     root.visible = !giant
     this.scene.add(root)
+    const height = giant ? 9 : 5
     const walls = buildCityPerimeter(perimeterFromLayout(layout, {
-      height: giant ? 9 : 5, watchtowers: giant ? 3 : 1, stairs: false,
+      height, theme: this.style.walls, watchtowers: giant ? 3 : 1, stairs: false,
       damageTier: giant ? 'fortified' : 'intact', textureSize: q.walls,
       detail: quality === 'low' || !giant ? 'lite' : 'full',
     }))
     this.undo.push(() => walls.dispose())
     walls.setPortcullis(0)
     walls.setOpen(0)
-    const houses = createDistrict({ faction, seed, lots: giant ? this.plan.lots : outpostLots(this.plan), ranges: q.ranges })
+    const lots = giant ? this.plan.lots : outpostLots(this.plan)
+    const houses = createDistrict({ faction, seed, lots, theme: this.style.houses, ranges: q.ranges })
     this.undo.push(() => houses.dispose())
-    const mason = new Mason()
+    const mason = new Mason(this.library)
+    const { gateOpening, thickness } = layout.walls
+    mason.detail.perimeter(walls.modules, height, gateOpening.maxX - gateOpening.minX, thickness)
+    for (const lot of lots) if (lot.prefab === 'barracks-lodge') {
+      mason.detail.at(lot.x, 0, lot.z, () => mason.detail.barracks(), lot.yaw)
+    }
     if (giant) highCity(mason)
+    const forgeSide = Math.sign(zoneOf(layout, 'workshop').centre.x)
     const placements = giant ? this.plan.props : [
       ...market(mason, Math.sign(zoneOf(layout, 'marketplace').centre.x)),
-      ...this.plan.props.filter((p) => ['anvil', 'quench-trough', 'weapon-rack', 'armor-rack', 'bench'].includes(p.kind) && p.z < 17),
+      ...this.plan.props.filter((p) => {
+        if (p.kind === 'barrel') return p.variant === 1 && Math.sign(p.x) === forgeSide
+        return p.z < 17 && ['anvil', 'quench-trough', 'weapon-rack', 'armor-rack', 'bench'].includes(p.kind)
+      }),
     ]
+    for (const p of placements) if (p.kind === 'market-stall') {
+      mason.detail.at(p.x, 0, p.z, () => mason.detail.stall(p.scale ?? 1, p.variant ?? 0), p.yaw)
+    }
     // The upper wards are outside the walls. Casting from these distant roofs would shade the entire plaza.
     const architecture = mason.finish(this.kit, !giant && q.shadows)
     this.undo.push(architecture.dispose)
@@ -264,7 +281,7 @@ export class CityWorld {
   }
 
   private replace(index: number, b: Building | null, player?: Point): boolean {
-    const next = b && construct(plots[index], b, this.kit, this.library)
+    const next = b && construct(plots[index], b, this.kit, this.library, CITY_QUALITY[this.quality].shadows)
     if (next && player) {
       const shapes = buildShapes(next.solids)
       const occupied = (p: Point, radius: number) => {
@@ -279,6 +296,7 @@ export class CityWorld {
     this.built.get(index)?.dispose()
     this.built.delete(index)
     if (next) {
+      next.root.name = `outpost-plot-${index}`
       this.built.set(index, next)
       this.districts.outpost.root.add(next.root)
     }
@@ -322,8 +340,9 @@ export class CityWorld {
     if (night !== this.night) {
       this.night = night
       for (const district of Object.values(this.districts)) district.houses.setNight(night)
-      this.library.setGlow(0.5 + night)
     }
+    // One shared emissive multiplier for the coals and firelit glass.
+    this.library.setGlow(1.15 + night + 0.09 * Math.sin(this.time * 5) + 0.04 * Math.sin(this.time * 11))
     const { walls, houses, citizens, landmarks, props } = this.active
     // the War Gate opens for whoever comes near it, from either side
     const want = Math.hypot(player.x, player.z - 41.5) < GATE.near ? 1 : 0

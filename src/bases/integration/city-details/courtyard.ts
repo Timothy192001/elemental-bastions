@@ -78,6 +78,7 @@ export function courtyard(layout: BaseLayout, kit: CityThemeKit) {
   const arena = zoneOf(layout, 'arena').centre
   ring(root, stone, arena.x, arena.z, 6.15, 6.5)
   ring(root, band, arena.x, arena.z, 6.5, 6.58)
+  ring(root, inlay, yard.x, yard.z, 9.91, 10, 0.833)
   ring(root, stone, yard.x, yard.z, 10, 10.35, 0.833)
   ring(plaza, stone, 0, 2, 0, 14)
   for (const r of [4.5, 11, 13.4]) {

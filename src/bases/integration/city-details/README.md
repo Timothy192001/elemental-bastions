@@ -14,6 +14,7 @@ Buildings are cosmetic and cost no resources. They persist locally by faction un
 | `city.ts` | Scene ownership, active district updates, construction and collider changes |
 | `courtyard.ts` | Packed earth, training sand and level plaza inlays at ground height zero |
 | `architecture.ts`, `pieces.ts` | Static geometry merged by material, market, upper wards, forge, training equipment and buildable structures |
+| `faction-architecture.ts` | Walk-specific faction palettes, roof profiles and fittings batched on the street prop atlas |
 | `construction.ts`, `build-hud.ts` | Plot locations, local save validation, projected buttons and construction controls |
 | `sky.ts` | Sky, hills and environment reflections |
 | `in-game.ts` | HUD, renderer, hero, walker and station prompts |

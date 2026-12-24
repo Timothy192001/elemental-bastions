@@ -147,6 +147,7 @@ export function cityProps(layout: BaseLayout, taken: Taken, seed: number, ground
 
   const anvil = middleOf(layout.solids.find((s) => s.id === 'anvil')!)
   put('anvil', anvil.x, anvil.z, (f * Math.PI) / 2, 0, true)
+  put('barrel', f * 22.05, anvil.z + 1.9, 0, 1) // open water barrel beside the quenching stone
   put('quench-trough', f * 20.6, anvil.z + 1.9, 0)
   put('weapon-rack', f * 17.2, anvil.z + 2.6, Math.PI)
   put('armor-rack', f * 24.2, anvil.z + 2.2, Math.PI)
