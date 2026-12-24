@@ -27,7 +27,7 @@ const callouts = createStationCallouts({
   faction, parent: root,                       // a positioned element over the picture
   stations: stationsFromLayout(world.plan.layout),
   people: () => citizens.citizens,             // left out: the layout's own NPC spots
-  groundAt: world.groundAt,
+  groundAt: world.floor.body,
   onCallout: (c) => {},                        // a sound
 })
 
