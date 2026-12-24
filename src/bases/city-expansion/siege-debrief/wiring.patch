@@ -1,0 +1,179 @@
+diff --git a/src/bases/integration/stage2/in-game.ts b/src/bases/integration/stage2/in-game.ts
+index c8b9e26..f282a0b 100644
+--- a/src/bases/integration/stage2/in-game.ts
++++ b/src/bases/integration/stage2/in-game.ts
+@@ -1,3 +1,5 @@
++import { gateStatusOf } from '../../hub/index.ts'
++import { attackReadiness } from '../../war-gate/index.ts'
+ // Stage 2 in the running game: the base screen with its building screens and the queue, the fights they start and what
+ // those pay. game.ts calls `stage2` and nothing else of this folder: `init` once, `update` every frame, `dispose` to take
+ // it all off the page. The profile is read from storage each time, so two open pages cannot overwrite each other's gold.
+@@ -18,6 +20,7 @@ import { createBaseHub, type BaseHub } from '../../hub/index.ts'
+ import { createMatchQueue, type MatchQueue } from '../../matchmaking/queue/index.ts'
+ import { getMatchBand } from '../../matchmaking/rating/index.ts'
+ import { SLOT_OF, buyLook, equipLook, heroLook, lookOf, shopPurse, unequipSlot, type HeroLook, type ShardPurse } from '../../progression/cosmetics/index.ts'
++import { siegeRewards, type DebriefAction, type SiegeRewards } from '../../city-expansion/siege-debrief/index.ts'
+ import { arenaFight, canPlay, endArena, endSiege, fightSetup, levelMilestones, siegeFight, type BaseFight, type FightEnd } from './fights.ts'
+ import { loadProfile, saveProfile, type Profile } from './profile.ts'
+ import { carry, craftExtra, fromHub, gateStatus, heroEdge, learn, settleTime, toHub, unlearn, upgrade, type HeroEdge } from './rules.ts'
+@@ -50,6 +53,7 @@ let side: SiegeSide = 'attacker'
+ /** `queued` until its match starts, then `running`; `over` stays for the end screen's buttons. */
+ let fight: { what: BaseFight; state: 'queued' | 'running' | 'over'; edge: HeroEdge } | null = null
+ let beat = 0
++let paid: SiegeRewards | null = null
+ 
+ const faction = (): FactionId | null => loadBasesSave().faction
+ const rng = () => makeRng(Math.floor(Math.random() * 2 ** 32))
+@@ -137,6 +141,7 @@ function settle(end: FightEnd): string {
+   const { profile, lines } = what.kind === 'arena' ? endArena(p, what, end, now, purse) : endSiege(p, what, end, now, purse, rng())
+   if (what.kind === 'arena') hub?.finishArena(end.outcome)
+   const text = lines.join(', ')
++  paid = siegeRewards(p, profile, lines)
+   write(profile)
+   return text
+ }
+@@ -286,6 +291,24 @@ export const stage2 = {
+     line.textContent = `Your base: ${text}`
+   },
+ 
++  /** What the last fight paid. */
++  get paid(): SiegeRewards | null {
++    return paid
++  },
++
++  /** Why the War Gate would send nobody out now. */
++  get blocked(): { attack?: string } {
++    const f = faction() ?? 'stone'
++    const why = attackReadiness(gateStatus(read(), gateStatusOf(toHub(read(), f), f)).attack)
++    return why.level === 'blocked' ? { attack: why.title } : {}
++  },
++
++  /** Onward from the debrief, once the base is open again. */
++  onward(a: DebriefAction): void {
++    if (a === 'upgrade') openScreen('upgrades')
++    else if (a === 'attack') search('attacker')
++  },
++
+   /** Back at the menu: a base fight that was left is settled, and the base opens again. */
+   home(left: FightEnd): boolean {
+     if (!fight || fight.state === 'queued') return false
+diff --git a/src/bases/integration/stage3/stage3.ts b/src/bases/integration/stage3/stage3.ts
+index 91a71d0..4bd4ad0 100644
+--- a/src/bases/integration/stage3/stage3.ts
++++ b/src/bases/integration/stage3/stage3.ts
+@@ -22,6 +22,7 @@ import { stacksOf } from '../../siege/defense/lanes/index.ts'
+ import { TRAPS } from '../../siege/defense/traps/index.ts'
+ import { createSiegeHud, type SiegeHud } from '../../siege/hud/index.ts'
+ import { soldierLook, yukaSteering, type YukaLib } from '../../siege/squads/index.ts'
++import { SiegeStatsTracker } from '../../city-expansion/siege-debrief/index.ts'
+ import { FACE, FROM_BASE, TO_BASE, fixedCircles, type Circle } from './ground.ts'
+ import { HudView, objective } from './hud-view.ts'
+ import { SiegeMatch } from './match.ts'
+@@ -110,6 +111,7 @@ export class Stage3 {
+   readonly match: SiegeMatch
+   readonly side: SiegeSide
+   readonly baseName: string
++  readonly stats: SiegeStatsTracker
+   private world!: SiegeWorld
+   private hud!: SiegeHud
+   private sound!: SiegeAudio
+@@ -129,6 +131,7 @@ export class Stage3 {
+     this.h = host
+     this.side = s.options.player ?? 'attacker'
+     this.baseName = s.baseName
++    this.stats = new SiegeStatsTracker(this.side)
+     this.tierNow = host.tier()
+     this.match = new SiegeMatch({ steering: yukaSteering(YUKA as unknown as YukaLib), ...s.options })
+     this.hudView = new HudView(this.match)
+@@ -164,10 +167,17 @@ export class Stage3 {
+       act: (a) => {
+         if (a.type === 'order') {
+           const r = m.command(a.request)
+-          if (r.ok) this.sound.order(a.request.command)
++          if (r.ok) {
++            this.sound.order(a.request.command)
++            this.stats.ordered(a.request.command, r.squads, m.stage)
++          }
+           return r.ok ? null : PROBLEM_TEXT[r.reason]
+         }
+-        if (a.type === 'deploy') return m.send(a.squad, a.lane as 'left')
++        if (a.type === 'deploy') {
++          const why = m.send(a.squad, a.lane as 'left')
++          if (!why) this.stats.deployed(a.squad)
++          return why
++        }
+         if (a.type === 'trap') return m.layTrap(a.trap, a.lane as 'left')
+         return m.setStance(a.stance)
+       },
+@@ -248,6 +258,7 @@ export class Stage3 {
+     }
+     const was = m.phase
+     m.step(dt)
++    this.stats.update(m)
+     if (m.phase !== was) this.turn(p)
+     this.heat = Math.max(0, this.heat - dt * 0.25)
+     for (const e of m.events) this.hear(e)
+@@ -397,7 +408,7 @@ export class Stage3 {
+     return this.match.phase === 'stage1_outer_siege' || this.match.phase === 'stage2_inner_citadel' ? this.match.heroTargets(this.side) : []
+   }
+ 
+-  strike(t: HeroTarget | number, damage: number, knock: number, x: number, z: number, stun = 0): boolean {
++  strike(t: HeroTarget | number, damage: number, knock: number, x: number, z: number, stun = 0, ability = true): boolean {
+     const id = typeof t === 'number' ? t : t.id
+     const at = this.targets().find((q) => q.id === id)
+     if (!at) return false
+@@ -407,7 +418,9 @@ export class Stage3 {
+     const before = this.match.own(other).left
+     if (!this.match.strikeAt(this.side, id, damage, knock, x, z, stun)) return false
+     this.h.popup(ax, this.h.heightAt(ax, az) + y, az, damage)
+-    this.kills += Math.max(0, before - this.match.own(other).left)
++    const felled = Math.max(0, before - this.match.own(other).left)
++    this.kills += felled
++    this.stats.strike(felled, ability)
+     return true
+   }
+ 
+@@ -427,7 +440,7 @@ export class Stage3 {
+     for (const t of list) {
+       if (n >= most) break
+       if (t.thing && wall) continue
+-      if (this.strike(t.id, damage, knock, x, z)) n++
++      if (this.strike(t.id, damage, knock, x, z, 0, false)) n++
+       if (t.thing) wall = true
+     }
+     return n
+diff --git a/src/game/game.ts b/src/game/game.ts
+index 2554987..274b33f 100644
+--- a/src/game/game.ts
++++ b/src/game/game.ts
+@@ -1,3 +1,4 @@
++import { createSiegeDebrief, type SiegeDebrief } from '../bases/city-expansion/siege-debrief/index.ts'
+ import { CITY_NIGHT } from './city-look.ts'
+ import { newPacer, paceFrame } from './frame-pace.ts'
+ import { windowGlow } from './city-weather.ts'
+@@ -3000,6 +3001,8 @@ export class Game {
+     return { outcome, damage: this.stats.damage, destroyed: core ? (core.alive ? 1 - Math.max(0, core.hp) / this.coreMax : 1) : 0 }
+   }
+ 
++  private debrief: SiegeDebrief | null = null
++
+   private showMenu(): void {
+     const left = this.baseEnd('left')
+     this.setPaused(false)
+@@ -12515,10 +12518,15 @@ export class Game {
+     progression.finish(this.end, win, (back) => this.design(back))
+     const base = stage2.kind
+     stage2.finish(this.end, this.baseEnd(win ? 'win' : 'loss'))
++    const score = base === 'siege' && this.siege?.stats.finish(this.siege.match)
++    if (score && stage2.paid) {
++      this.debrief ??= createSiegeDebrief({ onChoose: (a) => { this.showMenu(); stage2.onward(a) }, reduceMotion: () => this.reduceMotion })
++      this.debrief.open({ faction: this.siege!.match.o[this.siege!.side], stats: score, rewards: stage2.paid, blocked: stage2.blocked })
++    }
+     el('rematch').hidden = base === 'siege'
+     el('resetup').hidden = base !== null
+     el('rechoose').textContent = base ? 'Back to base' : 'Main menu'
+-    el<HTMLButtonElement>(base === 'siege' ? 'rechoose' : 'rematch').focus({ preventScroll: true })
++    if (!this.debrief?.isOpen) el<HTMLButtonElement>(base === 'siege' ? 'rechoose' : 'rematch').focus({ preventScroll: true })
+ 
+     if (win) this.audio.victory()
+     else this.audio.defeat()
