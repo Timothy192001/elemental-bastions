@@ -2,7 +2,11 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): Elemental Bases, Stage 1 Wave 1** (faction core, stats, picker and save), on the branch `claude/eb-stage1-wave1-integration`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-steady-phones-3`.
+> **Latest (24 Dec 2026, cloud session): Elemental Bases, Stage 2: progression, economy and matchmaking**, on the branch `claude/eb-stage2-integration`, in a pull request to `main` (see the log). `public/sw.js` `VERSION` is `elemental-bases-stage2-progression-1`.
+>
+> **Before that (24 Dec 2026, cloud session): Elemental Bases, Stage 1 Wave 2**, `bastions-2026-12-24-bases-wave2-1`.
+>
+> **Before that (23 Dec 2026, cloud session): Elemental Bases, Stage 1 Wave 1** (faction core, stats, picker and save), on the branch `claude/eb-stage1-wave1-integration`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-steady-phones-3`.
 >
 > **Before that (23 Dec 2026, cloud session): steady frames and thumbs on phones**, on the branch `claude/stoic-bell-8qpt8x`, in a pull request to `main` (see the newest log entries). `public/sw.js` `VERSION` is `bastions-2026-12-23-steady-phones-2`.
 >
@@ -73,6 +77,12 @@ The game today is still “break the three rival cores.” The work from here is
 - **Not checked on a real phone.** The account's transfer code does not carry the progression yet; Online 1v1 does not count.
 - **One wallet with the shop** (`src/progression/purse.ts`): Coins saved in the shop move over once; both spend the same Coins. A match no longer pays the shop's 15 / 35 Coins (and 30 for the day's first win): Coins come from bounties, new ranks and the first match. Shards for wins are as they were.
 
+- **2026-12-24 — Elemental Bases, Stage 2 integration (branch `claude/eb-stage2-integration`).** PRs 63, 66, 67, 69, 71, 72, 73, 74, 75, 77, 79 and 80 brought together in `src/bases/integration/stage2/` (its README says what was decided).
+  - **Players can reach it:** "Your Base" on the main menu. Train, forge, upgrade, learn, dress up, duel in the Arena, attack or defend through the queue; everything is paid from one purse and kept in `elemental-bases-progress-v1`.
+  - **Played by stand-ins until Stage 3:** an attack is Bastion Siege, a defense Last Stand, always against an AI base. Walls, turrets, squad orders, army gear and the stamina, cool-down, squad, siege and base perks are bought and stored but no fight uses them yet (the screen says so). 2v2 and 3v3 doors are not open.
+  - **For Stage 3:** put the base siege in `fights.ts` `fightSetup`; `SiegeFight` has the opponent, squads and tactics; give the fallen back in `FightEnd.fallen`.
+  - `src/bases/hub/in-game.ts` is gone (stage 2 took its place). The Arena doors say "Bonus Mastery XP" where they said "Skill Points".
+  - **Not checked on a real phone, and the prices and pay were never played through by hand.** Check: `tools/shots/stage2.cjs`, pictures `docs/master-plan/stage2-*.jpg`.
 - **2026-12-24 — Elemental Bases, Stage 1 Wave 2 (branch `claude/eb-stage1-wave2-integration`).** PRs 59, 60, 61, 64, 65, 68 and 70 brought together: base layout, walker, starter hero, Training Ground, Blacksmith, Arena doors, War Gate.
   - `src/bases/hub/` opens the four building screens with one purse and one set of camps. **Players cannot reach it yet:** no base is drawn, so only the hook `openBase(place)` opens it, and nothing ordered there is saved.
   - Next: draw the layout with the walker and hero in it; give the save room for camps, forged pieces and the Workshop level; decide which matches the Arena and War Gate start (the hub's host callbacks are empty in the game). Check: `tools/shots/base-hub.cjs`.

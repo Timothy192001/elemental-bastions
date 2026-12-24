@@ -521,6 +521,8 @@ body.eb-simple #btn-art::after { content: '\25BE'; bottom: 4px; }
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 20%, rgba(20, 17, 14, 0.7));
 }
+/* after a siege from the base it is the only button, and on a phone it lies over the numbers */
+#end .row #rematch[hidden] ~ #rechoose { background: #2a1512; }
 #end .row button:hover { background: color-mix(in srgb, var(--accent) 28%, rgba(20, 17, 14, 0.7)); }
 @keyframes end-enter {
   from { opacity: 0; transform: translateY(14px) scale(0.985); }
