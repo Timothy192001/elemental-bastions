@@ -29,7 +29,7 @@ export class BaseHero {
   readonly root = new THREE.Group()
   readonly captain: Captain
   /** what the body is told each frame (`speed` for a walk about the base, `lookYaw`, ...) */
-  readonly state: CaptainState = makeCaptainState()
+  readonly state: CaptainState = { ...makeCaptainState(), calm: true }
   /** what swings loose: skirt, hems, hood, sash and hair (null if this body has nothing loose) */
   readonly cloth: SecondaryRig | null
   readonly stance: StancePlayer
@@ -56,7 +56,7 @@ export class BaseHero {
     this.paint.apply(this.look)
   }
 
-  /** Strike the faction's ready or victory stance once; walking off ends it. Otherwise the hero keeps the faction's own idle. */
+  /** Strike the faction's ready or victory stance once; walking off ends it. Otherwise the hero stands at ease. */
   strike(kind: StanceKind = 'intro'): void {
     if (kind === 'intro') this.stance.machine.intro()
     else this.stance.machine.victory()
