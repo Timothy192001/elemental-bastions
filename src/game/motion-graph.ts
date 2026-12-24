@@ -17,6 +17,7 @@ import { clamp, clamp01, quatApart, quatMul, quatMulInv, quatTurn, ramp, smooth,
 import { addPose, copyPose, diffPose, Inertia, layerPose, makePose, mixPose, parentTurn, ROOT_TURN, turnBone, type Pose } from './motion-pose.ts'
 import { BONE, makeMask, MASK, PARENT, type Mask } from './motion-rig.ts'
 import { landingDepth, landingTime, posture, slopeLean, softCap, BODY } from './body-physics.ts'
+import { CALM_CLIP } from './calm-stance.ts'
 import { carryStride } from './motion-gait.ts'
 import { FOLLOW, Follow, breathAt, weightAt } from './motion-follow.ts'
 import { guardRole, idleRole, isRole, type Bend, type RoleId } from './motion-roles.ts'
@@ -88,8 +89,9 @@ export const GRAPH = {
    *  that is worth one (s). The stance takes over before the hips come up past its own height: so many seconds ahead of
    *  it. A body that stands never rises faster than `rise` (leg lengths a second) out of what it did before: no hop */
   stop: { brake: 28, most: 1.4, after: 0.35, ahead: 0.1, rise: 0.2 },
-  /** more tired than this (`ready`), a body at rest catches its breath */
-  tired: 0.09,
+  /** a body at rest and at ease (`ready` under the first) catches its breath when it has worked harder than the second
+   *  (motion-follow.ts `effort`), until that is under the third. Being at ease alone is no reason to double over */
+  tired: [0.09, 0.6, 0.35],
   air: { /** falls without a jump count after this (s) */ late: 0.09, rise: 1.5, fall: -2.5, reach: 1.1, reachK: 0.55 },
   /** a landing on the run: how much of the full one the clip shows, and how much quicker it is over (times) */
   land: { moving: 0.62, quick: 0.62 },
@@ -211,6 +213,7 @@ class Graph implements FullGraph {
   private bend: Bend = 'earth'
   private stance!: MotionClip
   private stancePath!: FootPath
+  private calm = false
   private tiredClip: MotionClip | null = null
   private restT = 0
   private tired = 0
@@ -339,7 +342,7 @@ class Graph implements FullGraph {
 
   private setStance(bend: Bend): void {
     this.bend = bend
-    this.stance = this.lib.get(idleRole(bend))
+    this.stance = (this.calm ? this.lib.named(CALM_CLIP) : null) ?? this.lib.get(idleRole(bend))
     this.stancePath = this.path(this.stance)
     this.tiredClip = this.lib.get('recover')
     this.leaves.clear()
@@ -681,7 +684,8 @@ class Graph implements FullGraph {
     this.speed = Math.hypot(input.vx, input.vz)
     this.spin = this.first ? 0 : wrap(place.yaw - this.yaw) / h
     this.yaw = place.yaw
-    if (input.bend !== this.bend) {
+    if (input.bend !== this.bend || !!input.calm !== this.calm) {
+      this.calm = !!input.calm
       this.setStance(input.bend)
       if (this.guard && this.overKind === 'guard') this.putOver('guard', this.lib.get(guardRole(input.bend)), 1)
       this.change(GRAPH.blend.idle)
@@ -785,7 +789,7 @@ class Graph implements FullGraph {
         this.moving = false
         if (!this.air && !this.act.on) this.follow.give(FOLLOW.give.stop)
         const fast = this.topSpeed > 3 && this.goT > GRAPH.stop.after && Math.abs(Math.atan2(input.vx, input.vz)) < 0.9
-        if (braking && fast && !this.air && this.good('stop')) this.setOff('stop')
+        if (braking && fast && !this.air && !this.calm && this.good('stop')) this.setOff('stop')
         else this.change(this.speed < 1 ? B.idle : B.stop)
         this.topSpeed = 0
       }
@@ -797,7 +801,7 @@ class Graph implements FullGraph {
       this.sz.x = input.vz
       this.sx.v = this.sz.v = 0
       this.meetStride(input)
-      if (!this.air && !this.act.on && wish > 0.3 && this.speed < 2.5 && Math.abs(Math.atan2(input.wishX, input.wishZ)) < 0.7 && this.good('start')) this.setOff('start')
+      if (!this.air && !this.act.on && !this.calm && wish > 0.3 && this.speed < 2.5 && Math.abs(Math.atan2(input.wishX, input.wishZ)) < 0.7 && this.good('start')) this.setOff('start')
       else {
         this.way.on = false
         this.change(B.go)
@@ -1428,7 +1432,7 @@ class Graph implements FullGraph {
     this.touch = near(this.touch, touch, h / 0.16)
     this.lookK = near(this.lookK, wild || this.air ? 0 : this.overKind === 'move' ? 0.7 * (1 - planted) : 1, h / 0.18)
     this.readyK = near(this.readyK, ramp(input.ready, 0.05, 0.6), h / 0.4)
-    this.tired = near(this.tired, input.ready < GRAPH.tired && !moving && !this.over.on ? 1 : 0, h / 0.5)
+    this.tired = near(this.tired, input.ready < GRAPH.tired[0] && !this.calm && this.follow.effort > GRAPH.tired[this.tired > 0 ? 2 : 1] && !moving && !this.over.on ? 1 : 0, h / 0.5)
 
     // ---- lean: into the push, back against the brake, into a turn: against whatever its feet push it by
     const L = GRAPH.lean
@@ -1545,6 +1549,13 @@ class Graph implements FullGraph {
       }
     }
     this.look(p, h, input)
+  }
+
+  /** The arms of somebody at ease hang, standing and at a walk; everybody else's are held. */
+  get loose(): number {
+    if (!this.calm || this.over.on || this.act.on || this.air || this.way.on) return 0
+    const rest = this.moving ? this.still : 1
+    return (this.w[0] + this.w[1] + this.w[2] + this.w[3]) * (1 - rest) + rest
   }
 
   /** Tip the whole body over its feet: the hips go along, the chest goes further. */
