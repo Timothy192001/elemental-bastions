@@ -2,6 +2,6 @@
   "$schema": "https://www.partykit.io/schema.json",
   "name": "elemental-bastions-duel",
   "main": "party.ts",
-  "parties": { "lobby": "party-lobby.ts" },
+  "parties": { "lobby": "party-lobby.ts", "siegelobby": "siege/party-lobby.ts", "siege": "siege/party-room.ts" },
   "compatibilityDate": "2024-09-23"
 }

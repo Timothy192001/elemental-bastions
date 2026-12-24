@@ -33,11 +33,11 @@ export const HUB_ORDER: readonly HubModeId[] = ['arena1', 'arena3', 'battle3', '
 
 const MODES: Record<HubModeId, HubMode> = {
   arena1: {
-    id: 'arena1', name: '1v1 Arena', tag: 'Duel', line: 'You against one bender, in rounds.', color: '#e8d27a', team: 1, ways: ['ai', 'online'],
+    id: 'arena1', name: '1v1 Arena', tag: 'Duel', line: 'You against one warrior, in rounds.', color: '#e8d27a', team: 1, ways: ['ai', 'online'],
     play: { mode: 'duel', setup: {} }, preview: null,
   },
   arena3: {
-    id: 'arena3', name: '3v3 Arena', tag: 'Team fight', line: 'Three benders a side. No armies.', color: '#ff8a4c', team: 3, ways: ['ai'],
+    id: 'arena3', name: '3v3 Arena', tag: 'Team fight', line: 'Three warriors a side. No armies.', color: '#ff8a4c', team: 3, ways: ['ai'],
     play: { mode: 'conquest', setup: { teams: 'duo', army: 'standard', map: 'bastions' } },
     preview: 'Preview: plays as Conquest, two small squads a side, until the 3v3 rules are in.',
   },
@@ -47,7 +47,7 @@ const MODES: Record<HubModeId, HubMode> = {
     preview: 'Preview: plays as Conquest with 50 fighters a side, until the 3v3 rules are in.',
   },
   city: {
-    id: 'city', name: 'City Last Stand', tag: 'Defense', line: 'Hold an Elemental Kingdom city with two teammates.', color: '#d58ab0', team: 3, ways: ['ai'],
+    id: 'city', name: 'City Last Stand', tag: 'Defense', line: 'Hold a walled bastion city with two teammates.', color: '#d58ab0', team: 3, ways: ['ai'],
     play: { mode: 'stand', setup: { map: 'ruined-plain' } },
     preview: 'Preview: plays as Last Stand, five heroes in the Ruined Plain, until the city defense is in.',
   },

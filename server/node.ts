@@ -8,6 +8,8 @@ import { NET, secureBelow } from '../src/net/protocol.ts'
 import { DuelRoom } from './duel-room.ts'
 import { Matchmaker } from './matchmaker.ts'
 import { wallClock, type Clock, type Peer } from './link.ts'
+import { SiegeHost } from './siege/node.ts'
+import { swapSim } from '../src/bases/integration/stage4/swap-sim.ts'
 
 export interface DuelServerOptions {
   port?: number
@@ -36,6 +38,8 @@ export async function startDuelServer(o: DuelServerOptions = {}): Promise<DuelSe
   const clock = o.clock ?? wallClock
   const rooms = new Map<string, DuelRoom>()
   const lobby = new Matchmaker({ clock, rand: secureBelow, botAfter: o.botAfter })
+  // base sieges on the same port: /parties/siegelobby and /parties/siege
+  const siege = new SiegeHost({ clock, origins: o.origins, aiAfter: o.botAfter, pace: o.pace, makeSim: swapSim, onError: (e) => console.error(e) })
   const maxRooms = o.maxRooms ?? 300
   const maxConnections = o.maxConnections ?? 1000
 
@@ -47,6 +51,7 @@ export async function startDuelServer(o: DuelServerOptions = {}): Promise<DuelSe
   const wss = new WebSocketServer({ noServer: true, maxPayload: NET.maxMessage, perMessageDeflate: false })
 
   http.on('upgrade', (req, socket, head) => {
+    if (siege.upgrade(req, socket, head)) return
     const refuse = (status: string): void => {
       socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
     }
@@ -91,6 +96,7 @@ export async function startDuelServer(o: DuelServerOptions = {}): Promise<DuelSe
     rooms,
     lobby,
     async close() {
+      siege.close()
       for (const r of [...rooms.values()]) r.finish()
       for (const ws of wss.clients) ws.terminate()
       await new Promise<void>((done) => http.close(() => done()))

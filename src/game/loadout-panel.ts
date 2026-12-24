@@ -83,7 +83,7 @@ export function makeLoadoutPanel(): LoadoutPanel {
       `<button type="button" class="ebl5-chip" data-act="${act}" aria-label="${label}" title="${label}"${pressed === null ? '' : ` aria-pressed="${pressed}"`}${off ? ' disabled' : ''}>${text}</button>`
     el.innerHTML = `
       <div class="ebl5-bar">
-        <div class="ebl5-set" role="group" aria-label="Bender">${KIT_IDS.map((id) => chip(`kit:${id}`, `${NAMES[id]} moves`, NAMES[id], id === k)).join('')}</div>
+        <div class="ebl5-set" role="group" aria-label="Warrior">${KIT_IDS.map((id) => chip(`kit:${id}`, `${NAMES[id]} moves`, NAMES[id], id === k)).join('')}</div>
         <div class="ebl5-set" role="group" aria-label="Sets">${pages.map((_, i) => chip(`page:${i}`, `Set ${i + 1}`, pages.length > 4 || innerWidth < 600 ? `${i + 1}` : `Set ${i + 1}`, i === page)).join('')}
           ${chip('add', 'Add a set', '+', null, pages.length >= LOADOUT.maxPages)}
           ${chip('left', `Move set ${page + 1} forward`, '◂', null, page === 0)}

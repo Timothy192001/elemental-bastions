@@ -269,7 +269,7 @@ export function bendHint(device: BendDevice, style: PadStyle): string {
   const n = PAD_NAMES[style]
   if (device === 'touch') return 'Left thumb runs, drag on the right to look. Five moves are under your thumb: Set brings the next five. Hold Block to guard.'
   if (device === 'pad') return `Hold ${n.lb}, ${n.lt} or ${n.rb} and press a button for a move; ${n.r3}: next set. Alone, ${n.a} jumps, ${n.b} dodges, ${n.x} punches, ${n.y} throws, ${n.rt} blocks.`
-  return 'WASD runs, Shift sprints. Click punches, hold the right button to block, Space jumps. 1 to 5 bend, Tab brings your next five moves.'
+  return 'WASD runs, Shift sprints. Click punches, hold the right button to block, Space jumps. 1 to 5 use your moves, Tab brings your next five moves.'
 }
 
 /** What Switch Set is on. */
@@ -302,7 +302,7 @@ export function bendGuide(device: BendDevice, style: PadStyle, open: BendGuideOp
     return `${sets}, ${device === 'keys' ? keyCap(PAGE_KEYS[0][at]) : `${n.lb} + ${padCaps(id, pages[on[0]], style).face}`}`
   }
   return [
-    ['Goal:', open?.goal ?? 'Knock the other bender out. A move costs stamina, and stamina comes back between moves.'],
+    ['Goal:', open?.goal ?? 'Knock the other warrior out. A move costs stamina, and stamina comes back between moves.'],
     ['Controls:', bendHint(device, style)],
     ...KIT.order.map((id): [string, string] => [`${BEND_MOVES[id].name} (${button(id)}):`, BEND_MOVES[id].note]),
 ['Sets:', `Your moves come in sets of five. ${setWord(device, style).replace(/^t/, 'T')} goes on to the next, round to the first${device === 'keys' ? '; Shift + Tab goes back, Z X C G go straight to set 1 to 4' : ''}. Settings, Moves puts the moves you like on the buttons you like.`],

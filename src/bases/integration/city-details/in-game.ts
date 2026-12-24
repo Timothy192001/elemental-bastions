@@ -10,6 +10,7 @@ import { openFactionPicker } from '../../factions/choice.ts'
 import { loadBasesSave } from '../../factions/save/index.ts'
 import { createBaseHero, type BaseHero } from '../../hero/index.ts'
 import { buildingOf } from '../../hub/index.ts'
+import type { BaseLayout } from '../../layout/index.ts'
 import { BaseWalker, WALKER, WalkerControls, WalkerPrompt, placeWalker } from '../../walker/index.ts'
 import { stage2 } from '../stage2/index.ts'
 import { CityWorld } from './city.ts'
@@ -21,6 +22,17 @@ export interface CityHost {
   reduceMotion(): boolean
   /** at the main menu, with nothing starting */
   idle(): boolean
+  /** Stage 4 comes along on the walk (its guide for new players, its buttons). */
+  walk?: CityCompanion
+}
+
+export interface CityCompanion {
+  /** The gates are open. `root`: the city's own layer on the page. */
+  begin(root: HTMLElement, layout: BaseLayout): void
+  /** Every walked frame, seconds. */
+  step(dt: number, at: { x: number; z: number; groundY: number; camera: THREE.Camera }): void
+  used(zone: string): void
+  end(): void
 }
 
 const TIME_NAMES: Readonly<Record<TimeOfDay, string>> = { dawn: 'Dawn', midday: 'Midday', goldenHour: 'Golden hour', twilight: 'Twilight', night: 'Night' }
@@ -144,6 +156,7 @@ class Walk {
       this.ready = true
       this.controls.enable(true)
       veil.classList.add('gone')
+      host?.walk?.begin(this.root, this.world.plan.layout)
       setTimeout(() => veil.remove(), 600)
     } catch (e) {
       console.error('city', e)
@@ -215,10 +228,12 @@ class Walk {
       this.camera.lookAt(...this.pin.to)
     }
     this.camera.updateMatrixWorld()
+    if (this.ready) host?.walk?.step(dt, { x: s.x, z: s.z, groundY: this.y, camera: this.camera })
     world.update(dt, s, this.camera, this.renderer)
   }
 
   private enter(zone: string): void {
+    host?.walk?.used(zone)
     // (the Citadel is the base's own screen: upgrades, skills, gear and looks)
     stage2.open(zone === 'citadel' ? 'base' : (buildingOf(zone) ?? 'base'))
   }
@@ -274,6 +289,7 @@ class Walk {
   dispose(): void {
     if (this.gone) return
     this.gone = true
+    if (this.ready) host?.walk?.end()
     window.removeEventListener('keydown', this.key, true)
     window.removeEventListener('resize', this.fit)
     this.controls.dispose()

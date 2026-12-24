@@ -71,6 +71,7 @@ const VIEWS = {
     await shot(n)
   }
 
+  await page.evaluate(() => document.querySelector('[data-act="modes"]').click()) // (from the title screen)
   if (!env.VIEWS) {
     const foot = await page.evaluate(() => [...document.querySelectorAll('.ebhub-foot button')].filter((b) => {
       const r = b.getBoundingClientRect()

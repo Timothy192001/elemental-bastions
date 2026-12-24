@@ -270,7 +270,7 @@ export const FIRE_AIR_MOVES: Record<FireAirId, BendMoveDef> = {
     kata: { clip: 'Kata_SpinKick', on: 'b1' },
   },
   'air-scooter': {
-    id: 'air-scooter', name: 'Air Scooter', family: 'wind', code: 'A07', note: 'Ride a ball of wind: steer it, jump it, bowl them over with it.',
+    id: 'air-scooter', name: 'Gale Orb', family: 'wind', code: 'A07', note: 'Ride a ball of wind: steer it, jump it, bowl them over with it.',
     cost: 18, cooldown: 5.5,
     plans: [{
       clip: 'Air_Scooter', then: [{ at: 49, clip: 'Air_Scooter', back: 48 }], frames: 97, rate: 1.35,

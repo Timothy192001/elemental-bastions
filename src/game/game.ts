@@ -91,14 +91,15 @@ import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
 import { sphereSeen, stepFade } from './lod.ts'
-import { askFirstFaction, closeFactionPicker, factionPickerOpen, openFactionPicker } from '../bases/factions/choice.ts'
+import { closeFactionPicker, factionPickerOpen, openFactionPicker } from '../bases/factions/choice.ts'
 import { loadBasesSave } from '../bases/factions/save/index.ts'
-import { makeAccountCard, recordMatch } from './account-panel.ts'
+import { makeAccountCard, recordMatch, getAccount } from './account-panel.ts'
 import { progression } from '../progression/index.ts'
 import { getDesign, isPlain, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
 import { city } from '../bases/integration/city-details/index.ts'
 import { stage2, type FightEnd } from '../bases/integration/stage2/index.ts'
 import { Stage3, gateStance, madeUp, siegeMap, siegeOf, type Stage3Start } from '../bases/integration/stage3/index.ts'
+import { stage4 } from '../bases/integration/stage4/index.ts'
 import { toElement, type FactionId } from '../bases/core/index.ts'
 import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
 import { gearInfo, wearGear } from './gear.ts'
@@ -857,7 +858,7 @@ const MENU_TILES: Record<ModeId, { tag: string; line: string; color: string }> =
   depth: { tag: 'New fighting', line: 'Bastion Siege with Balance, heavies, Surge and Endings.', color: '#ff7a2a' },
   duel: { tag: 'New fighting', line: 'You against one captain, in rounds. Dojo to practise.', color: '#e8d27a' },
   trial: { tag: 'Trial · new look', line: 'Realistic samurai duel on the Drowned Field.', color: '#8fb3a0' },
-  trial2: { tag: 'Trial 2 · bending', line: 'Bend stone, water, fire or air: every move on one button.', color: '#6fb7c9' },
+  trial2: { tag: 'Trial 2 · elemental arts', line: 'Command stone, tide, flame or gale: every move on one button.', color: '#6fb7c9' },
 }
 
 /** smoothness pass: stick push that skips a standoff (before Punch is held) */
@@ -1980,8 +1981,20 @@ export class Game {
         if (what?.kind === 'siege') return this.launchSiege(side, siegeOf(what, { walls: profile.levels['outer-walls'], turrets: profile.levels['elemental-turrets'] }, gateStance()), setup)
         return this.launch(side, setup)
       },
+      ...stage4.hooks,
     })
-    city.init({ stage: this.motion, reduceMotion: () => this.reduceMotion, idle: () => this.phase === 'menu' && !this.launching })
+    city.init({ stage: this.motion, reduceMotion: () => this.reduceMotion, idle: () => this.phase === 'menu' && !this.launching, walk: stage4.hooks.walk })
+    // the title screen, online sieges, the defense while away, the guide and the save's copy (Stage 4)
+    stage4.init({
+      menu: this.menu,
+      reduceMotion: () => this.reduceMotion,
+      idle: () => this.phase === 'menu' && !this.launching,
+      busy: () => this.phase !== 'menu' || this.launching || loadingUp() || this.overlayOpen() || !!document.querySelector('.ebi'),
+      openSettings: () => openSettings({ accent: '#e2b84a' }),
+      name: () => getAccount().name,
+      stance: gateStance,
+      gl: () => this.renderer.getContext(),
+    })
     const strip = el<HTMLElement>('corestrip')
     for (const id of ORDER) {
       const def = ELEMENTS[id]
@@ -2070,6 +2083,7 @@ export class Game {
   private frame = (now: number): void => {
     requestAnimationFrame(this.frame)
     stage2.update((now - this.last) / 1000)
+    stage4.update((now - this.last) / 1000)
     // test hook filmLook: frames are stepped and drawn one by one by the capture (trailer.cjs) instead
     if (this.filmHold) {
       this.last = now
@@ -2484,6 +2498,7 @@ export class Game {
     closeFactionPicker() // (only a test hook gets here with it up)
     stage2.close()
     city.close()
+    stage4.close()
     const fromBase = stage2.started(this.baseEnd('left'))
     this.element = id
     this.setup = normalizeSetup(setup, id)
@@ -10591,7 +10606,7 @@ export class Game {
 
   /** What the duel's foe is called when they have no name of their own. */
   private duellist(): string {
-    return `${ELEMENTS[this.duelPick.el].name} ${this.mode.id === 'trial2' ? 'bender' : 'captain'}`
+    return `${ELEMENTS[this.duelPick.el].name} ${this.mode.id === 'trial2' ? 'warrior' : 'captain'}`
   }
 
   private updateDuelHud(): void {
@@ -15573,13 +15588,9 @@ export class Game {
     this.loadLog.push({ kind: 'boot', total: +((performance.now() - t0) / 1000).toFixed(2), stages: {}, capped: !this.warmDone() })
   }
 
-  /**
-   * First launch (main.ts, just before the loading screen lifts): the Faction Picker over the menu. Not when the player
-   * is already on the way into a match. Whether it is up.
-   */
-  firstFaction(): boolean {
-    if (this.phase !== 'menu' || this.launching || this.setupPanel?.isOpen) return false
-    return askFirstFaction({ reduceMotion: this.reduceMotion })
+  /** The loading screen has lifted (main.ts). A new player's faction is asked for by the title screen's New game. */
+  lifted(): void {
+    stage4.ready()
   }
 
   /**
@@ -15973,7 +15984,13 @@ export class Game {
 
     // the horde (10.7): crowd soldiers with their swords, bows, hats and arrows
     if (this.horde && this.hordeVis) this.hordeVis.draw(this.horde, surfaceAt)
-    this.siege?.draw(animDt, this.camera, (this.phase === 'play' || this.phase === 'ending') && !this.paused && !this.overlayOpen(), (x, z, size, up) => this.blobs.add(x, z, size, up))
+    const siege = this.siege
+    if (siege) {
+      stage4.crowd(this.crowd, this.perf.tier, animDt, this.camera, (seen) => siege.draw(animDt, this.camera, (this.phase === 'play' || this.phase === 'ending') && !this.paused && !this.overlayOpen(), (x, z, size, up) => {
+        this.blobs.add(x, z, size, up)
+        seen(x, z)
+      }))
+    } else stage4.crowdRest(this.crowd)
     this.crowd.end()
     this.updateReviveRings(time)
     this.updateChargeOrb(player)
@@ -17381,7 +17398,7 @@ export class Game {
         /** The character designer: open it, set a design (the player's fighter changes at once), what it shows and what is worn. */
         openDesigner: () => self.design(),
         /** Elemental Bases: the faction in the save, and whether the Faction Picker is up. */
-        factionInfo: () => ({ faction: loadBasesSave().faction, open: factionPickerOpen() }),
+        factionInfo: () => ({ faction: loadBasesSave().faction, open: factionPickerOpen() || !!document.querySelector('.ebfp-root:not([hidden])') }),
         /** Elemental Bases: open the base ('base'), or one building's screen (army, blacksmith, arena, war-gate), close it, and all it holds. */
         openCity: (faction?: Parameters<typeof city.open>[0], o?: Parameters<typeof city.open>[1]) => city.open(faction, o),
         closeCity: () => city.close(),
@@ -17395,6 +17412,10 @@ export class Game {
         openBase: (place?: string) => stage2.open(place),
         closeBase: () => stage2.close(),
         baseInfo: () => stage2.info(),
+        /** Stage 4: the title screen, the online queue, the guide, the defense while away; its editor; the siege's performance readout. */
+        stage4Info: () => stage4.info(),
+        openDefense: stage4.openDefense,
+        siegePerf: stage4.readout,
         /** A base siege (Stage 3) made up on the spot, what it is doing, and its buttons. */
         startSiege: (side: 'attacker' | 'defender', own: FactionId, foe: FactionId, o?: object) => self.launchSiege(toElement(own), madeUp(side, own, foe, o)),
         siegeInfo: () => self.siege?.info() ?? null,

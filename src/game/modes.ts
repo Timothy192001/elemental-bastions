@@ -195,7 +195,7 @@ export const MODES: Record<ModeId, ModeDef> = {
   trial2: {
     id: 'trial2',
     name: 'Trial 2',
-    blurb: 'Every bending move on one button, and most flow on into a second. Raise stone, throw the sea, breathe fire, ride the wind. Any element against any other, in rounds.',
+    blurb: 'Every elemental move on one button, and most flow on into a second. Raise stone, throw the sea, breathe fire, ride the wind. Any element against any other, in rounds.',
     win: 'duel',
     respawn: 'revive',
     respawnDelay: 0,
