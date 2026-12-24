@@ -29,14 +29,14 @@ export interface HubHost {
 const ELS: readonly ElementId[] = ['fire', 'water', 'earth', 'air']
 const CSS = `
 #menu.ebhub-on:not(.ebq-open) .panel,#menu.ebhub-on:not(.ebq-open) #fieldnote,#menu:not(.ebhub-on) .ebhub,#menu.ebq-open .ebhub{display:none}
-.ebhub{position:absolute;inset:0;z-index:1;pointer-events:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(330px,410px);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"head wallet" "stage side" "foot side";gap:8px 18px;padding:max(14px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left));color:#f3e6c8;font-family:system-ui,sans-serif;background:radial-gradient(circle at 31% 48%,color-mix(in srgb,var(--c) 30%,#2b2620),#12100d 62%);transition:background .3s}
+.ebhub{position:absolute;inset:0;z-index:1;pointer-events:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(330px,410px);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"head wallet" "stage side" "foot side";gap:8px 18px;padding:max(14px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left));color:#f3e6c8;font-family:system-ui,sans-serif;background:radial-gradient(circle at 31% 48%,color-mix(in srgb,var(--c) 12%,#262933),#12100d 62%);transition:background .3s}
 .ebhub button{min-height:44px;border:1px solid rgba(243,230,200,.24);border-radius:10px;background:rgba(18,15,12,.62);color:#f3e6c8;font:600 14px/1.15 system-ui,sans-serif;padding:6px 12px;cursor:pointer;touch-action:manipulation}
 .ebhub button:hover,.ebhub button:focus-visible{border-color:var(--c)}
 .ebhub-head{grid-area:head;pointer-events:none;z-index:1}
 .ebhub-head h1{margin:0;font-size:clamp(28px,4.2vw,50px)}
 .ebhub-stage{grid-area:stage;position:relative;min-width:0;min-height:0;margin:-60px 0 -8px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
 .ebhub-stage:active{cursor:grabbing}
-.ebhub-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;-webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent),linear-gradient(transparent,#000 14%);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent),linear-gradient(transparent,#000 14%);mask-composite:intersect}
+.ebhub-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;-webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent),linear-gradient(transparent,#000 5%);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent),linear-gradient(transparent,#000 5%);mask-composite:intersect}
 .ebhub-wait{position:absolute;left:0;right:0;bottom:14%;margin:0;text-align:center;color:#e7d7b4;font-size:14px;pointer-events:none}
 .ebhub-foot{grid-area:foot;display:flex;flex-wrap:wrap;gap:6px;z-index:1}
 .ebhub-els{display:flex;gap:6px;margin-right:auto}
@@ -78,7 +78,7 @@ const CSS = `
 .ebhub-say{font-size:12px}
 }
 @media (max-width:700px) and (min-height:501px){
-.ebhub{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(150px,1fr) auto minmax(300px,46%);grid-template-areas:"wallet" "head" "stage" "foot" "side";gap:6px;padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right));background:radial-gradient(circle at 50% 28%,color-mix(in srgb,var(--c) 30%,#2b2620),#12100d 60%)}
+.ebhub{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(150px,1fr) auto minmax(300px,46%);grid-template-areas:"wallet" "head" "stage" "foot" "side";gap:6px;padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right));background:radial-gradient(circle at 50% 28%,color-mix(in srgb,var(--c) 12%,#262933),#12100d 60%)}
 .ebhub-wallet{justify-self:start;margin:0}
 .ebhub-head .kicker{display:none}.ebhub-head h1{font-size:26px}
 .ebhub-stage{margin:-24px 0 -6px}
@@ -298,9 +298,15 @@ export function mountHub(into: HTMLElement, host: HubHost): void {
     last = performance.now()
     requestAnimationFrame(frame)
   }
+  let title = into.classList.contains('ebmn-on')
   let wasOpen = false
   const watch = new MutationObserver(() => {
     const open = into.classList.contains('ebq-open')
+    const onTitle = into.classList.contains('ebmn-on')
+    if (title !== onTitle) {
+      title = onTitle
+      void show?.show(pick.el)
+    }
     // (another side may have been picked in the setup)
     if (wasOpen && !open && pick.el !== host.side()) choose(pickElement(pick, host.side()))
     wasOpen = open

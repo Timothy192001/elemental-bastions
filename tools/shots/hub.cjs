@@ -1,5 +1,6 @@
 // The main menu, its four modes and the shop (src/hub, src/shop) in the built game, with real clicks or taps.
 //   PART=menu    the fighter stands there, turns, every button can be reached, elements, modes, setup and back, designer
+//   PART=classic the title shortcuts, through setup and into each playable mode
 //   PART=shop    try, buy, wear and take off; still there after a reload
 //   PART=match   what was bought is on the fighter in a match, the trail shows, a win pays and strikes the stance
 // env: PORT, ROOT (dist), SIZE (1280x800; 844x390 and 390x844 are touch phones), SHOTS=<folder>, EL (fire)
@@ -50,7 +51,7 @@ const say = (ok, what, more = '') => {
   const up = async () => {
     await page.goto(`http://127.0.0.1:${server.address().port}/`)
     await page.waitForFunction(() => window.__bastions && !window.__bastions.loadInfo().up, null, { polling: 200 })
-    await B(() => document.querySelector('[data-act="modes"]').click()) // (from the title screen)
+    if (PART !== 'classic') await B(() => document.querySelector('[data-act="modes"]').click()) // (from the title screen)
   }
   const ready = (el = EL) => page.waitForFunction((e) => { const f = window.__bastions.hubInfo().fighter; return f?.ready && f.el === e && f.drawn > 3 && !document.querySelector('.ebhub-wait').textContent }, el, { polling: 150 })
   if (env.SHOTS) fs.mkdirSync(env.SHOTS, { recursive: true })
@@ -83,7 +84,25 @@ const say = (ok, what, more = '') => {
     const first = await info()
     say(first.up && first.draws, 'the hub is up and the fighter stands there', first.fighter)
     say(/idle|stance|guard/i.test(first.fighter.clip || ''), 'in their stance', first.fighter.clip)
-    say((await lost()).length === 0, 'every button can be reached', await lost())
+    if (PART === 'classic') {
+      await shot('title')
+      const ids = await B(() => [...document.querySelectorAll('#choices [data-mode]')].map(b => b.dataset.mode))
+      say(ids.length > 0, 'classic modes registered')
+      for (const el of ['earth', 'water', 'air', 'fire']) {
+        await press(`[data-act="hero-${{ earth: 'stone', water: 'tide', air: 'gale', fire: 'flame' }[el]}"]`)
+        await ready(el)
+        say((await info()).fighter.clip === 'Standing idle', `${el} stands at rest`)
+        await shot(`title-${el}`)
+      }
+      for (const id of ids) {
+        await press(`[data-act="classic-${id}"]`)
+        await press('.ebq-start')
+        await page.waitForFunction(() => ['play', 'intro'].includes(window.__bastions.state) && !window.__bastions.loadInfo().up, null, { polling: 200 })
+        const mode = await B(() => window.__bastions.snapshot().mode)
+        say(mode === id, `${id} started`, mode)
+        if (id !== ids.at(-1)) await up()
+      }
+    } else say((await lost()).length === 0, 'every button can be reached', await lost())
 
     if (PART === 'menu') {
       await shot('hub')

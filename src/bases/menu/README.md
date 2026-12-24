@@ -1,6 +1,6 @@
 # Title screen (EB 4.11)
 
-ELEMENTAL BASES: Continue / New game, Modes, Settings. It lies over the live main menu (`src/hub`) and keeps that menu's
+The title offers Continue / New game, Modes, Settings and a shortcut to every classic match in `MODE_ORDER`. It lies over the live main menu (`src/hub`) and keeps that menu's
 fighter in the picture. "Modes" shows the hub whole; a "Home" button there comes back. Import from `index.ts`.
 
 - `routes.ts` (pure): which buttons there are and where each leads.
@@ -16,7 +16,7 @@ the base. New game over an existing base asks first, and the old save stays unti
 `src/game/game.ts`, right after `mountHub(...)`:
 
 ```ts
-mountBasesMenu(this.menu, { enterBase: (f, o) => this.enterBase(f, o), openSettings: () => openSettings({ accent: '#e2b84a' }), reduceMotion: () => this.reduceMotion })
+mountBasesMenu(this.menu, { openMode: (m, f) => this.openMode(m, toElement(f)), enterBase: (f, o) => this.enterBase(f, o), openSettings: () => openSettings({ accent: '#e2b84a' }), reduceMotion: () => this.reduceMotion })
 ```
 
 - `enterBase` is the walkable base, which is not on main yet. Until it is, `() => openBase('army')` works.
