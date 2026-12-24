@@ -63,7 +63,4 @@ const lab = {
   },
   info: () => ({ state: me.client.state, visitors: me.client.visitors.map((v) => ({ ...v })), bodies: figures.bodies, plates: page.querySelectorAll('.ebvp-plate:not([hidden])').length }),
 }
-declare global {
-  interface Window { lab: typeof lab }
-}
-window.lab = lab
+;(window as unknown as { lab: typeof lab }).lab = lab
