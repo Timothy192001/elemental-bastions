@@ -14,7 +14,7 @@ One blessing is held at a time, whatever the element you then play; taking anoth
 (`elemental-bases-blessing-v1`) and used up when the fighting starts: leaving during a duel's intro, or looking at the
 walls without calling a wave, costs nothing.
 
-- **Duels** are Duel, Trial and Trial 2. Trial 2 weighs its own blows and reads only the hero's health from outside, so
+- **Duels** are Duel, Trial and Trial 2; Practice and the Dojo are not, and leave the blessing for later. Trial 2 weighs its own blows and reads only the hero's health from outside, so
   there every blessing is 15% more health.
 - **Defenses** are "Defend" in the walkable city, and the base's siege when it is started from the War Gate as defender
   (that one is a match, so the duel's column counts).

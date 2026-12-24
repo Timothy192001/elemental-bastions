@@ -21,6 +21,9 @@ export interface FightPort {
 /** The raid's parts that are used. */
 export type RaidParts = { raid: Pick<CityDefense['raid'], 'hurt' | 'wave' | 'over'>; city: Pick<CityDefense['city'], 'hitWall' | 'update'> & { walls: { parts: readonly { hp: number; maxHp: number }[] } } }
 
+/** A duel's mode when its foe is only there to be practised on: that is no duel. */
+export const PRACTICE = 'practice'
+
 const DUELS: readonly string[] = ['duel', 'trial', 'trial2']
 
 /** What a blessing gives in this match, or null when it is neither a duel nor a defense. */

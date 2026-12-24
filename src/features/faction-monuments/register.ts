@@ -10,7 +10,7 @@ import { getSettings } from '../../game/settings.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
 import { BLESSINGS, Book, type Store } from './blessings.ts'
 import { CityMonument } from './city.ts'
-import { Fights } from './fights.ts'
+import { Fights, PRACTICE } from './fights.ts'
 import { Notice } from './notice.ts'
 
 interface Running { book: Book; city: CityMonument; fights: Fights; notice: Notice }
@@ -46,7 +46,10 @@ function start(ctx: FeatureContext): Running {
     },
   })
   const fights = new Fights(stage2, book, {
-    match: () => ({ mode: ctx.hook<{ mode: string }>('snapshot').mode, defending: defending() }),
+    match() {
+      const { mode, setup } = ctx.hook<{ mode: string; setup: { duel?: { dojo: string | null } } }>('snapshot')
+      return { mode: setup.duel?.dojo ? PRACTICE : mode, defending: defending() }
+    },
     tell(f, line) {
       city.refresh()
       say(f, `${line}.`, true)

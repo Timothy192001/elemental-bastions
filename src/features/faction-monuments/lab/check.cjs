@@ -3,6 +3,7 @@
 // env: PORT (47321), FACTION (flame), BUILT=1 (a built game: no imports), PHONE=1 (844 x 390, touch) or PHONE=up (390 x 844),
 //      PART (all; city, duel or defend: apart they can run at the same time),
 //      MODE (duel; trial, trial2: which duel),
+//      PRACTICE=1 (with PART=duel: against a foe that stands still),
 //      SHOT=<file> (with a PART: the line on screen),
 //      OUT=<folder> (no checks: pictures by day and night)
 const { chromium } = require('playwright')
@@ -24,15 +25,15 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 400)) })
-  await page.addInitScript(([f, quality, blessed, mode]) => {
+  await page.addInitScript(([f, quality, blessed, mode, practice]) => {
     if (localStorage.getItem('elemental-bases-save-v1')) return
     localStorage.setItem('eb_tutorial_seen', '1')
     localStorage.setItem('eb_settings', JSON.stringify({ quality }))
     const foe = f === 'tide' ? 'fire' : 'water'
-    localStorage.setItem('eb_match', JSON.stringify({ map: mode === 'duel' ? 'ruined-plain' : undefined, mode, teams: 'ffa', duel: { foe, rounds: 3, standoff: false, dojo: null } }))
+    localStorage.setItem('eb_match', JSON.stringify({ map: mode === 'duel' ? 'ruined-plain' : undefined, mode, teams: 'ffa', duel: { foe, rounds: 3, standoff: false, dojo: practice ? 'stand' : null } }))
     if (blessed) localStorage.setItem('elemental-bases-blessing-v1', f)
     localStorage.setItem('elemental-bases-save-v1', JSON.stringify({ version: 1, faction: f, resources: { gold: 250, essence: 50 } }))
-  }, [faction, env.PART === 'duel' ? 'low' : 'medium', env.PART === 'duel', MODE])
+  }, [faction, env.PART === 'duel' ? 'low' : 'medium', env.PART === 'duel', MODE, !!env.PRACTICE])
   await page.goto(`http://127.0.0.1:${env.PORT || 47321}/`)
   await page.waitForFunction(() => window.__bastions && document.getElementById('boot').hidden, null, { polling: 200 })
   const held = () => page.evaluate(() => localStorage.getItem('elemental-bases-blessing-v1'))
@@ -149,6 +150,11 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     }
     const [what, much, health] = MODE === 'trial2' ? ['health', 1.15, 1.15] : [...HERO, { flame: 1.05, tide: 1.1, stone: 1.05, gale: 1 }[faction]]
     const one = await duel()
+    if (env.PRACTICE) {
+      say('practice leaves it for a real duel', (await held()) === faction && (env.BUILT || one.edge === null))
+      await browser.close()
+      process.exit(bad ? 1 : 0)
+    }
     say('it is the duel that was asked for', (await page.evaluate(() => window.__bastions.snapshot().mode)) === MODE)
     say('a duel starts with it', one.before === faction && (env.BUILT || Math.abs(one.edge[what] - much) < 1e-9), JSON.stringify(one))
     say('it is used up, and said', (await held()) === null && /more|faster|less/.test(await note()), await note())

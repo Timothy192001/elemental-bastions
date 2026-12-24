@@ -13,7 +13,7 @@ import { plots } from '../../bases/integration/city-details/construction.ts'
 import { BaseWalker, noInput, type InteractionPoint } from '../../bases/walker/index.ts'
 import { BLESSINGS, Book, STORE_KEY, TRIAL2, blend, type Store } from './blessings.ts'
 import { CityMonument } from './city.ts'
-import { Fights, blessRaid, boonFor, type RaidParts } from './fights.ts'
+import { Fights, PRACTICE, blessRaid, boonFor, type RaidParts } from './fights.ts'
 import { buildMonument, heightOf } from './monuments.ts'
 import { NEAR, REACH, SPOT, ZONE, footing } from './place.ts'
 import plugin from './register.ts'
@@ -102,7 +102,7 @@ const matchOf = (own: HeroEdge | null, held: FactionId | null, m: { mode: string
 test('only duels and the defense of the base are blessed', () => {
   for (const mode of ['duel', 'trial', 'trial2']) assert.ok(boonFor('flame', { mode, defending: false }), mode)
   assert.equal(boonFor('flame', { mode: 'trial2', defending: false }), TRIAL2)
-  for (const mode of ['siege', 'conquest', 'stand', 'assault']) assert.equal(boonFor('flame', { mode, defending: false }), null)
+  for (const mode of ['siege', 'conquest', 'stand', 'assault', PRACTICE]) assert.equal(boonFor('flame', { mode, defending: false }), null)
   assert.ok(boonFor('flame', { mode: 'siege', defending: true }))
 })
 
