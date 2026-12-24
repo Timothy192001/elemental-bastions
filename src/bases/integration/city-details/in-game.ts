@@ -9,7 +9,7 @@ import { TIMES_OF_DAY, type TimeOfDay } from '../../city-details/lighting-atmosp
 import { FACTION_COLORS, type FactionId } from '../../core/index.ts'
 import { openFactionPicker } from '../../factions/choice.ts'
 import { loadBasesSave } from '../../factions/save/index.ts'
-import { createBaseHero, type BaseHero } from '../../hero/index.ts'
+import { createBaseHero, gaugePosture, type BaseHero, type Posture } from '../../hero/index.ts'
 import { buildingOf } from '../../hub/index.ts'
 import { guidePoints } from '../../onboarding/index.ts'
 import { BaseWalker, WALKER, WalkerControls, WalkerPrompt, placeWalker } from '../../walker/index.ts'
@@ -144,7 +144,7 @@ class Walk {
       })
       if (!whole) return
       const walker = new BaseWalker({
-        colliders: this.world.colliders(), points: this.world.plan.points, spawn, groundAt: this.world.plan.heightAt,
+        colliders: this.world.colliders(), points: this.world.plan.points, spawn, groundAt: this.world.floor.body,
         onPrompt: (p) => this.prompt.show(p),
         onInteract: (zoneId) => this.enter(zoneId),
       })
@@ -235,7 +235,7 @@ class Walk {
     placeWalker(walker, hero?.root ?? NOBODY, this.camera)
     if (hero) {
       walker.locomotion(hero.state)
-      hero.state.groundAt = world.plan.heightAt
+      hero.state.groundAt = world.floor.drawn
       hero.update(dt, 0)
     }
     if (this.pin) {
@@ -307,6 +307,10 @@ class Walk {
       at: walker ? { x: walker.state.x, z: walker.state.z, y: walker.groundY, yaw: walker.state.yaw } : null, prompt: walker?.prompt?.label ?? null, ratio: this.ratio,
       ...this.world.info(), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs?.length ?? 0,
     }
+  }
+
+  posture(): Posture | null {
+    return this.hero && gaugePosture(this.hero.root, this.world.floor.drawn)
   }
 
   dispose(): void {
@@ -395,6 +399,8 @@ export const city = {
   },
   /** Every door: what its prompt says, and where. */
   points: (): [string, number, number][] => open?.world.plan.points.map((p) => [p.label, p.x, p.z]) ?? [],
+  /** How the hero holds themselves, over the floor that is drawn under them. */
+  posture: (): Posture | null => open?.posture() ?? null,
   /** Draws nothing by itself until told otherwise: a software renderer takes seconds a frame. */
   hold(on: boolean): void {
     if (open) open.held = on
