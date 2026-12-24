@@ -37,7 +37,7 @@ callouts.dispose()
 ```
 
 - In the walkable city (`integration/city-details/in-game.ts`) the place is the end of `Walk.step`. `CityWorld` keeps its
-  `citizens` private: it needs a getter. While `stage2` is open the city does not step at all: call
+  citizens private (`active.citizens`, others after `switchView`): it needs a getter, asked anew each frame. While `stage2` is open the city does not step at all: call
   `callouts.update(0, { x, z, busy: true }, camera)` once as it opens.
 - `siegeSoon` is the host's to know: `main` has no signal for a coming siege yet.
 - Another city: any list of `{ id, spots, voices }` in world metres. `stationOf(name)` knows the names other modules use

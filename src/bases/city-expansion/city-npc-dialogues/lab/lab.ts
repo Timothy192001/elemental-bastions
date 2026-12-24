@@ -26,9 +26,9 @@ const prompt = new WalkerPrompt(app, () => walker.tap())
 const walker: BaseWalker = new BaseWalker({ colliders: world.colliders(), points, spawn: layout.spawn, groundAt: world.floor.body, onPrompt: prompt.show, onInteract: () => {} })
 world.onColliders = () => walker.setColliders(world.colliders())
 // (what the city would hand over itself once this is wired in)
-const { citizens } = (world as unknown as { citizens: { citizens: readonly CalloutPerson[] } }).citizens
+const citizens = (): readonly CalloutPerson[] => (world as unknown as { active: { citizens: { citizens: readonly CalloutPerson[] } } }).active.citizens.citizens
 const callouts = createStationCallouts({
-  faction, stations: stationsFromLayout(layout), parent: app, groundAt: world.floor.body, people: () => citizens, seed: 1,
+  faction, stations: stationsFromLayout(layout), parent: app, groundAt: world.floor.body, people: citizens, seed: 1,
   onCallout: (c) => log.push(c),
 })
 
