@@ -10,6 +10,7 @@ import { Matchmaker } from './matchmaker.ts'
 import { wallClock, type Clock, type Peer } from './link.ts'
 import { SiegeHost } from './siege/node.ts'
 import { swapSim } from '../src/bases/integration/stage4/swap-sim.ts'
+import { SOCIAL_MAX_MESSAGE, SocialRooms } from '../src/bases/integration/stage5/server.ts'
 
 export interface DuelServerOptions {
   port?: number
@@ -40,6 +41,9 @@ export async function startDuelServer(o: DuelServerOptions = {}): Promise<DuelSe
   const lobby = new Matchmaker({ clock, rand: secureBelow, botAfter: o.botAfter })
   // base sieges on the same port: /parties/siegelobby and /parties/siege
   const siege = new SiegeHost({ clock, origins: o.origins, aiAfter: o.botAfter, pace: o.pace, makeSim: swapSim, onError: (e) => console.error(e) })
+  // visits to each other's bases: /parties/social, /parties/base and /parties/voice
+  const social = new SocialRooms({ clock, rand: secureBelow })
+  const visitors = new WebSocketServer({ noServer: true, maxPayload: SOCIAL_MAX_MESSAGE, perMessageDeflate: false })
   const maxRooms = o.maxRooms ?? 300
   const maxConnections = o.maxConnections ?? 1000
 
@@ -57,8 +61,15 @@ export async function startDuelServer(o: DuelServerOptions = {}): Promise<DuelSe
     }
     socket.on('error', () => socket.destroy())
     const at = PATH.exec((req.url ?? '').split('?')[0])
+    const elsewhere = !!o.origins?.length && !o.origins.includes(req.headers.origin ?? '')
+    const visit = at || elsewhere ? null : social.at(req.url)
+    if (visit) {
+      // (three connections a visitor)
+      if (visit === 'full' || visitors.clients.size >= maxConnections * 3) return refuse('503 Service Unavailable')
+      return visitors.handleUpgrade(req, socket, head, (ws) => join(ws, visit))
+    }
     if (!at) return refuse('404 Not Found')
-    if (o.origins?.length && !o.origins.includes(req.headers.origin ?? '')) return refuse('403 Forbidden')
+    if (elsewhere) return refuse('403 Forbidden')
     const code = at[2].toUpperCase()
     const queue = at[1] === 'lobby'
     if (wss.clients.size >= maxConnections || (!queue && !rooms.has(code) && rooms.size >= maxRooms)) return refuse('503 Service Unavailable')
@@ -97,8 +108,9 @@ export async function startDuelServer(o: DuelServerOptions = {}): Promise<DuelSe
     lobby,
     async close() {
       siege.close()
+      social.close()
       for (const r of [...rooms.values()]) r.finish()
-      for (const ws of wss.clients) ws.terminate()
+      for (const ws of [...wss.clients, ...visitors.clients]) ws.terminate()
       await new Promise<void>((done) => http.close(() => done()))
     },
   }

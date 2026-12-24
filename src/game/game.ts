@@ -100,6 +100,7 @@ import { city } from '../bases/integration/city-details/index.ts'
 import { stage2, type FightEnd } from '../bases/integration/stage2/index.ts'
 import { Stage3, gateStance, madeUp, siegeMap, siegeOf, type Stage3Start } from '../bases/integration/stage3/index.ts'
 import { stage4 } from '../bases/integration/stage4/index.ts'
+import { stage5 } from '../bases/integration/stage5/index.ts'
 import { toElement, type FactionId } from '../bases/core/index.ts'
 import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
 import { gearInfo, wearGear } from './gear.ts'
@@ -1983,7 +1984,7 @@ export class Game {
       },
       ...stage4.hooks,
     })
-    city.init({ stage: this.motion, reduceMotion: () => this.reduceMotion, idle: () => this.phase === 'menu' && !this.launching, walk: stage4.hooks.walk })
+    city.init({ stage: this.motion, reduceMotion: () => this.reduceMotion, idle: () => this.phase === 'menu' && !this.launching, walk: { ...stage4.hooks.walk, begin: (root, layout) => (stage4.hooks.walk.begin(root, layout), stage5.cityDoor(root)) } })
     // the title screen, online sieges, the defense while away, the guide and the save's copy (Stage 4)
     stage4.init({
       menu: this.menu,
@@ -1994,6 +1995,15 @@ export class Game {
       name: () => getAccount().name,
       stance: gateStance,
       gl: () => this.renderer.getContext(),
+    })
+    // visits to other players' bases (Stage 5)
+    stage5.init({
+      menu: this.menu,
+      stage: this.motion,
+      reduceMotion: () => this.reduceMotion,
+      idle: () => this.phase === 'menu' && !this.launching,
+      underSiege: () => !!this.siege,
+      voiceOut: () => this.audio.output('voice'),
     })
     const strip = el<HTMLElement>('corestrip')
     for (const id of ORDER) {
@@ -2084,6 +2094,7 @@ export class Game {
     requestAnimationFrame(this.frame)
     stage2.update((now - this.last) / 1000)
     stage4.update((now - this.last) / 1000)
+    stage5.update((now - this.last) / 1000)
     // test hook filmLook: frames are stepped and drawn one by one by the capture (trailer.cjs) instead
     if (this.filmHold) {
       this.last = now
@@ -2096,6 +2107,12 @@ export class Game {
       city.update((now - this.last) / 1000)
       this.last = now
       if (stage2.isOpen) this.input.sample()
+      return
+    }
+    // (a visit draws by itself as well)
+    if (stage5.isOpen) {
+      this.last = now
+      if (stage5.buttons) this.input.sample()
       return
     }
     if (designerOpen() || hubUp()) {
@@ -2499,6 +2516,7 @@ export class Game {
     stage2.close()
     city.close()
     stage4.close()
+    stage5.close()
     const fromBase = stage2.started(this.baseEnd('left'))
     this.element = id
     this.setup = normalizeSetup(setup, id)
@@ -2866,7 +2884,7 @@ export class Game {
 
   /** Is a settings panel or help card open over the match? (The world holds still under it.) */
   private overlayOpen(): boolean {
-    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen() || factionPickerOpen() || stage2.isOpen || city.isOpen
+    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen() || factionPickerOpen() || stage2.isOpen || city.isOpen || stage5.isOpen
   }
 
   // ---------------- the character designer (character-designer.ts, gear.ts) ----------------
@@ -15603,6 +15621,7 @@ export class Game {
     if (this.launching || this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
     this.launching = true
     city.close()
+    stage5.close()
     const t0 = performance.now()
     const stages: Record<string, number> = {}
     const mark = (k: string) => (stages[k] = +((performance.now() - t0) / 1000).toFixed(2))
@@ -17416,6 +17435,14 @@ export class Game {
         stage4Info: () => stage4.info(),
         openDefense: stage4.openDefense,
         siegePerf: stage4.readout,
+        /** Stage 5: the list of bases, a visit (by a base's id), what is going on, and the same handles as the city's. */
+        openVisits: () => stage5.open(),
+        visitBase: (id: string) => stage5.visit(id),
+        leaveVisit: () => stage5.leave(),
+        visitInfo: () => stage5.info(),
+        visitHold: stage5.hold,
+        visitRun: stage5.run,
+        visitWarp: stage5.warp,
         /** A base siege (Stage 3) made up on the spot, what it is doing, and its buttons. */
         startSiege: (side: 'attacker' | 'defender', own: FactionId, foe: FactionId, o?: object) => self.launchSiege(toElement(own), madeUp(side, own, foe, o)),
         siegeInfo: () => self.siege?.info() ?? null,
