@@ -44,7 +44,7 @@ export interface TourHost {
 }
 
 /** Frames slower than this for a while (ms) take pixels away, never under `least` a CSS pixel. */
-const PACE = { slow: 25, for: 1.5, step: 0.85, least: 0.7 } as const
+const PACE = { slow: 25, for: 1.5, step: 0.85, least: 0.7, /** s, before the others are looked for again */ back: 4 } as const
 const NOBODY = new THREE.Object3D()
 const phone = (): boolean => matchMedia('(pointer: coarse)').matches
 
@@ -82,6 +82,8 @@ export class Tour {
   private ratio = 1
   private slow = 0
   private walked = 0
+  /** how long the others have been out of sight for want of a connection (s) */
+  private alone = 0
   private busy = false
   private padStart = false
   private gone = false
@@ -154,12 +156,14 @@ export class Tour {
       if (this.gone) return void got?.dispose()
       this.hero = got
       if (got) world.scene.add(got.root)
-      if (o.social) this.meet(o.social, v)
       this.step(1 / 60, false)
       veil.style.setProperty('--done', '0.95')
       line.textContent = 'Opening the gate'
       await renderer.compileAsync(world.scene, this.camera)
       if (this.gone) return
+      // (only now: making ready can hold a slow phone up for longer than the server waits for somebody)
+      this.draw()
+      if (o.social) this.meet(o.social, v)
       this.ready = true
       this.controls.enable(!o.covered())
       this.bar.hidden = !o.social
@@ -318,6 +322,11 @@ export class Tour {
     this.camera.updateMatrixWorld()
     const { presence, camera } = this
     if (presence) {
+      if (presence.state !== 'failed') this.alone = 0
+      else if (presence.trouble !== 'replaced' && (this.alone += dt) > PACE.back) {
+        this.alone = 0
+        presence.enter(s)
+      }
       presence.update(dt, s)
       this.match()
       this.figures!.update(dt, this.seen, camera.position.x, camera.position.z)

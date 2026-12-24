@@ -383,7 +383,12 @@ export const stage5 = {
       b.type = 'button'
       b.dataset.act = 'visit'
       b.addEventListener('click', () => void openList())
-      title.append(b)
+      // one row for the two
+      const row = make('div', 'ebso-links')
+      row.append(b)
+      const backup = title.querySelector('[data-act="backup"]')
+      if (backup) row.append(backup)
+      title.append(row)
     }
     window.addEventListener('online', () => {
       sync()

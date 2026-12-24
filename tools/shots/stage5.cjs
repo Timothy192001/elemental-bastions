@@ -56,14 +56,14 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
       run: (s, draw) => page.evaluate(([s, draw]) => window.__bastions.visitRun(s, draw), [s, draw]),
       shot: async (n) => { if (env.OUT) { fs.mkdirSync(env.OUT, { recursive: true }); await page.screenshot({ path: path.join(env.OUT, `${n}${phone ? '-phone' : ''}.jpg`), type: 'jpeg', quality: 82 }) } },
       /** buttons under this root that are too small, off the screen or under something */
-      lost: (sel) => page.evaluate((s) => [...document.querySelectorAll(`${s} button`)].filter((b) => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden').flatMap((b) => {
+      lost: (sel, least = 43.5) => page.evaluate(([s, least]) => [...document.querySelectorAll(`${s} button`)].filter((b) => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden').flatMap((b) => {
         const r = b.getBoundingClientRect()
         // (further down a list that scrolls)
         const col = b.closest('.ebso-col')?.getBoundingClientRect()
         if (col && (r.bottom > col.bottom || r.top < col.top)) return []
         const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
-        return r.height >= 43.5 && r.x >= 0 && r.y >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 && hit && b.contains(hit) ? [] : [`${b.textContent.slice(0, 20)} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`]
-      }).join('; '), sel),
+        return r.height >= least && r.x >= 0 && r.y >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 && hit && b.contains(hit) ? [] : [`${b.textContent.slice(0, 20)} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`]
+      }).join('; '), [sel, least]),
       there: async () => {
         await d.until(() => window.__bastions.visitInfo().tour?.ready)
         // from here on a frame is only drawn when it is asked for
@@ -86,7 +86,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   if (PART === 'alone') {
     const d = await device(owner('tide', 'Aki'))
     await d.up()
-    say('the title screen has Visit Bases, and all its buttons fit', !!(await d.page.evaluate(() => document.querySelector('.ebmn [data-act="visit"]')?.getClientRects().length)) && !(await d.lost('.ebmn')), await d.lost('.ebmn'))
+    say('the title screen has Visit Bases, and all its buttons fit', !!(await d.page.evaluate(() => document.querySelector('.ebmn [data-act="visit"]')?.getClientRects().length)) && !(await d.lost('.ebso-links')) && !(await d.lost('.ebmn', 34)), await d.lost('.ebmn', 34)) // (the title screen's own are lower on a phone)
     await d.shot('title')
     await d.click('.ebmn [data-act="visit"]')
     say('the list opens with the four outposts', (await d.page.evaluate(() => document.querySelectorAll('.ebso-row').length)) === 4 && !(await d.lost('.ebso-list')), await d.lost('.ebso-list'))
@@ -217,6 +217,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     for (const d of [a, b]) await d.page.keyboard.press('Escape')
 
     // ---- friends ----
+    await b.click('.ebso-bar button', 'Players')
     await b.click('.ebso-people .ebso-row button', 'More')
     await b.shot('player')
     say('friend, block and report fit', !(await b.lost('.ebsf-root')), await b.lost('.ebsf-root'))

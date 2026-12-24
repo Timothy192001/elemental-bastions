@@ -25,6 +25,7 @@ const CSS = `
 .ebso-who b{display:block;overflow:hidden;text-overflow:ellipsis;font-size:16px}.ebso-who span{color:#d3c7ac}
 .ebso-people{left:auto;width:min(430px,100vw);border-left:1px solid rgba(243,230,200,.2);background:rgba(20,17,14,.96)}
 .ebso-people .ebso-col{flex:1}
+.ebso-links{display:flex;gap:22px;pointer-events:auto}
 .ebso-root{position:fixed;inset:0;z-index:38;overflow:hidden;background:#14110e;color:#f3e6c8;font:400 14px/1.35 "Avenir Next","Segoe UI",sans-serif;
   user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 .ebso-root>canvas{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none}
