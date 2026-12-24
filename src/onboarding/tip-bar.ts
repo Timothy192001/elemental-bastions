@@ -30,17 +30,22 @@ const CSS = `
 .ebon-time{position:absolute;left:0;right:0;bottom:0;height:3px;transform-origin:0 50%;transform:scaleX(0);background:#e2b84a}
 /* the menu: beside its list; on an upright phone over it */
 #ebon.menu{left:auto;right:max(20px,env(safe-area-inset-right));bottom:64px;transform:none;width:min(560px,calc(100vw - 440px))}
+/* the hub (src/hub) fills the menu: on its fighter's side, over the element buttons */
+#ebon.menu.hub{left:max(22px,env(safe-area-inset-left));right:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 58px);width:min(560px,calc(100vw - 470px))}
 /* a match: under the clock and the note about catching the mouse */
 #ebon.play{top:150px}
 #ebon.paused{top:max(8px,env(safe-area-inset-top))}
 @media (max-height:500px) and (orientation:landscape){
   #ebon{width:min(520px,calc(100vw - 20px))}
   #ebon.menu{right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));width:calc(100vw - 400px - max(10px,env(safe-area-inset-right)))}
+  #ebon.menu.hub{top:max(4px,env(safe-area-inset-top));bottom:auto;padding:4px 10px 7px;width:calc(57vw - 26px - max(22px,env(safe-area-inset-left)))}
+  #ebon.menu.hub .ebon-top{height:32px}
+  #ebon.menu.hub .ebon-tips{margin-top:3px}
   /* clear of the move buttons, which reach up beside it (226 of bending-input.ts PHONE_PAD) */
   #ebon.play:not(.paused){top:calc(max(8px,env(safe-area-inset-top)) + 57px);left:auto;right:calc(max(4px,env(safe-area-inset-right)) + 6px + 226*var(--ebe-u,1px));transform:none;width:min(500px,calc(100vw - 20px - max(4px,env(safe-area-inset-right)) - 226*var(--ebe-u,1px)))}
 }
 @media (orientation:portrait) and (max-width:760px){
-  #ebon.menu{left:50%;right:auto;top:calc(max(12px,env(safe-area-inset-top)) + 54px);bottom:auto;transform:translateX(-50%);width:calc(100vw - 20px)}
+  #ebon.menu,#ebon.menu.hub{left:50%;right:auto;top:calc(max(12px,env(safe-area-inset-top)) + 54px);bottom:auto;transform:translateX(-50%);width:calc(100vw - 20px)}
   #ebon.play:not(.paused){top:calc(max(8px,env(safe-area-inset-top)) + 118px)}
   .ebon-tips.four{grid-auto-flow:row;grid-template-columns:1fr 1fr}
 }
@@ -189,6 +194,7 @@ function tick(): void {
   const el = bar.el
   el.hidden = under || !(state === 'menu' || (bar.inPlay && bar.wait <= 0))
   el.classList.toggle('menu', state === 'menu')
+  el.classList.toggle('hub', !!document.querySelector('#menu.ebhub-on:not(.ebq-open)'))
   el.classList.toggle('play', bar.inPlay)
   el.classList.toggle('paused', still)
   if (el.hidden) return

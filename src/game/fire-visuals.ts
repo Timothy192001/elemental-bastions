@@ -15,6 +15,7 @@ import { HAZARDS, inMoat, surfaceAt } from './terrain.ts'
 import { GroundDecals } from './ground-decals.ts'
 import { ArcVisuals } from './arc-visuals.ts'
 import { FLOW_GLSL, OVER_AND_GLOW, noiseUniform } from './element-glsl.ts'
+import { Plumes } from './plume-visuals.ts'
 
 /** What a flash of light looks like unless told otherwise, and a lightning stroke's. */
 export const FIRELIGHT = 0xff8a3a
@@ -232,6 +233,8 @@ export class FireVisuals {
   private tier: FireTier = 'medium'
   /** Lightning: fire's other face (arc-visuals.ts) */
   readonly arcs: ArcVisuals
+  /** the soft cards flames, smoke, wind and spray are made of (every element's: `plumes()`) */
+  readonly plumes: Plumes
   private time = 0
   private readonly scorch: GroundDecals
   private readonly glow: GroundDecals
@@ -256,6 +259,7 @@ export class FireVisuals {
     // the ground's sound type, to know where grass is (footsteps.ts surfaceAt)
     private readonly isGrass: (x: number, z: number) => boolean,
   ) {
+    this.plumes = new Plumes(scene)
     this.arcs = new ArcVisuals(scene)
     const atlas = scorchAtlas()
     this.scorch = new GroundDecals(scene, FIRE.scorch.max, atlas, { strength: 0.55, key: 'eb-scorch' })
@@ -293,6 +297,7 @@ export class FireVisuals {
     this.tier = tier
     this.scorch.setTier(tier)
     this.arcs.setTier(tier)
+    this.plumes.setTier(tier)
     const n = FIRE.lights[tier]
     this.lights.forEach((l, i) => {
       // a light once shown stays in the scene (dark when unused): hiding it would change the light count and
@@ -316,6 +321,7 @@ export class FireVisuals {
   }
 
   clear(): void {
+    this.plumes.clear()
     this.arcs.clear()
     this.rings.length = 0
     for (const b of this.bands) b.visible = false
@@ -475,6 +481,7 @@ export class FireVisuals {
   // ---------------- every frame ----------------
 
   update(dt: number, time: number): void {
+    this.plumes.update(dt)
     this.arcs.update(dt)
     this.time = time
     const fx = this.fx
@@ -502,7 +509,9 @@ export class FireVisuals {
           // the spin's ring stays at waist height; the ground ring rolls over the ground's shape
           const py = r.onGround ? surfaceAt(px, pz) + 0.12 : r.y + (Math.random() - 0.5) * 0.25
           // licks of flame breaking off the band (the band itself is the wall of fire)
-          if (Math.random() < 0.35) {
+          if (Math.random() < 0.55)
+            this.plumes.flame(px, py + r.height * 0.15, pz, cx * spread * 0.5, 0.8 + Math.random() * 1.6 * r.height, cz * spread * 0.5, 0.34 + Math.random() * 0.24, (0.6 + Math.random() * 0.4) * (0.6 + 0.4 * r.height), surfaceAt(px, pz), 1.7, 3)
+          if (Math.random() < 0.15) {
             fx.flame(px, py + r.height * 0.4, pz, cx * spread * 0.2, 1 + Math.random() * 1.6 * r.height, cz * spread * 0.2, 0.25 + Math.random() * 0.2,
               6 + Math.random() * 5, 0.3 + Math.random() * 0.15)
           }
@@ -514,7 +523,8 @@ export class FireVisuals {
       if (r.band) {
         const u = (r.band.material as THREE.ShaderMaterial).uniforms
         u.uTime.value = time
-        u.uLevel.value = k
+        // (a glow behind the tongues, which are cards: plume-visuals.ts)
+        u.uLevel.value = k * 0.55
         // the ground ring sits on the ground at the ring's middle; its flames rise a little higher
         r.band.position.set(r.x, r.onGround ? r.ground - 0.15 : r.y - r.height * 0.45, r.z)
         r.band.scale.set(rad, (r.onGround ? r.height + 0.15 : r.height) * (0.35 + 0.65 * k), rad)

@@ -151,7 +151,7 @@ export const LIGHT = /* glsl */ `
     return mix(uGndCol * 0.4, up, smoothstep(-0.2, 0.14, r.y));
   }
   // white water and frost: kept under the brightness that blooms, blue where the sun does not reach
-  vec3 ebWhite(float sun) { return mix(vec3(0.17, 0.35, 0.47), vec3(0.76, 0.83, 0.85), sun); }
+  vec3 ebWhite(float sun) { return mix(vec3(0.2, 0.33, 0.4), vec3(0.86, 0.9, 0.9), sun); }
 
   // water: \`thick\` 0 a film .. 1 more than the eye sees through; \`foam\` 0..1 white; \`grain\` 0..1 shades the
   // foam; \`mirror\` how much sky it shows; returns colour and cover
@@ -160,17 +160,17 @@ export const LIGHT = /* glsl */ `
     float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
     vec3 r = reflect(-v, n);
     float sun = clamp(dot(n, uSunW) * 0.6 + 0.4, 0.0, 1.0);
-    vec3 body = mix(vec3(0.14, 0.38, 0.44), vec3(0.008, 0.075, 0.13), thick);
+    vec3 body = mix(vec3(0.05, 0.3, 0.32), vec3(0.003, 0.05, 0.075), smoothstep(0.0, 1.0, thick));
     body *= 0.45 + 0.85 * sun;
     // light that has come through the water toward you: a thin crest glows green-blue against the sun
     float thru = pow(clamp(dot(-v, uSunW) * 0.5 + 0.5, 0.0, 1.0), 3.0);
-    body += vec3(0.05, 0.22, 0.23) * thru * (1.0 - thick * 0.7);
+    body += vec3(0.04, 0.27, 0.23) * thru * (1.0 - thick * 0.7);
     vec3 col = mix(body, ebSky(r), fres * mirror);
     float s = max(dot(r, uSunW), 0.0);
-    float glint = pow(s, 220.0) * 4.5 + pow(s, 28.0) * 0.26;
+    float glint = pow(s, 340.0) * 9.0 + pow(s, 60.0) * 0.7 + pow(s, 14.0) * 0.1;
     col += uSunCol * glint;
     // (where the picture behind it is there to be bent, more of it shows)
-    float a = mix(0.4, 0.9, thick) * (1.0 - 0.34 * uGrabAt.x) + fres * 0.45 + glint;
+    float a = mix(0.42, 0.95, thick) * (1.0 - 0.34 * uGrabAt.x) + fres * 0.45 + glint;
     col = mix(col, ebWhite(sun * (0.35 + 0.65 * grain)), foam);
     a = mix(a, 0.98, foam);
     return vec4(col, clamp(a, 0.0, 1.0));
@@ -347,16 +347,16 @@ export function strandBatch(scene: THREE.Scene, shared: WaterShared, max: number
       vec3 n = normalize(N + vec3(t.x - 0.5, q.y - 0.5, q.x - t.y) * 1.3 + vec3(z.x - 0.5, z.y - 0.5, z.y - z.x) * 0.9);
       n = ebFace(n, v);
       float ndv = clamp(dot(N, v), 0.0, 1.0);
-      float th = 0.95 - vF.x * 1.05;
+      float th = 1.0 - vF.x * 0.95;
       // (fine threads of air drawn along it, not patches)
       float foam = smoothstep(th, th + 0.3, t.a * 0.42 + q.a * 0.34 + z.a * 0.36);
       // the harder and faster it runs the more light its middle throws back
       float hard = (1.0 - vS.w) * vF.x;
-      vec4 c = ebWater(n, v, 0.1 + 0.6 * ndv, foam, q.b * 0.6 + z.b * 0.4, 0.85);
-      c.rgb = mix(c.rgb, vec3(0.62, 0.84, 0.86), hard * smoothstep(0.55, 0.98, ndv) * 0.42 * (0.4 + z.b));
+      vec4 c = ebWater(n, v, 0.15 + 0.75 * ndv, foam, q.b * 0.6 + z.b * 0.4, 0.85);
+      c.rgb = mix(c.rgb, vec3(0.62, 0.84, 0.86), hard * smoothstep(0.55, 0.98, ndv) * 0.2 * (0.2 + z.b * 1.2));
       // light runs along inside it in threads
       c.rgb += uSunCol * vec3(0.14, 0.29, 0.33) * ebCaustic(vec2(vS.x * 1.6, vS.z * 0.6 + vF.z * 5.0), uTime * 2.0) * ndv * (1.0 - foam);
-      c = ebSee(c, n, 0.34, vec3(0.66, 0.88, 1.0), 0.0);
+      c = ebSee(c, n, 0.34, vec3(0.26, 0.56, 0.62), 0.0);
       // where it breaks up the skin tears into strings and holes
       float torn = smoothstep(vS.w * 0.95 - 0.28, vS.w * 0.95 - 0.1, t.b * 0.5 + q.a * 0.75);
       c.a = min(1.0, c.a + 0.08) * vF.y * smoothstep(0.0, 0.015, vF.w) * torn;
@@ -530,33 +530,39 @@ export function sheetBatch(scene: THREE.Scene, shared: WaterShared, max: number)
       vec4 a = texture2D(uNoise, vec2(p.x * 0.42 + vC.z, p.y * 0.12 + run * 0.09));
       vec2 uv = vec2(p.x * 0.42 - vC.z, p.y * 0.16 + run * 0.105) + (a.xy - 0.5) * 0.12;
       vec4 b = texture2D(uNoise, uv);
+      // (down its two ends the skin is stretched long: there the pictures lie flat on the end instead)
+      float end = smoothstep(0.62, 0.86, au);
+      vec2 ue = vec2(vW.x + vW.z, vW.y * 0.6 + run * 0.09) * 0.85 + vC.z;
+      a = mix(a, texture2D(uNoise, ue), end);
+      b = mix(b, texture2D(uNoise, ue * 1.7 + (a.xy - 0.5) * 0.16), end);
       // the same foam a step toward the sun: the difference lights its lumps
       float e = texture2D(uNoise, uv + vec2(dot(T, uSunW), dot(B, uSunW)) * 0.016).a;
       float relief = clamp(0.6 + (b.a - e) * 3.4 + (a.b - 0.5) * 1.5, 0.0, 1.0);
-      vec2 g = (a.xy - 0.5) * 1.1 + (b.xy - 0.5) * 0.8 + (texture2D(uNoise, uv * 2.6).xy - 0.5) * 0.7;
+      vec2 g = (a.xy - 0.5) * 1.5 + (b.xy - 0.5) * 1.2 + (texture2D(uNoise, uv * 2.6).xy - 0.5) * 0.7;
       vec3 n = normalize(N - T * g.x - B * g.y);
       if (!gl_FrontFacing) n = -n;
       n = ebFace(n, v);
       float h = clamp(vU.z, 0.0, 1.0);
       float q = vU.y;
       // deep at the foot, thin and full of light at the crest
-      float thick = mix(1.0, 0.15, smoothstep(0.15, 0.95, h));
+      float thick = mix(1.0, 0.2, smoothstep(0.25, 1.0, h)) * (0.8 + 0.4 * a.b);
       // how much foam each part carries: the crest, the lip's edge and the foot are white, lace hangs between them and
       // trails down the back, the hollow face is clear
       float crest = smoothstep(0.2, 0.32, q) * (1.0 - smoothstep(0.36, 0.5, q));
       float lip = smoothstep(0.42, 0.53, q) * (1.0 - smoothstep(0.57, 0.63, q));
       float foot = smoothstep(0.84, 0.95, q);
       // the water going over is white with air, drawn out into streaks
-      float curtain = smoothstep(0.24, 0.36, q) * (1.0 - smoothstep(0.56, 0.6, q)) * (0.2 + 1.05 * a.b) * vD.x * 0.125;
-      float back = (1.0 - smoothstep(0.2, 0.36, q)) * 0.38 + (1.0 - smoothstep(0.02, 0.14, q)) * 0.3;
-      float cover = max(max(max(crest * 1.0, lip * (0.5 + 0.8 * a.b)), foot * 0.85), max(max(back, 0.17), curtain)) + smoothstep(0.8, 1.0, au) * 0.2;
+      float curtain = smoothstep(0.26, 0.38, q) * (1.0 - smoothstep(0.56, 0.6, q)) * (0.05 + 1.0 * a.b) * min(1.0, vD.x * 0.1);
+      float back = (1.0 - smoothstep(0.2, 0.36, q)) * 0.26 + (1.0 - smoothstep(0.02, 0.14, q)) * 0.3;
+      float cover = max(max(max(crest * 1.0, lip * (0.5 + 0.8 * a.b)), foot * 0.85), max(max(back, 0.17), curtain)) + smoothstep(0.8, 1.0, au) * 0.06;
       // white water hangs over the two open ends of the hollow
-      cover = max(cover, smoothstep(0.7, 0.9, au) * smoothstep(0.42, 0.6, q) * 1.05);
+      cover = max(cover, smoothstep(0.7, 0.9, au) * smoothstep(0.42, 0.6, q) * 0.4);
+      cover *= 1.0 - 0.5 * end;
       float th = 0.82 - cover * 0.98 * vC.x;
       // (a finer lace inside the coarse one: up close the foam is bubbles, not paint)
       vec4 fine = texture2D(uNoise, uv * 3.1 + vC.z);
       float lace = b.a * 0.52 + a.a * 0.28 + fine.a * 0.36;
-      float foam = smoothstep(th, th + 0.26, lace) * 0.96;
+      float foam = smoothstep(th, th + 0.15, lace) * 0.97;
       vec4 c = ebWater(n, v, thick, foam, clamp(relief * 1.1 - 0.28 + smoothstep(th, th + 0.6, lace) * 0.45, 0.0, 1.0), 0.7);
       // bright threads drawn up the face
       c.rgb += vec3(0.06, 0.12, 0.13) * smoothstep(0.55, 0.85, a.b) * (1.0 - foam);
@@ -569,7 +575,7 @@ export function sheetBatch(scene: THREE.Scene, shared: WaterShared, max: number)
       c = mix(c, vec4(ebWhite(0.9), 0.98), ice);
       // tons of water: light comes through it, but not the line of the horizon behind it
       c.a = mix(c.a, 1.0, mix(0.62, 0.22, smoothstep(0.3, 0.95, h)) * (1.0 - 0.6 * uGrabAt.x));
-      c = ebSee(c, n, 0.5, mix(vec3(0.6, 0.86, 1.0), vec3(0.16, 0.42, 0.66), thick), 0.0);
+      c = ebSee(c, n, 0.5, mix(vec3(0.3, 0.62, 0.66), vec3(0.06, 0.24, 0.32), thick), 0.0);
       c.a *= smoothstep(0.02, 0.12, vD.z);
       // going: it tears into rags, the clear water first, the thick foam last. The same once it has run past you and
       // stands between you and the eye: foam flies by with gaps to see yourself through, never a pane of glass
@@ -667,7 +673,7 @@ export function orbBatch(scene: THREE.Scene, shared: WaterShared, max: number): 
       c.rgb += vec3(0.08, 0.4, 0.36) * caus * (0.4 + 0.9 * t.b) * (1.0 - foam);
       c.rgb += uSunCol * vec3(0.1, 0.27, 0.31) * ebCaustic(far.xz * 2.2 + far.y, uTime * 1.8) * inside;
       // a ball of water is a lens: the world stands in it bent far over toward its rim
-      c = ebSee(c, normalize(mix(N, n, 0.45)), 1.1, mix(vec3(0.3, 0.6, 0.78), vec3(0.66, 0.88, 0.98), ndv), 0.03);
+      c = ebSee(c, normalize(mix(N, n, 0.45)), 1.1, mix(vec3(0.14, 0.4, 0.5), vec3(0.42, 0.7, 0.76), ndv), 0.03);
       c.a = min(1.0, c.a + 0.12 * (1.0 - ndv)) * vB.w;
       if (c.a < 0.02) discard;
       gl_FragColor = c;
@@ -791,31 +797,34 @@ export function iceMesh(scene: THREE.Scene, shared: WaterShared, max: number): I
       float sun = clamp(dot(n, uSunW), 0.0, 1.0);
       float wrap = 0.5 + 0.5 * dot(n, uSunW);
       // clear blue, deep where the eye goes far in, clouded here and there with trapped air
-      vec3 body = mix(vec3(0.006, 0.11, 0.27), vec3(0.06, 0.38, 0.62), clamp(t2.b * 0.8 + vH * 0.4 - 0.15, 0.0, 1.0));
-      body = mix(body, vec3(0.32, 0.64, 0.76), smoothstep(0.62, 0.95, t2.b) * 0.35);
-      body *= 0.55 + 0.7 * wrap;
+      vec3 body = mix(vec3(0.004, 0.06, 0.16), vec3(0.035, 0.27, 0.46), clamp(t2.b * 0.8 + vH * 0.4 - 0.15, 0.0, 1.0));
+      body = mix(body, vec3(0.2, 0.5, 0.66), smoothstep(0.68, 0.95, t2.b) * 0.25);
+      // (each cut face keeps its own light: some stand dark beside bright ones)
+      body *= (0.35 + 0.95 * wrap) * (0.72 + 0.56 * fract(dot(floor(n * 5.0 + 0.5), vec3(0.37, 0.71, 0.53))));
+      // a cold light held deep inside it, strongest in the thick of the foot
+      body += vec3(0.015, 0.13, 0.2) * ndv * ndv * (1.0 - 0.6 * vH) * (0.4 + 0.9 * t2.a);
       // the sun comes through it: whatever stands between you and the light glows from inside
       body += vec3(0.05, 0.36, 0.5) * pow(clamp(dot(-v, uSunW) * 0.5 + 0.5, 0.0, 1.0), 2.0) * (0.35 + 0.65 * vH) * (0.5 + 0.7 * t2.a);
       // inside: pale planes where it has split, at two depths; on the skin white cracks once it has been struck
       float hurt = vL.y;
       float outer = (1.0 - smoothstep(0.0, 0.08 + 0.3 * hurt, skin)) * smoothstep(0.0, 0.2, hurt);
       vec3 white = ebWhite(0.25 + 0.75 * sun);
-      body = mix(body, vec3(0.36, 0.62, 0.72) * (0.6 + 0.5 * wrap), d2 * 0.55);
-      body = mix(body, white * 0.9, clamp(d1.b * (0.6 + 0.3 * hurt) + (1.0 - smoothstep(0.0, 0.12, d1.g)) * 0.35, 0.0, 1.0));
+      body = mix(body, vec3(0.36, 0.62, 0.72) * (0.6 + 0.5 * wrap), d2 * 0.35);
+      body = mix(body, white * 0.9, clamp(d1.b * (0.26 + 0.5 * hurt) + (1.0 - smoothstep(0.0, 0.1, d1.g)) * 0.5, 0.0, 1.0));
       // frost: on the rims, on the tips, and all over while it is young
       float e = min(min(vE.x, vE.y), vE.z);
       float rim = 1.0 - smoothstep(0.0, 0.03 + 0.16 * t0.b, e);
-      float frost = clamp(rim * (0.55 + 0.45 * vL.x) + smoothstep(0.62, 1.05, vH + (t0.b - 0.5) * 0.35) * 0.5 + vL.x * (0.2 + 0.7 * t0.b), 0.0, 1.0);
-      vec3 col = mix(body, white, max(frost * 0.86, outer * 0.95));
+      float frost = clamp(rim * (0.55 + 0.45 * vL.x) + smoothstep(0.78, 1.1, vH + (t0.b - 0.5) * 0.35) * 0.4 + smoothstep(0.16, 0.0, vH + (t0.b - 0.5) * 0.12) * 0.5 + vL.x * smoothstep(0.35, 0.8, t0.b) * 0.75, 0.0, 1.0);
+      vec3 col = mix(body, white, max(frost * 0.62, outer * 0.95));
       vec3 r = reflect(-v, n);
       float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
-      col = mix(col, ebSky(r), fres * 0.8 * (1.0 - frost * 0.6));
+      col = mix(col, ebSky(r), fres * 0.6 * (1.0 - frost * 0.6));
       // a cold bright line where a face turns away from the eye, faintly coloured like the edge of cut glass
       float edge = pow(1.0 - ndv, 3.0);
       col += (vec3(0.18, 0.42, 0.55) + 0.1 * sin(vec3(0.0, 2.1, 4.2) + ndv * 16.0 + vL.w * 5.0)) * edge * (0.35 + 0.65 * sun) * (1.0 - 0.5 * frost);
       // the sun breaks up on the skin into sparks (a face as flat as a mirror would go white all at once)
       float g = max(dot(normalize(r + (a * (t0.x - 0.5) + b * (t0.y - 0.5)) * 0.42), uSunW), 0.0);
-      col += uSunCol * (pow(g, 260.0) * 5.0 * smoothstep(0.25, 0.6, t0.a) + pow(g, 26.0) * 0.22);
+      col += uSunCol * (pow(g, 300.0) * 9.0 * smoothstep(0.25, 0.6, t0.a) + pow(g, 30.0) * 0.5);
       // grains of frost and tiny flaws flash one by one as you move past them
       vec4 gr = texture2D(uNoise, p * 5.7 + s * 0.05);
       col += uSunCol * smoothstep(0.8, 0.95, gr.a) * pow(max(dot(normalize(n + a * (gr.x - 0.5) * 2.4 + b * (gr.y - 0.5) * 2.4), normalize(uSunW + v)), 0.0), 60.0) * 2.2;
@@ -824,7 +833,7 @@ export function iceMesh(scene: THREE.Scene, shared: WaterShared, max: number): I
       // the player behind it shows through clearly (see-through.ts, the same line from the lens to their chest)
       vec3 ab = uSeeB - uSeeA;
       float st = clamp(dot(vW - uSeeA, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
-      vec4 c = ebSee(vec4(col, cover * (1.0 - 0.24 * uGrabAt.x * (1.0 - frost))), normalize(n + (a * (t0.x - 0.5) + b * (t0.y - 0.5)) * 0.5), 0.42, vec3(0.42, 0.72, 0.95), 0.14);
+      vec4 c = ebSee(vec4(col, cover * (1.0 - 0.24 * uGrabAt.x * (1.0 - frost))), normalize(n + (a * (t0.x - 0.5) + b * (t0.y - 0.5)) * 0.5), 0.42, vec3(0.1, 0.36, 0.62), 0.14);
       col = c.rgb;
       cover = c.a;
       cover *= 1.0 - 0.75 * uSeeOn * (1.0 - smoothstep(0.7, 1.25, length(vW - uSeeA - ab * st))) * (1.0 - smoothstep(0.78, 0.86, st));

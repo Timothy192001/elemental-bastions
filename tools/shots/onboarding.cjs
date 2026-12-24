@@ -1,6 +1,6 @@
 // The controls guide (src/onboarding/) in the built game: offered on a first visit, ticked off by real keys and touches in
 // a match, clear of the rest of the HUD, skipped for good, opened again from Settings. PASS / FAIL.
-// env: ROOT (dist), VIEW=desk | land | port, SHOTS=<folder>, AGAIN=1 (only: a later visit is left alone)
+// env: ROOT (dist), VIEW=desk | land | port, SHOTS=<folder>, AGAIN=1 (only: a later visit is left alone), MENU=1 (only: every step on the menu)
 const { chromium } = require('playwright')
 const http = require('http')
 const fs = require('fs')
@@ -56,7 +56,7 @@ server.listen(0, '127.0.0.1', async () => {
   const over = (only) => B((only) => {
     const a = document.querySelector('#ebon').getBoundingClientRect()
     const out = []
-    for (const s of only || ['#ebe-touch button', '#btn-attack', '#btn-jump', '#vitals', '.ebm-minimap', '#btn-pause', '#ebt-help', '.ebs-settings-button', '#mute', '.ebe-strip', '.ebe-stam', '#corestrip', '#clock', '#lookmsg', '#hint', '#btn-stats', '#choices button', '#eba-card', '.ebf-sheet button', '#ebx-brief']) for (const el of document.querySelectorAll(s)) {
+    for (const s of only || ['#ebe-touch button', '#btn-attack', '#btn-jump', '#vitals', '.ebm-minimap', '#btn-pause', '#ebt-help', '.ebs-settings-button', '#mute', '.ebe-strip', '.ebe-stam', '#corestrip', '#clock', '#lookmsg', '#hint', '#btn-stats', '#choices button', '.ebhub button', '.ebhub-wallet', '#eba-card', '.ebf-sheet button', '#ebx-brief']) for (const el of document.querySelectorAll(s)) {
       const b = el.getBoundingClientRect(), c = getComputedStyle(el)
       if (!b.width || c.visibility === 'hidden' || c.opacity === '0' || !el.textContent.trim() && s === '#hint') continue
       const w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
@@ -77,13 +77,29 @@ server.listen(0, '127.0.0.1', async () => {
     await browser.close()
     process.exit(bad ? 1 : 0)
   }
-  await page.waitForFunction(() => window.__bastions && !window.__bastions.loadInfo().up && document.querySelector('#ebon:not([hidden])'), null, { timeout: 200000, polling: 200 })
+  // a first launch asks for a faction before anything else (src/bases)
+  await page.waitForFunction(() => window.__bastions && !window.__bastions.loadInfo().up && document.querySelector('#ebon') && document.querySelector('.ebfp-root:not([hidden])'), null, { timeout: 200000, polling: 200 })
+  say(!(await info()).up, 'waits under the Faction Picker')
+  await B(() => { const p = document.querySelector('.ebfp-root'); p.querySelector('[role="radio"]').click(); [...p.querySelectorAll('button')].filter((b) => b.getAttribute('role') !== 'radio' && b.getClientRects().length).pop().click() })
+  await page.waitForFunction(() => document.querySelector('#ebon:not([hidden])'), null, { timeout: 200000, polling: 200 })
   let i = await info()
   say(i.up && /1\/3/.test(i.title), 'offered on the menu of a first visit', i.box)
   say(touch ? !/Space|WASD/.test(i.text) && /thumb/.test(i.text) : /Space/.test(i.text), 'names the controls in hand')
   say((await over()).length === 0, 'clear of the menu', await over())
   say((await tidy()).length === 0, 'nothing cut off', await tidy())
   await shot('menu')
+  if (process.env.MENU) {
+    for (const n of [2, 3]) {
+      await B(() => document.querySelector('.ebon-next').click())
+      say((await over()).length === 0 && (await tidy()).length === 0, `step ${n} fits the menu`, [await over(), await tidy(), (await info()).box])
+      await shot(`menu${n}`)
+    }
+    await browser.close()
+    process.exit(bad ? 1 : 0)
+  }
+  await B(() => document.querySelector('.ebhub [data-do="all"]').click()); await page.waitForFunction(() => !document.querySelector('#ebon.hub'), null, { timeout: 9000, polling: 50 }).catch(() => {})
+  say((await over()).length === 0, 'clear of the list of all modes', await over())
+  await shot('modes')
   await B(() => document.querySelector('#menu').classList.add('ebq-open')); await page.waitForFunction(() => document.querySelector('#ebon').hidden, null, { timeout: 9000, polling: 50 }).catch(() => {})
   say(!(await info()).up, 'makes way for the match setup')
 

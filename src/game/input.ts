@@ -1,5 +1,5 @@
 import { touchLookGain } from './camera.ts'
-import { STICK, moveVector } from './stick.ts'
+import { STICK, moveVector, stickPush } from './stick.ts'
 import { makeChord, stepChord } from './surge.ts' // combat-depth 23
 import type { PadWheelIn } from './move-wheel.ts'
 import { BEND_HOST, type BendHost } from './bending-input.ts'
@@ -103,6 +103,8 @@ export class Input {
   private keys = new Set<string>()
   private stickId: number | null = null
   private stickOrigin = { x: 0, y: 0 }
+  /** the usable screen's edges on the stick's side (px) */
+  private stickEdge = { left: 0, bottom: 0 }
   private stickVec = { x: 0, y: 0 }
   private lookId: number | null = null
   private lookMoveAt = 0
@@ -733,10 +735,16 @@ export class Input {
 
   private onStickStart = (e: TouchEvent): void => {
     const t = e.changedTouches[0]
-    if (!t || this.stickId !== null) return
+    // (a finger whose lift never came, taken by the system's own swipe or hidden under a menu, must not keep the stick)
+    if (!t || this.held(e, this.stickId, t)) return
     e.preventDefault()
     this.stickId = t.identifier
     this.stickOrigin = { x: t.clientX, y: t.clientY }
+    this.stickVec.x = 0
+    this.stickVec.y = 0
+    // the notch and the home bar: a thumb does not reach into them
+    const pad = getComputedStyle(e.currentTarget as HTMLElement)
+    this.stickEdge = { left: parseFloat(pad.paddingLeft) || 0, bottom: window.innerHeight - (parseFloat(pad.paddingBottom) || 0) }
     this.placeStick(0, 0)
   }
 
@@ -744,18 +752,12 @@ export class Input {
     const t = this.findTouch(e, this.stickId)
     if (!t) return
     e.preventDefault()
-    const radius = 56
-    let x = (t.clientX - this.stickOrigin.x) / radius
-    let y = (t.clientY - this.stickOrigin.y) / radius
-    const mag = Math.hypot(x, y)
-    if (mag > 1) {
-      x /= mag
-      y /= mag
-    }
+    const { x, y, ox, oy } = stickPush(this.stickOrigin.x, this.stickOrigin.y, t.clientX, t.clientY, this.stickEdge.left, this.stickEdge.bottom)
+    this.stickOrigin = { x: ox, y: oy }
     // raw push (the knob follows the thumb); the move curve in `sample` makes the speed (Step 33)
     this.stickVec.x = x
     this.stickVec.y = y
-    this.placeStick(x * radius, y * radius)
+    this.placeStick(t.clientX - ox, t.clientY - oy)
   }
 
   private onStickEnd = (e: TouchEvent): void => {
@@ -784,7 +786,7 @@ export class Input {
 
   private onLookStart = (e: TouchEvent): void => {
     const t = e.changedTouches[0]
-    if (!t || this.lookId !== null) return
+    if (!t || this.held(e, this.lookId, t)) return
     this.lookId = t.identifier
     this.lastLook = { x: t.clientX, y: t.clientY }
     this.lookStart = { x: t.clientX, y: t.clientY, t: performance.now(), travel: 0 }
@@ -817,6 +819,11 @@ export class Input {
     if (kind === 'tap') this.tapAt = { x: t.clientX, y: t.clientY }
     else if (kind === 'left') this.switchDir = -1
     else if (kind === 'right') this.switchDir = 1
+  }
+
+  /** Whether another finger than `now` still has the job of `id`. (A browser may give a new finger a lost one's number.) */
+  private held(e: TouchEvent, id: number | null, now: Touch): boolean {
+    return id !== now.identifier && !!this.findTouch(e, id)
   }
 
   private findTouch(e: TouchEvent, id: number | null): Touch | null {

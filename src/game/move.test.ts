@@ -1,6 +1,9 @@
 import { FLIP } from './flip-arc.ts'
 import assert from 'node:assert/strict'
 import {
+  type FlipAim,
+  stepFlipAim,
+  flipLift,
   FLIGHT,
   MOVE,
   PILLAR,
@@ -141,7 +144,7 @@ function flight(s: MoveState, dt = DT, extra?: (t: number) => Partial<MoveIntent
   press(b, DT) // double jump
   stepMove(b, intent(), DT)
   press(b, DT) // flip
-  while (!(b.vy < 0 && b.y < 0.2)) stepMove(b, intent(), DT)
+  while (!(b.vy < 0 && b.y < 0.35)) stepMove(b, intent(), DT)
   press(b, DT) // no jumps left, gets buffered
   assert.ok(!b.doubleJumped && !b.flipped, 'no fourth jump in the air')
   let rejumped = b.jumped // may land and fire on this same tick
@@ -688,6 +691,24 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
     assert.ok(s.flipped && s.flipT >= 0 && s.flipDir === dir, `${flip} -> ${s.flipDir}`)
   }
 
+  // the way of the stick: any clear push, a push let go of just before the press, else to the front
+  {
+    const aim: FlipAim = { dir: 'front', t: 0 }
+    const push = (f: number, r: number, sec = DT): string => {
+      let d = ''
+      for (let i = 0; i < Math.round(sec / DT); i++) d = stepFlipAim(aim, f, r, DT)
+      return d
+    }
+    assert.equal(push(0, 0), 'front')
+    // keys, and a thumb on the stick that is never quite straight
+    for (const [f, r, d] of [[-1, 0, 'back'], [0, -1, 'left'], [0, 1, 'right'], [1, 0, 'front'], [-0.9, 0.4, 'back'], [0.3, 0.8, 'right'], [-0.35, -0.7, 'left'], [-0.14, 0.05, 'back'], [0.02, 0.12, 'right']] as const) assert.equal(push(f, r), d, `${f}, ${r}`)
+    push(-1, 0)
+    assert.equal(push(0, 0, 0.15), 'back', 'let go of just before')
+    assert.equal(push(0, 0, 0.2), 'front', '... but not long before')
+    push(0, 1)
+    assert.equal(push(1, 0), 'front', 'a new push counts at once')
+  }
+
   // it carries them over the ground: further than the run would, the same at any frame rate, and as fast as before after it
   const carried = (want: number, dt: number, dir: 'front' | 'back' | 'left' | 'right' = 'front', stop = 0): { x: number; z: number; end: number; jolt: number } => {
     const s = makeMoveState()
@@ -806,11 +827,11 @@ function fly(el: keyof typeof FLIGHT, secs: number, want = { wantX: 0, wantZ: 0 
   while (!s.grounded) stepMove(s, intent({ flight: f }), DT)
   leaveGround(s, 3)
   s.coyoteT = 0
-  assert.deepEqual(held(s, 14), ['cooldown'])
+  assert.deepEqual(held(s, 18), ['cooldown'])
   const high = makeMoveState()
   leaveGround(high, 7)
   high.coyoteT = 0
-  assert.deepEqual(held(high, 14), ['high'])
+  assert.deepEqual(held(high, 18), ['high'])
   resetMove(high)
   assert.equal(high.pillarCd, 0)
 
@@ -841,3 +862,17 @@ console.log('move tests passed')
   }
   assert.ok(x > 3.5 && x < 5, `held roll covers 3.5-5 m (got ${x.toFixed(2)})`)
 }
+// the flip gets all the way round, however close over the ground it is asked for
+for (const dt of [1 / 30, 1 / 60, 1 / 120]) for (const y of [0.05, 0.2, 0.4, 0.7, 1, 1.6]) for (const vy of [-7, -2, 0]) {
+  const s = makeMoveState()
+  s.grounded = false
+  s.airJumpsUsed = 1
+  s.y = y
+  s.vy = vy
+  stepMove(s, intent({ jump: true }), dt)
+  assert.ok(s.flipped)
+  let t = 0
+  for (; !s.grounded && t < 3; t += dt) stepMove(s, intent(), dt)
+  assert.ok(t > FLIP.time * 0.96, `from ${y} m at ${vy} m/s: ${t.toFixed(2)} s in the air`)
+}
+assert.equal(flipLift(2), MOVE.flipSpeed)

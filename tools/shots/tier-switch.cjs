@@ -6,7 +6,7 @@ const http = require('http')
 const fs = require('fs')
 const path = require('path')
 const port = Number(process.argv[2] || 47421)
-const root = path.join(__dirname, '../..', process.env.ROOT || 'dist')
+const root = path.resolve(__dirname, '../..', process.env.ROOT || 'dist')
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.glb': 'model/gltf-binary', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg' }
 const server = http.createServer((req, res) => {
   let file = path.join(root, decodeURIComponent(req.url.split('?')[0]))
@@ -19,6 +19,7 @@ const server = http.createServer((req, res) => {
   await new Promise((r) => server.listen(port, '127.0.0.1', r))
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
   const p = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true })
+  p.setDefaultTimeout(600000) // (software drawing is slow)
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   await p.addInitScript((map) => {
@@ -29,7 +30,9 @@ const server = http.createServer((req, res) => {
   await p.goto(`http://127.0.0.1:${port}/`)
   await p.waitForFunction(() => window.__bastions && window.__bastions.warmed(), null, { timeout: 900000, polling: 200 })
   await p.waitForFunction((e) => !!window.__bastions && window.__bastions.menuSide(e), 'earth', { timeout: 180000, polling: 200 })
-  await p.click('.ebq-start')
+  await p.evaluate(() => document.querySelector('.ebq-start').click())
+  // (the match is up: what its own loading compiles is not the tier's)
+  await p.waitForFunction(() => ['play', 'intro'].includes(window.__bastions.snapshot().state) && !window.__bastions.loadInfo().up, null, { polling: 250 })
   await p.evaluate(() => window.__bastions.skipIntro())
   const frames = (n) => p.evaluate((n) => new Promise((res) => { let k = 0, worst = 0, last = performance.now(); const f = (now) => { worst = Math.max(worst, now - last); last = now; if (++k >= n) res(Math.round(worst)); else requestAnimationFrame(f) }; requestAnimationFrame(f) }), n)
   const count = () => p.evaluate(() => window.__bastions.drawInfo().programs)

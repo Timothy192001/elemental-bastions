@@ -6,6 +6,7 @@
 // dark side in the scene's own sun; it curls as it spreads and drifts off down the wind.
 import * as THREE from 'three'
 import { elementNoise } from './element-noise.ts'
+import { LOAD_SHED, thin } from './frame-budget.ts'
 import { POWER } from './move-power.ts'
 import { rockGeometry } from './earth-visuals.ts'
 import { WATER_LIGHT } from './water-visuals.ts'
@@ -23,8 +24,8 @@ export const DEBRIS = {
 
 type Tier = 'low' | 'medium' | 'high'
 
-/** A pool of instances written oldest first and sent to the card only where they changed. */
-class Pool {
+/** A pool of instances written oldest first and sent to the card only where they changed (plumes.ts has one too). */
+export class Pool {
   readonly geo = new THREE.InstancedBufferGeometry()
   readonly attrs: THREE.InstancedBufferAttribute[] = []
   readonly mesh: THREE.Mesh
@@ -268,7 +269,17 @@ export class EarthDebris {
     this.write(this.stones, x, y, z, vx, vy, vz, DEBRIS.life[0] + Math.random() * DEBRIS.life[1], size, floor, stone ? 1 : 0, hex)
   }
 
+  /** The frame budget's thinning, for billows and stones apart. */
+  private owed = [0, 0]
+
   private write(o: Pool, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, floor: number, w: number, hex: number): void {
+    if (LOAD_SHED.share < 1) {
+      const k = o === this.puffs ? 0 : 1
+      const t = thin(this.owed[k])
+      this.owed[k] = t.owed
+      if (!t.make) return
+      size *= LOAD_SHED.grow
+    }
     const i = o.slot(this.clock, life)
     const [a, b, c, d] = o.attrs.map((t) => t.array as Float32Array)
     a[i] = x

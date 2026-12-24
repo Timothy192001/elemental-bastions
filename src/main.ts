@@ -10,6 +10,9 @@ if (!canvas || !boot) {
   throw new Error('The page is missing its canvas.')
 }
 
+// Online 1v1 (src/net): a menu button and invitation links, in a file of its own that never holds the game up.
+const toDuel = import('./net/entry.ts').then((m) => m.mountOnline()).catch(() => false)
+
 // The loading screen (load-plan.ts) is already up from index.html. The field is built on the next frame, so the
 // screen's lines and tip are painted first; the screen lifts once the game has warmed up (or after a cap).
 bootStage('script')
@@ -20,7 +23,14 @@ requestAnimationFrame(() =>
       bootStage('field')
       const game = new Game(canvas)
       game.init()
-      void game.bootLoad().then(() => liftLoad()).then(startOnboarding)
+      void game.bootLoad().then(async () => {
+        // a first launch opens on the Faction Picker (src/bases), unless the player came for an online duel
+        // (a link to one that is slow to come does not hold the menu back)
+        const duel = await Promise.race([toDuel, new Promise<false>((r) => setTimeout(() => r(false), 2000))])
+        const asked = !duel && game.firstFaction()
+        await liftLoad(!asked)
+        startOnboarding() // (under the picker it waits)
+      })
     } catch (err) {
       const name = boot.querySelector('.ebl-name')
       const step = boot.querySelector('.ebl-step')
@@ -29,9 +39,6 @@ requestAnimationFrame(() =>
     }
   }),
 )
-
-// Online 1v1 (src/net): a menu button and invitation links, in a file of its own that never holds the game up.
-void import('./net/entry.ts').then((m) => m.mountOnline()).catch(() => {})
 
 // Production only. The scope is the site base (`./` at a host root, `/elemental-bastions/`
 // on GitHub Pages) so the worker controls this game and not the rest of a github.io host.

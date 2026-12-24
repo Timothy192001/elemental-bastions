@@ -4,9 +4,10 @@
 import { getAccount } from '../game/account-panel.ts'
 import { duelServer, invitedTo } from './config.ts'
 
-export function mountOnline(): void {
+/** Whether the player goes straight into a duel (an invitation, or a seat kept over a reload). */
+export function mountOnline(): boolean {
   const server = duelServer()
-  if (!server) return
+  if (!server) return false
   let open = false
   const start = async (invited: string | null): Promise<void> => {
     if (open) return
@@ -34,5 +35,7 @@ export function mountOnline(): void {
   } catch {
     /* no memory, no seat */
   }
-  if (invited !== null || seat) void start(invited)
+  if (invited === null && !seat) return false
+  void start(invited)
+  return true
 }

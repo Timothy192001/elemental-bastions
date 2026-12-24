@@ -42,7 +42,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errors.push(m.text().slice(0, 300)) })
   await page.addInitScript(([el, d, part]) => {
     if (localStorage.getItem('eb_tutorial_seen')) return
-    localStorage.setItem('eb_tutorial_seen', '1')
+    localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}')
     localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low', version: 2 }))
     if (part !== 'menu') localStorage.setItem('eb_character', JSON.stringify({ [el]: d }))
   }, [EL, DESIGN, env.PART])

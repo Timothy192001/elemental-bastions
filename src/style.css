@@ -308,7 +308,7 @@ h1 { font-size: 46px; line-height: 0.95; }
 
 #touch { display: none; }
 #stick, #lookpad { position: absolute; top: 0; bottom: 0; pointer-events: auto; }
-#stick { left: 0; width: 46%; }
+#stick { left: 0; width: 46%; padding: 0 0 env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; }
 #lookpad { right: 0; width: 54%; }
 #stick-base, #nub {
   position: fixed;

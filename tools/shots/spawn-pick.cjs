@@ -12,7 +12,7 @@ const out = process.argv[2] || '/tmp'
   p.on('console', (m) => { if (m.type() === 'error') errors.push('console ' + m.text()) })
   await p.addInitScript(() => {
     try {
-      localStorage.setItem('eb_tutorial_seen', '1')
+      localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}')
       localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low', damageNumbers: false }))
     } catch {}
   })

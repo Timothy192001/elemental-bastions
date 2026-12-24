@@ -1,0 +1,42 @@
+{
+  "_about": "What the stores ask for, to copy from. TODO marks what only the publisher can fill in. listing.mjs checks the lengths and that no franchise word is in it.",
+  "title": "Elemental Bastions",
+  "subtitle": "Samurai duels, four elements",
+  "tagline": "Raise stone, throw the tide, breathe flame, ride the gale.",
+  "shortDescription": "3D samurai action: four elements, quick duels and castle sieges.",
+  "description": [
+    "Elemental Bastions is a 3D action game about four elemental warriors: Flame, Tide, Stone and Gale. Each fights with its own moves, walls, jumps and combos.",
+    "Duel one rival in rounds, take command posts in Conquest, hold the Heartstone against ten waves in Last Stand, or lead a war band up the Long Road to the Hollow Throne.",
+    "Pick the moves you like for your buttons, dress your fighter, and choose from four levels of enemy skill. Play with touch, keyboard and mouse, or a controller. Single player, no account needed."
+  ],
+  "category": { "primary": "Action", "secondary": "Fighting" },
+  "tags": ["action", "3d", "fighting", "samurai", "elemental", "battle", "third person", "castle", "single player", "controller"],
+  "appleKeywords": "samurai,duel,elements,fighting,siege,battle,flame,stone,tide,gale,castle,3d,arena",
+  "controls": {
+    "touch": ["Left thumb: run", "Drag on the right: look", "Five round buttons: moves", "Set: the next five moves", "Punch, Jump, Dodge, Block"],
+    "keyboard": ["WASD or arrows: run", "Mouse: look", "Shift: sprint", "Space: jump (up to three times)", "Click: punch", "Right mouse button or K: block", "1 to 5: moves", "Tab: the next five moves", "V: dodge", "P or Esc: pause"],
+    "controller": ["Left stick: run", "Right stick: look", "A / Cross: jump", "B / Circle: dodge", "X / Square: punch", "RT / R2: block", "LB, LT or RB with a button: moves", "R3: the next five moves", "Start: pause"]
+  },
+  "orientation": "landscape and portrait (landscape is best on a phone)",
+  "languages": ["English"],
+  "players": "1",
+  "age": {
+    "suggested": "Answer each store's questionnaire yourself. What is in the game: fighting between armoured fantasy characters with elemental effects, fallen fighters that fade away, shouts of pain and effort; no blood, no gore, no gambling, no chat.",
+    "madeForChildren": "TODO: decide with care. Choosing 'yes' brings children's privacy rules (COPPA and others) and limits advertising."
+  },
+  "privacy": {
+    "policyUrl": "TODO: Apple and Google both want a public address",
+    "summary": "This build has no accounts, analytics or advertising of its own and sends nothing about the player anywhere. Settings, the player's name in the game, progress and looks are kept on the device; removing the app or clearing the site's data removes them.",
+    "collected": [],
+    "ifYouAdd": {
+      "portal SDK (crazygames, poki)": "The portal's own SDK runs in the page and may measure play and show ads under the portal's privacy policy.",
+      "AdMob or purchases in the apps (src/shop, PR #51)": "The store privacy forms must then list the ad network's data (device identifiers, usage), ask for tracking permission on iOS where it applies and for consent in the EEA and UK.",
+      "online duels (VITE_DUEL_SERVER)": "Players' addresses, chosen names and moves then reach your server: say so in the policy, and change 'players' and 'summary'."
+    }
+  },
+  "pictures": {
+    "icon": "node storefront/capacitor/icons.mjs store  (1024 for Apple, 512 for Google)",
+    "todo": "Screenshots from the shipped build: iPhone and iPad sizes for Apple, at least two for Google and a 1024 x 500 banner, a cover for each portal. Take them after the words in docs/ip-audit/IP_AUDIT.md are changed, or the old ones show."
+  },
+  "publisher": { "name": "TODO", "supportUrl": "TODO", "copyright": "TODO" }
+}

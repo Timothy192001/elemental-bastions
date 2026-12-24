@@ -547,9 +547,10 @@ export class TechniqueRunner {
           this.f.fx.droplet(s.x + Math.sin(a) * 0.6, top, s.z + Math.cos(a) * 0.6, Math.sin(a) * sp, 1 + Math.random() * 4, Math.cos(a) * sp, g)
         }
         if (Math.random() < 30 * dt) this.f.fx.spray(s.x + rnd(0.6), top - 0.3, s.z + rnd(0.6), rnd(2), 2 + Math.random() * 2, rnd(2), 0.5, 16 + Math.random() * 12)
-        if (Math.random() < 10 * dt) {
+        // (thick enough that the foot is lost in it)
+        for (let k = this.f.water.count(26 * dt + Math.random()); k > 0; k--) {
           const a = Math.random() * Math.PI * 2
-          this.f.smoke.mist(s.x + Math.sin(a) * 1.2, g + 0.3, s.z + Math.cos(a) * 1.2, Math.sin(a) * 1.5, 0.3, Math.cos(a) * 1.5, 1.6, 30)
+          this.f.smoke.mist(s.x + Math.sin(a) * 1.5, g + 0.35, s.z + Math.cos(a) * 1.5, Math.sin(a) * 1.8, 0.5, Math.cos(a) * 1.8, 1.1, 46)
         }
       }
       // anyone walking into the standing column is pushed up again
