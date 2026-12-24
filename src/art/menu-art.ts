@@ -4,6 +4,32 @@ import { buildingSvg } from './buildings.ts'
 import { stampSvg } from './faction-crests.ts'
 import { bannerSvg, cornerSvg } from './heraldry.ts'
 import { modeSvg } from './mode-scenes.ts'
+import { bootBackdrop, decorateHub, decorateOutpost, decoratePicker } from './backdrops.ts'
+import { abilitySvg, type Ability } from './hud-art.ts'
+
+function decorateControls() {
+  const touch = document.getElementById('touch')!
+  const actions: Record<string, Ability> = {
+    attack: 'strike', block: 'guard', dodge: 'dodge', jump: 'flip',
+    art: 'cast', art2: 'cast', dash: 'dash',
+  }
+  for (const [key, action] of Object.entries(actions)) {
+    const button = touch.querySelector(`#pad #btn-${key}`)
+    if (!button) continue
+    button.insertAdjacentHTML('afterbegin', abilitySvg(action))
+    // The game assigns textContent on kit and vehicle changes. Reuse the SVG,
+    // leaving the button, its gesture handlers and the new text in place.
+    const icon = button.firstElementChild!
+    new MutationObserver(() => {
+      if (!button.contains(icon)) button.prepend(icon)
+    }).observe(button, { childList: true })
+  }
+  onChild(touch, '#ebb-heavy', b => b.insertAdjacentHTML('afterbegin', abilitySvg('heavy')))
+  onChild(document.getElementById('hud')!, '.ebsg-root', hud => {
+    const mark = hud.querySelector('.ebsg-order svg')
+    if (mark) mark.outerHTML = abilitySvg('orders')
+  })
+}
 
 function decorateModes(menu: Element) {
   for (const card of menu.querySelectorAll<HTMLButtonElement>(
@@ -72,13 +98,22 @@ export function initArtwork() {
     if (stamp) stamp.innerHTML = stampSvg(f)
   }
   const menu = document.getElementById('menu')!
+  const boot = bootBackdrop()
+  onChild(menu, '.ebhub', hub => decorateHub(hub, boot))
+  onChild(document.body, '.ebfp-root', picker => decoratePicker(picker, boot))
+  decorateControls()
   const update = () => decorateModes(menu)
   const cards = new MutationObserver(update)
   cards.observe(menu, { childList: true })
   cards.observe(document.getElementById('choices')!, { childList: true })
   update()
 
-  onChild(document.body, '.ebct-root', root => onChild(root, '.ebct-builder', decorateBuilder))
+  onChild(document.body, '.ebct-root', root => {
+    root.querySelector('.ebct-top [data-do="build"]')?.insertAdjacentHTML('afterbegin', abilitySvg('build'))
+    const stage = root.querySelector<HTMLElement>('.ebl-stage')
+    if (stage) decorateOutpost(stage)
+    onChild(root, '.ebct-builder', decorateBuilder)
+  })
   document.querySelector('#end .sheet')?.insertAdjacentHTML('afterbegin', cornerSvg.repeat(2) + bannerSvg())
 
   // Wave titles share the countdown node. Preserve the game's text and pop animation.
