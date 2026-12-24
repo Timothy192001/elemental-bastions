@@ -147,5 +147,4 @@ const lab = {
   },
   info: () => ({ ...market.info(), buildMs: Math.round(buildMs), calls: renderer.info.render.calls, drawn: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length, surfaces: surfacesHeld() }),
 }
-declare global { interface Window { lab: typeof lab } }
-window.lab = lab
+;(window as unknown as { lab: typeof lab }).lab = lab
