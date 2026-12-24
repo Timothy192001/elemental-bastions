@@ -12,10 +12,12 @@ import { buildCityPerimeter, disposeFortressMaterials, perimeterFromLayout, walk
 import type { FactionId } from '../../core/index.ts'
 import { buildShapes, pushOut, WALKER, type BaseCollider, type PolyCollider } from '../../walker/index.ts'
 import { zoneOf, type Point } from '../../layout/index.ts'
+import { ArtSurfaces } from './art-surfaces.ts'
 import { architectureTheme } from './faction-architecture.ts'
 import { courtyard } from './courtyard.ts'
 import { construct, drillAndForge, highCity, market, Mason } from './architecture.ts'
 import { plots, settlementStore, spawn, footprint, type Building } from './construction.ts'
+import { gust, LIFE, LivingCity, wallFlags } from './living-city.ts'
 import { buildYardPieces } from './pieces.ts'
 import { CITY_QUALITY, outpostLots, outpostWaypoints, outerQuarter, planCityDetails, type CityPlanFull, type CityQuality } from './plan.ts'
 import { CitySky } from './sky.ts'
@@ -55,6 +57,7 @@ interface District {
   props: StreetPropCluster
   citizens: LivingCitizensSystem
   landmarks: CityLandmarks
+  life: LivingCity
   solids: BaseCollider[]
 }
 
@@ -68,6 +71,7 @@ export class CityWorld {
   private readonly style: ReturnType<typeof architectureTheme>
   private sky!: CitySky
   private kit!: CityThemeKit
+  private readonly art = new ArtSurfaces()
   private library!: StreetPropLibrary
   private flora!: CityFloraSystem
   private air!: CityAtmosphere
@@ -117,17 +121,19 @@ export class CityWorld {
         this.sky = keep(sky, sky.group, () => sky.dispose())
       }],
       ['Cutting the stone', async () => {
-        const kit = this.kit = createCityThemeKit({ faction, seed, textureSize: q.kit, palette: this.style.palette })
-        undo.push(() => disposeThemeKit(kit))
-        await kit.warm()
+        const plain = createCityThemeKit({ faction, seed, textureSize: q.kit, palette: this.style.palette })
+        undo.push(() => disposeThemeKit(plain), () => this.art.dispose())
+        await plain.warm()
+        await this.art.paint(seed, () => new Promise((done) => setTimeout(done, 0)))
         if (this.gone) return
+        const kit = this.kit = this.art.kit(plain)
         const yards = buildYardPieces(layout, kit, q.shadows)
         keep(yards, yards, () => {
           for (const m of yards.children) (m as THREE.Mesh).geometry.dispose()
         })
       }],
       ['Packing the courtyard', () => {
-        floor = courtyard(layout, this.kit)
+        floor = courtyard(layout, this.kit, this.art)
         keep(floor, floor.root, floor.dispose)
         this.library = new StreetPropLibrary({ theme: this.style.props, textureSize: q.props })
         undo.push(() => {
@@ -220,6 +226,7 @@ export class CityWorld {
     const props = new StreetPropCluster({ library: this.library, placements, near: quality === 'low' ? 11 : 20, shadows: q.shadows })
     this.undo.push(() => props.dispose())
     const yard = zoneOf(layout, 'training-ground').centre
+    const flying = wallFlags(walls.walkways, LIFE[quality].every)
     const war = [
       ...flags.war.filter((p) => giant || Math.abs(p.z) > 15),
       { x: yard.x, z: yard.z + 7.5 },
@@ -231,22 +238,33 @@ export class CityWorld {
         ...flags, war,
         // Keep the sightline from the gate to the keep open. Leave the swags over the market.
         buntings: flags.buntings.filter((s) => s.posts),
-        pennants: flags.pennants.filter((s) => s.z < 0 || s.z > 22),
-      } : { war, centerpiece: null, guardians: [], pennants: [], buntings: [] },
+        pennants: [...flags.pennants.filter((s) => s.z < 0 || s.z > 22), ...flying],
+      } : { war, centerpiece: null, guardians: [], pennants: flying, buntings: [] },
     })
     this.undo.push(() => landmarks.dispose())
+    const waypoints = giant ? this.plan.waypoints : outpostWaypoints(this.plan)
+    const life = new LivingCity({
+      faction, seed, quality, height, waypoints, shadows: q.shadows,
+      walkways: walls.walkways, inner: layout.walls.inner, buildings: houses.buildings, fires: this.plan.places.fires,
+      stalls: placements.filter((p) => p.kind === 'market-stall'), smoke: this.air.smoke,
+    })
+    this.undo.push(() => life.dispose())
     const citizens = createLivingCitizensSystem({
-      faction, seed, maxCount: giant ? q.people : 9, waypoints: giant ? this.plan.waypoints : outpostWaypoints(this.plan),
+      faction, seed, maxCount: giant ? q.people : 9, waypoints, onSpark: life.strike, sparks: false,
       quality: quality === 'low' ? 'low' : 'high', castShadow: q.shadows,
     })
     this.undo.push(() => citizens.dispose())
-    root.add(walls.group, houses, props.group, architecture.root, landmarks.object, citizens.group)
+    root.add(walls.group, houses, props.group, architecture.root, landmarks.object, citizens.group, life.group)
+    this.art.apply(walls.group)
+    this.art.apply(houses)
     // Elevated supplies already sit on a solid platform.
     const solids = [
-      ...architecture.solids, ...propColliders(placements.filter((p) => !p.y)), ...landmarks.colliders,
+      ...architecture.solids, ...propColliders(placements.filter((p) => !p.y)),
+      // (the flags' feet are up on the walls)
+      ...landmarks.colliders.filter((c) => c.kind !== 'poly' || c.points.every(([x, z]) => Math.abs(x) < layout.walls.inner.maxX && Math.abs(z) < layout.walls.inner.maxZ)),
       ...houses.buildings.flatMap((b) => b.solids.map((s) => poly(s.area, Math.max(s.height, wide(s.area) ? 8 : 0)))),
     ]
-    return { root, walls, houses, props, citizens, landmarks, solids }
+    return { root, walls, houses, props, citizens, landmarks, life, solids }
   }
 
   switchView(next: BaseView, player: Point): void {
@@ -343,7 +361,7 @@ export class CityWorld {
     }
     // One shared emissive multiplier for the coals and firelit glass.
     this.library.setGlow(1.15 + night + 0.09 * Math.sin(this.time * 5) + 0.04 * Math.sin(this.time * 11))
-    const { walls, houses, citizens, landmarks, props } = this.active
+    const { walls, houses, citizens, landmarks, life, props } = this.active
     // the War Gate opens for whoever comes near it, from either side
     const want = Math.hypot(player.x, player.z - 41.5) < GATE.near ? 1 : 0
     if (want !== this.gate) {
@@ -358,8 +376,10 @@ export class CityWorld {
     houses.update(eye)
     props.update(this.time, camera)
     if (this.current === 'city') this.flora.update(dt, look.wind * 0.6)
+    landmarks.setWind(gust(look.wind, this.time))
     landmarks.update(dt)
     citizens.update(dt, player)
+    life.update(dt, player)
     this.outer.update(dt)
   }
 
@@ -372,12 +392,13 @@ export class CityWorld {
 
   info() {
     return { view: this.current, gate: this.gate, citizens: this.active?.citizens.citizens.length ?? 0,
-      colliders: this.active ? this.colliders().length : 0, plots: this.settlement.buildings }
+      colliders: this.active ? this.colliders().length : 0, plots: this.settlement.buildings,
+      life: this.active?.life.info() }
   }
 
   /** Circles of the people about: they move, so the walker steps round them by itself. */
   people(): ReturnType<LivingCitizensSystem['colliders']> {
-    return this.active.citizens.colliders()
+    return [...this.active.citizens.colliders(), ...this.active.life.colliders()]
   }
 
   dispose(): void {
