@@ -4,6 +4,10 @@
 import { PROGRESSION_KEY, normalizeProgression, type Progression } from './rules.ts'
 
 let now: Progression | null = null
+const heard = new Set<() => void>()
+
+/** Hear of every change. */
+export const onProgression = (f: () => void): void => void heard.add(f)
 
 /** As it was last read or saved (cheap: asked every frame). */
 export const getProgression = (): Progression => now ?? readProgression()
@@ -26,4 +30,5 @@ export function saveProgression(p: Progression): void {
   } catch {
     /* private mode */
   }
+  for (const f of heard) f()
 }

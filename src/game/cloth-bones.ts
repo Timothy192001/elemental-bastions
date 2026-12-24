@@ -4,7 +4,7 @@
 // body looks just as it was made.
 
 import * as THREE from 'three'
-import { ClothSwing, splitWeights, swingShare } from './cloth-swing.ts'
+import { CLOTH, ClothSwing, hemRipple, splitWeights, swingShare } from './cloth-swing.ts'
 
 /** the parts that swing, by the name of their mesh, and how much of the hem does */
 const LOOSE: readonly { words: RegExp; kind: 'skirt' | 'sash'; most: number }[] = [
@@ -92,6 +92,8 @@ interface Twin {
   bone: THREE.Bone
   kind: 'skirt' | 'sash'
   side: number
+  /** where round the hem it hangs (radians), for the wind's ripples */
+  place: number
 }
 
 const TURN = new THREE.Quaternion()
@@ -127,7 +129,7 @@ export class ClothRig {
     const twins: Twin[] = []
     root.traverse((o) => {
       const c = o.userData[MARK] as { kind: Twin['kind']; side: number } | undefined
-      if (c && (o as THREE.Bone).isBone) twins.push({ bone: o as THREE.Bone, ...c })
+      if (c && (o as THREE.Bone).isBone) twins.push({ bone: o as THREE.Bone, ...c, place: (c.side + (/back/.test(o.name) ? 2 : 0) + (/hem|calf/.test(o.name) ? 0.5 : 0)) * CLOTH.apart })
     })
     const hips = root.getObjectByName('pelvis')
     const l = root.getObjectByName('thigh_l')
@@ -148,14 +150,19 @@ export class ClothRig {
     const s = this.swing
     s.update(dt, e[12], e[13], e[14], yaw, air.x, air.z, over ? flip.rate : 0)
     const up = over ? flip.up : 1
+    // the wind runs along the hem in ripples, each part a little after the last
+    const wind = over ? 0 : Math.hypot(air.x, air.z)
+    const wx = wind > 0.3 ? air.x / wind : 0
+    const wz = wind > 0.3 ? air.z / wind : 0
     const cos = Math.cos(yaw)
     const sin = Math.sin(yaw)
     for (const t of this.twins) {
       const own = t.kind === 'sash' ? s.sash : s.skirt
       const open = s.open.x * t.side
       // hanging down, it swings toward (x, z): a turn about the level line across that
-      const x = (own.x.x + cos * open) * up
-      const z = (own.z.x - sin * open) * up
+      const r = wind > 0.3 ? hemRipple(s.t, t.place, wind) * (t.kind === 'sash' ? 1.8 : 1) : 0
+      const x = (own.x.x + cos * open + wx * r) * up
+      const z = (own.z.x - sin * open + wz * r) * up
       const a = Math.hypot(x, z)
       t.bone.parent!.matrixWorld.decompose(P, TURN, S)
       SWING.setFromAxisAngle(UP, s.late.x * (t.kind === 'sash' ? 1.3 : 1))

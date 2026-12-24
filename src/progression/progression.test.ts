@@ -111,4 +111,37 @@ assert.equal(rankOf(1e9).share, 1)
   w.signature()
   assert.deepEqual(w.tally, { style: { combos: 3, flips: 1, guards: 3, signatures: 1 }, kills: 3 })
 }
+
+// one wallet with the shop: its Coins move over once, both spend the same ones, and a match pays Coins once
+{
+  const box = new Map<string, string>()
+  Object.assign(globalThis, { localStorage: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v) } })
+  const kept = (k: string): { coins: number; shards: number } => JSON.parse(box.get(k)!)
+  box.set('eb_shop_v1', JSON.stringify({ coins: 100, shards: 3 }))
+  box.set('eb_progression_v1', JSON.stringify({ ...fresh(), coins: 80 }))
+  const shop = await import('../shop/store.ts')
+  const mine = await import('./store.ts')
+  const { joinPurse } = await import('./purse.ts')
+  joinPurse()
+  assert.deepEqual([mine.getProgression().coins, shop.getShop().coins, shop.getShop().shards], [180, 180, 3])
+  assert.deepEqual([kept('eb_progression_v1').coins, kept('eb_shop_v1').coins], [180, 0])
+  joinPurse() // (the next visit)
+  assert.equal(kept('eb_progression_v1').coins, 180)
+  let told = 0
+  shop.onShop(() => told++)
+  assert.equal(shop.buy('flame-cinder'), true)
+  assert.equal(mine.getProgression().coins, 60)
+  told = 0
+  mine.saveProgression(buyReward(mine.getProgression(), 'golden-trim'))
+  assert.ok(told > 0) // (the menu's wallet is painted again)
+  assert.equal(shop.getShop().coins, 0)
+  // a first match, won: the shop adds Shards, the Coins are the ones on the mastery panel and no more
+  shop.matchOver({ won: true, seconds: 60 }, day(0))
+  const { state, reward } = applyMatch(mine.readProgression(), 'fire', { style: noStyle(), kills: 0, won: true })
+  mine.saveProgression(state)
+  assert.ok(reward.coins >= COINS.welcome)
+  assert.equal(shop.getShop().coins, reward.coins)
+  assert.ok(shop.getShop().shards > 3)
+  assert.deepEqual([...shop.getShop().owned, ...mine.getProgression().owned], ['flame-cinder', 'golden-trim'])
+}
 console.log('progression: ok')

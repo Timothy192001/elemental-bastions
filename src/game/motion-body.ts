@@ -6,6 +6,7 @@
 import * as THREE from 'three'
 import { captainClips, captainRig, type Captain } from './captain.ts'
 import { BONE, BONES, BONE_COUNT, CLOTH_START, FINGER_START, NEEDED, canonBone, rigFrom, type RigNode, type RigRest } from './motion-rig.ts'
+import { easeArms } from './arm-bend.ts'
 import { ROOT_TURN, type Pose } from './motion-pose.ts'
 import { fromThree } from './motion-clip.ts'
 import { MotionDrive } from './motion-drive.ts'
@@ -218,6 +219,8 @@ export class MotionBody {
   private readonly bones: (THREE.Object3D | null)[]
   private readonly scale: number
   private seen: number
+  /** the pose as it goes onto the bones, with living arms (arm-bend.ts) */
+  private readonly shown = new Float32Array(BONE_COUNT * 4)
 
   /** `root` is the body as it hangs in the figure (feet at its origin, facing +Z). */
   constructor(
@@ -266,7 +269,10 @@ export class MotionBody {
 
   /** The pose on the bones, fingers apart (`writeFingers`). */
   write(pose: Pose): void {
-    const r = pose.rot
+    // (a copy: the graph blends on from its own pose, not from what the arms were given here)
+    const r = this.shown
+    r.set(pose.rot)
+    easeArms(r, this.rest)
     for (let i = 1; i < FINGER_START; i++) this.bones[i]?.quaternion.set(r[i * 4], r[i * 4 + 1], r[i * 4 + 2], r[i * 4 + 3])
     // loose cloth is posed from where it rests on this body
     const c = this.rest.cloth

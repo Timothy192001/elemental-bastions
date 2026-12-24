@@ -14,6 +14,8 @@ export const SUN_SHADOW = {
   spanPhone: 28,
   /** the box's centre is pushed this far (m) ahead of the player along the camera's view */
   ahead: 12,
+  /** a duel's box (two fighters, close): tighter, so crisper, and further ahead */
+  duel: { span: 24, spanPhone: 22, ahead: 13 },
   /** menu and intro: a wide box round the middle of the map */
   wide: 110,
   /** blob shadows (Low): radius (m) of a standing fighter of size 1, darkness, and how they fade in the air */

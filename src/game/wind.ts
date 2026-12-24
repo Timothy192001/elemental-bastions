@@ -27,6 +27,9 @@ export const WIND = {
   gustCurve: 1.4,
 }
 
+/** The wind's own time (s), one for everything in the air: the clock the grass bends by, set once a frame (game.ts). */
+export const WIND_CLOCK = { value: 0 }
+
 const TAU = Math.PI * 2
 
 /** Strength of the gust band at a point, 0..1 (1 in the middle of a gust). */

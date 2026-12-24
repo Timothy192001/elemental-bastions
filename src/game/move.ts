@@ -18,13 +18,17 @@ export const MOVE = {
   fallGravity: 40,
   maxFall: 24,
   // Launch speeds. 8.2 up at gravity 26 gives about a 1.3 m jump. Three stages (Tim 23 Dec): the second press is a
-  // clean boost, higher than the first jump; the third is the flip, the way the stick is pushed, with a small lift.
+  // clean boost, higher than the first jump; the third is the flip, the way the stick is pushed, with lift enough of its own
+  // that the body is round before the ground is there, however low it is thrown.
   jumpSpeed: 8.2,
   // A ground jump crouches this long first, then pushes off (MASTER_PLAN 2.4). A jump from a roll or
   // just off a ledge (coyote time) pushes off at once.
   jumpCrouch: 0.08,
   doubleJumpSpeed: 9.4,
-  flipSpeed: 5.9,
+  flipSpeed: 6.4,
+  /** ... and this much more at the ground itself, less and less up to `flipLowY` (m) */
+  flipLow: 1.8,
+  flipLowY: 1,
   /** the flip's own time: holding Jump through it does not start a ride until the body is round (s); the rest of it,
    *  the way it carries over the ground with it, is in flip-arc.ts */
   flipTime: FLIP.time,
@@ -91,8 +95,8 @@ export const MOVE = {
   // Time after a dodge or air dash ends before the next one.
   dodgeCooldown: 0.45,
   // Bend-flight: hold Jump this long while in the air to start flying; the meter must have at
-  // least flightMin left to start; it refills at flightRegen per second while on the ground.
-  flightHold: 0.2,
+  // least flightMin left (a firm tap is up to a quarter of a second: it is a jump, not a ride) to start; it refills at flightRegen per second while on the ground.
+  flightHold: 0.26,
   flightMin: 0.2,
   flightRegen: 0.55,
   // Bending dash (MASTER_PLAN 8.1): a straight burst forward, or backward while still facing
@@ -288,9 +292,30 @@ export function flipOf(forward: number, right: number): FlipDir {
   return forward < 0 ? 'back' : 'front'
 }
 
+/** The way the stick was last pushed: a push let go of just before the third press still counts (`AIM.keep` s), and a
+ *  small one does too (`AIM.least`, after the stick's own curve). */
+export const AIM = { keep: 0.25, least: 0.1 } as const
+export interface FlipAim {
+  dir: FlipDir
+  t: number
+}
+export function stepFlipAim(aim: FlipAim, forward: number, right: number, dt: number): FlipDir {
+  const most = Math.max(Math.abs(forward), Math.abs(right))
+  if (most >= AIM.least) {
+    aim.dir = flipOf(forward / most, right / most)
+    aim.t = AIM.keep
+  } else if ((aim.t -= dt) <= 0) {
+    aim.dir = 'front'
+    aim.t = 0
+  }
+  return aim.dir
+}
+
 export interface MoveIntent {
-  /** the way the flip turns over (left out: by the way they want to go) */
+  /** the way the flip turns over (left out: by the way they want to go), and the way they face for it (else `face`) */
   flip?: FlipDir
+  flipX?: number
+  flipZ?: number
   // Horizontal velocity the stick asks for, m/s, already scaled by speed, sprint and swing slow.
   wantX: number
   wantZ: number
@@ -645,10 +670,15 @@ export function flightLeft(s: MoveState, f: FlightProfile | null | undefined): n
   return f ? s.flightMeter * f.duration : 0
 }
 
+/** A flip's lift: close over the ground it takes more, so the body is always round before the feet are down. */
+export function flipLift(y: number): number {
+  return MOVE.flipSpeed + MOVE.flipLow * Math.max(0, 1 - y / MOVE.flipLowY)
+}
+
 function startFlip(s: MoveState, it: MoveIntent, dir: FlipDir): void {
   s.flipT = 0
   s.flipDir = dir
-  const way = flipWay(dir, it.wantX, it.wantZ, it.faceX, it.faceZ)
+  const way = flipWay(dir, it.wantX, it.wantZ, it.flipX ?? it.faceX, it.flipZ ?? it.faceZ)
   s.flipX = way.x
   s.flipZ = way.z
   s.flipReach = way.pushed ? FLIP.reach : FLIP.drift
@@ -732,7 +762,7 @@ export function stepMove(s: MoveState, it: MoveIntent, dt: number): void {
       // the first press in the air is the boost, the next the flip (never less lift than there was already)
       s.airJumpsUsed++
       const over = s.airJumpsUsed > 1
-      launch(s, Math.max(s.flying ? 0 : s.vy, over ? MOVE.flipSpeed : MOVE.doubleJumpSpeed))
+      launch(s, Math.max(s.flying ? 0 : s.vy, over ? flipLift(s.y) : MOVE.doubleJumpSpeed))
       redirect(s, it.wantX, it.wantZ)
       s.doubleJumped = !over
       s.flipped = over

@@ -5,6 +5,7 @@
 // lights and marks come from the element visuals in techniques-run.ts. Rules and numbers are in
 // techniques.ts.
 import * as THREE from 'three'
+import { waterColumn } from './jump-boost-visuals.ts'
 import { TECH } from './techniques.ts'
 import { waterMaterial } from './water-visuals.ts'
 import { rockGeometry, rockMaterial } from './earth-visuals.ts'
@@ -17,6 +18,8 @@ const WHEELS = 6
 const BALLS = 20
 const DAGGERS = 49
 const GEYSERS = 4
+/** how wide the geyser stands (m; it hits within `TECH.geyser.radius`) */
+const GEYSER_WIDE = 1.75
 const BOULDERS = 6
 const SLABS = 120
 const BLADES = 6
@@ -141,7 +144,7 @@ export class TechniqueVisuals {
   private readonly wheelMat = flameMaterial(1.1, 3)
   private readonly wheelInner = flameMaterial(1.7, 2)
   private readonly coreMat = fireballMaterial(1, false)
-  private readonly geyserMat = waterMaterial('jet', true, false, 0.55)
+  private readonly columns = new Map<THREE.Object3D, ReturnType<typeof waterColumn>>()
   private readonly iceMat = waterMaterial('ice', false, false, 0.7)
   private readonly daggers: THREE.InstancedMesh
   private readonly slabs: THREE.InstancedMesh
@@ -191,18 +194,11 @@ export class TechniqueVisuals {
         return g
       }),
       ball: make(BALLS, () => new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), this.coreMat)),
-      // the geyser: a tall open column, wider at the foot, with a dome of water boiling over the top
+      // the geyser: a surging column with a skirt at its foot and a crest that breaks over its own edge
       geyser: make(GEYSERS, () => {
-        const g = new THREE.Group()
-        const col = new THREE.CylinderGeometry(1.0, 1.55, 1, 20, 6, true)
-        col.translate(0, 0.5, 0)
-        const body = new THREE.Mesh(col, this.geyserMat)
-        body.name = 'col'
-        g.add(body)
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(1.7, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), this.geyserMat)
-        cap.name = 'cap'
-        g.add(cap)
-        return g
+        const c = waterColumn()
+        this.columns.set(c.mesh, c)
+        return c.mesh
       }),
       boulder: make(BOULDERS, (i) => new THREE.Mesh(rockGeometry(TECH.boulder.size * 1.25, 7 + i * 5), rockMaterial())),
       blade: make(BLADES, () => airShotLook(true, TECH.blade.width * 0.8)),
@@ -263,22 +259,10 @@ export class TechniqueVisuals {
     this.wheelInner.uniforms.uLevel.value = level * 0.8
   }
 
-  /** The geyser column at full height `h` m (0 = flat), swaying a little. */
+  /** The geyser column at full height `h` m (0 = flat). */
   geyser(obj: THREE.Object3D, x: number, y: number, z: number, h: number, time: number): void {
     obj.position.set(x, y, z)
-    const col = obj.getObjectByName('col')
-    const cap = obj.getObjectByName('cap')
-    const k = Math.max(0.001, h)
-    if (col) {
-      col.scale.set(1, k, 1)
-      col.rotation.set(Math.sin(time * 9) * 0.03, 0, Math.cos(time * 7) * 0.03)
-    }
-    if (cap) {
-      cap.position.y = k - 0.25
-      const b = 1 + Math.sin(time * 18) * 0.08
-      cap.scale.set(b, 0.7 + 0.3 * Math.min(1, h / 3), b)
-      cap.visible = h > 0.4
-    }
+    this.columns.get(obj)?.set(h, GEYSER_WIDE, Math.min(1, h / 1.5), time)
   }
 
   /** Draw the flying ice daggers this frame. */
@@ -370,7 +354,6 @@ export class TechniqueVisuals {
     this.wheelMat.uniforms.uTime.value = time
     this.wheelInner.uniforms.uTime.value = time
     this.coreMat.uniforms.uTime.value = time
-    this.geyserMat.uniforms.uTime.value = time
     this.iceMat.uniforms.uTime.value = time
   }
 

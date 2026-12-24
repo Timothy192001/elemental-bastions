@@ -210,20 +210,22 @@ export interface PhoneRect {
 
 /**
  * The right thumb's buttons at size 1, in px. Punch keeps the corner and Jump the place left of it, where they always
- * were. Block (held) stands at the outer end of the arc. Dodge has its own place between them, one roll of the thumb from Punch, on every page. The
- * page's five moves lie in an arc round those three, the fifth at the right edge; Switch Set stands on that edge right over
+ * were (Jump a little bigger: its three stages are three quick taps). Dodge has its own place between them, one roll of the
+ * thumb from Punch, and Block (held; a parry is a press in the last moment) stands beside it, nearer than any move but the
+ * first: what answers a blow is never a stretch. The page's five moves lie in an arc round those, the second at its outer
+ * end and the fifth at the right edge; Switch Set stands on that edge right over
  * Punch. `free` is the big Break Free button, over the moves (which do nothing while held).
  */
 export const PHONE_PAD: Record<PhoneSpot, PhoneRect> = {
   punch: { x: 54, y: 52, w: 88, h: 88, round: true },
-  jump: { x: 140, y: 42, w: 66, h: 66, round: true },
+  jump: { x: 140, y: 42, w: 70, h: 70, round: true },
   dodge: { x: 133, y: 122, w: 72, h: 72, round: true },
   m0: { x: 215, y: 40, w: 68, h: 62, round: false },
-  m1: { x: 215, y: 110, w: 68, h: 62, round: false },
+  m1: { x: 288, y: 110, w: 68, h: 62, round: false },
   m2: { x: 188, y: 180, w: 68, h: 62, round: false },
   m3: { x: 112, y: 195, w: 68, h: 62, round: false },
   m4: { x: 38, y: 219, w: 66, h: 62, round: false },
-  block: { x: 288, y: 110, w: 66, h: 66, round: true },
+  block: { x: 215, y: 110, w: 66, h: 66, round: true },
   set: { x: 38, y: 147, w: 66, h: 66, round: false },
   free: { x: 160, y: 155, w: 172, h: 112, round: false },
 }
@@ -365,7 +367,7 @@ function touchScreen(): boolean {
 
 /** Whether a menu or card has the keys now (the pause menu, settings, help, the account). */
 function cardOpen(): boolean {
-  return document.body.classList.contains('ebf-paused') || !!document.querySelector('#ebs-settings-overlay, #ebt-tutorial, #eba-overlay, #ebcd-overlay')
+  return document.body.classList.contains('ebf-paused') || !!document.querySelector('#ebs-settings-overlay, #ebt-tutorial, #eba-overlay, #ebcd-overlay, .ebfp-root:not([hidden])')
 }
 
 export class BendInput {

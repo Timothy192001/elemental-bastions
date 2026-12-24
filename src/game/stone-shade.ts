@@ -10,21 +10,21 @@
 export const STONE_SHADE = {
   /** beds a metre up the stone, and how far each may stand out (m) */
   beds: 4.6,
-  bedStep: 0.011,
+  bedStep: 0.017,
   /** how much lighter / darker one bed is than the next */
-  bedTone: 0.17,
+  bedTone: 0.3,
   /** depth of the seams between beds and of the hairline fractures (m) */
-  seam: 0.012,
-  fracture: 0.009,
+  seam: 0.019,
+  fracture: 0.015,
   /** the grain's own relief (m, from the scanned stone's light and dark) */
-  grain: 0.012,
+  grain: 0.02,
   /** roughness of quartz (the stone round it is about 0.93) */
   quartz: 0.34,
   /** brightness of the sun off quartz and off a grain of mica */
   shine: 0.55,
-  mica: 1.8,
+  mica: 1.1,
   /** detail is gone where a pixel is this many metres of stone wide (from .. to) */
-  fade: [0.012, 0.055],
+  fade: [0.03, 0.13],
 } as const
 
 const g = (v: number): string => v.toFixed(4)

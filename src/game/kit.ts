@@ -101,6 +101,8 @@ export const KIT = {
   scooter: { time: 4, speed: 1.7 },
   // the ground pound: dive speed, the least height it needs, the burst's reach and its hit
   pound: {
+    // (s) the three-point landing is seen before the next blow
+    settle: 0.16,
     dive: 26, minHeight: 0.6, radius: 5.5, damage: 34, edge: 0.35, knock: 16, launch: 6, stun: 0.5,
     // per element: Air pushes hardest, Earth throws highest, Fire burns, Water slows and reaches further
     knockK: { fire: 1, water: 1.1, earth: 0.8, air: 1.7 } as Record<ElementId, number>,

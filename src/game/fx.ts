@@ -1,8 +1,10 @@
+import { LOAD_SHED, thin } from './frame-budget.ts'
 import { POWER } from './move-power.ts'
 import * as THREE from 'three'
 import { heightAt } from './terrain.ts'
 import type { ElementId } from './elements.ts'
 import { flameColor } from './fire-fx.ts'
+import { plumes } from './plumes.ts'
 
 const DEFAULT_POOL = 640
 // a touch screen (a phone or tablet): smaller biggest particles, see syncScale
@@ -44,6 +46,10 @@ const MODE_SPARK = 11
 const MODE_EMBER_FALL = 12
 const MODE_SMOKE = 13
 // Water (MASTER_PLAN 6.2)
+/** Dust is the dry fines of the ground, not its grass: half way from `hex` to pale sand. */
+const sandy = (hex: number): number => (((hex >> 1) & 0x7f7f7f) + ((0xc2b092 >> 1) & 0x7f7f7f))
+/** Flames bigger than this (60 = one metre) are drawn as plume cards (plume-visuals.ts) where there are any. */
+const CARD_FLAME = 11
 const MODE_DROP = 14
 const MODE_SPRAY = 15
 const MODE_MIST = 16
@@ -203,10 +209,10 @@ function atlasCell(tile: number, u: number, v: number, seed: number): [number, n
       return [0.55 + 0.45 * sstep(0.4, 0.1, r), Math.min(1, a)]
     }
     default: {
-      // droplet: a clear bead, a bright rim and a sun glint high on one side
-      const a = sstep(0.95, 0.75, r) * (0.55 + 0.45 * sstep(0.3, 0.9, r))
-      const g = Math.exp(-((dx + 0.14) ** 2 + (dy - 0.16) ** 2) / 0.006)
-      return [Math.min(1, 0.55 + 0.45 * sstep(0.4, 0.9, r) + g), Math.min(1, a + g * 0.8)]
+      // droplet: a bead full of the sky upside down: dark over, bright under, and the sun's hard glint high on one side
+      const a = sstep(0.8, 0.45, r) * 0.8
+      const g = Math.exp(-((dx + 0.12) ** 2 + (dy - 0.14) ** 2) / 0.004)
+      return [Math.min(1, 0.38 + 0.4 * sstep(0.15, -0.35, dy) + g), Math.min(1, a + g)]
     }
   }
 }
@@ -305,6 +311,8 @@ export class FxBus {
   private readonly scratchColor = new THREE.Color()
   private readonly sizeScratch = new THREE.Vector2()
   private cursor = 0
+  /** what of a particle the frame budget still owes (frame-budget.ts `thin`) */
+  private owed = 0
   private maxPt = 0
   private readonly n: number
   /** Live particles after the last update (budget checks). */
@@ -520,7 +528,7 @@ export class FxBus {
       this.maxPt = Math.max(64, Math.min(range ? range[1] : 96, 256))
     }
     // a phone pays for every covered pixel: its biggest particle is a ninth of the screen's height
-    this.material.uniforms.uMaxPt.value = Math.max(64, Math.min(this.maxPt, this.sizeScratch.y / (COARSE ? 9 : 6)))
+    this.material.uniforms.uMaxPt.value = Math.max(64, Math.min(this.maxPt, (this.sizeScratch.y / (COARSE ? 9 : 6)) * LOAD_SHED.cover))
   }
 
   private allocIndex(): number {
@@ -544,6 +552,13 @@ export class FxBus {
     dirX = 0,
     dirZ = 1,
   ): void {
+    if (LOAD_SHED.share < 1) {
+      const t = thin(this.owed)
+      this.owed = t.owed
+      if (!t.make) return
+      size *= LOAD_SHED.grow
+    }
+    this.points.visible = true
     const idx = this.allocIndex()
     const i3 = idx * 3
 
@@ -944,6 +959,9 @@ export class FxBus {
   /** One tongue of flame: starts white-yellow, burns orange, ends dark red. `start` (0..1) begins it
    *  further down the colour ramp (0.3 = already orange: thin flames away from the hot core). */
   flame(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, start = 0): void {
+    // (a flame of any size is a torn, living card; the smallest licks stay points)
+    const p = size > CARD_FLAME ? plumes() : null
+    if (p) return p.flame(x, y, z, vx, vy, vz, life * 1.25, (size * POWER.fire.size) / 60 * 1.7, Math.min(y, heightAt(x, z)), 1.7, 2, 1 - start * 0.4)
     this.groundY = 0
     // dirX holds the ramp start for flames (they have no travel direction)
     this.spawnOne(MODE_FLAME, x, y, z, vx, vy, vz, life, size * POWER.fire.size, 0xfff0c0, Math.random() * 6.28, start, 0)
@@ -951,6 +969,8 @@ export class FxBus {
 
   /** A flame thrown hard (the flamethrower): keeps most of its speed and rises less, so the stream reaches. */
   jet(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, start = 0): void {
+    const p = size > CARD_FLAME ? plumes() : null
+    if (p) return p.flame(x, y, z, vx, vy, vz, life * 1.15, (size * POWER.fire.size) / 60 * 1.6, Math.min(y, heightAt(x, z)), 2.1, 1.2, 1 - start * 0.4)
     this.groundY = 0
     this.spawnOne(MODE_FLAME, x, y, z, vx, vy, vz, life, size * POWER.fire.size, 0xfff0c0, Math.random() * 6.28, start, 1)
   }
@@ -966,6 +986,12 @@ export class FxBus {
   /** Something carried round (cx, cz) from where it is, `spin` rad/s, drifting out at `out` m/s and rising at `rise`:
    *  an ember (glowing bus), or grit, dust or a leaf in a whirlwind (normal bus). */
   swirl(what: 'ember' | 'grit' | 'dust' | 'leaf', x: number, y: number, z: number, cx: number, cz: number, spin: number, out: number, rise: number, life: number, size: number, hex?: number): void {
+    const p = what === 'dust' ? plumes() : null
+    if (p) {
+      // (a billow is slow to turn: it is let go along the round, and spreads)
+      const dx = x - cx, dz = z - cz
+      return p.smoke(x, y, z, dz * spin * 0.6 + dx * out, rise, -dx * spin * 0.6 + dz * out, life * 1.3, (size / 60) * 3, Math.min(y, heightAt(x, z)), hex ?? 0xb8ab94, 0.34, 0.2)
+    }
     this.groundY = 0
     const c = hex ?? (Math.random() < 0.4 ? 0xffb040 : 0xff5a14)
     this.spawnOne(MODE_SWIRL, x, y, z, spin, rise, out, life, size, c, Math.random() * 6.28, cx, cz)
@@ -988,6 +1014,9 @@ export class FxBus {
 
   /** A puff of smoke (use on a normal-blend bus); `shade` 0 = dark soot, 1 = pale grey. */
   smoke(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, shade = 0.4): void {
+    const p = plumes()
+    // (`size` is in the particles' own units, 60 to the metre)
+    if (p) return p.smoke(x, y, z, vx, vy, vz, life * 1.25, (size / 60) * 2.3, Math.min(y, heightAt(x, z)), shade < 0.3 ? 0x6a5f57 : 0x8a817a, 0.5 - shade * 0.25, 0.9)
     this.groundY = 0
     const g = Math.round(40 + shade * 110)
     this.spawnOne(MODE_SMOKE, x, y, z, vx, vy, vz, life, size, (g << 16) | (g << 8) | Math.round(g * 0.96))
@@ -999,7 +1028,7 @@ export class FxBus {
   droplet(x: number, y: number, z: number, vx: number, vy: number, vz: number, floor: number, size = 4 + Math.random() * 3, life = 2.5): void {
     this.groundY = 0
     this.nextFloor = floor
-    this.spawnOne(MODE_DROP, x, y, z, vx, vy, vz, life, size * POWER.water.size, Math.random() < 0.4 ? 0xeefaff : 0x7cd2e8, Math.random() * 6.28)
+    this.spawnOne(MODE_DROP, x, y, z, vx, vy, vz, life, size * POWER.water.size * 0.7, Math.random() < 0.5 ? 0xffffff : 0xb9dbe2, Math.random() * 6.28)
     this.nextFloor = null
   }
 
@@ -1011,6 +1040,8 @@ export class FxBus {
 
   /** A drift of mist (use on a normal-blend bus): pale, hangs in the air, spreads and thins. */
   mist(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number): void {
+    const p = plumes()
+    if (p) return p.smoke(x, y, z, vx, vy, vz, life * 1.2, (size / 60) * 2.6, Math.min(y, heightAt(x, z)), 0xeaf2f5, 0.075, 0.15)
     this.groundY = 0
     this.spawnOne(MODE_MIST, x, y, z, vx, vy, vz, life, size, 0xd4e8ee)
   }
@@ -1019,6 +1050,8 @@ export class FxBus {
 
   /** Dust that rolls out low along the ground, slows, sinks and settles. `hex` brown-grey. */
   dust(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, hex = 0x8a7a66, floor = y - 0.3): void {
+    const p = plumes()
+    if (p) return p.smoke(x, y, z, vx, vy, vz, life * 1.2, (size / 60) * POWER.earth.size * 2, floor, sandy(hex), 0.36, 0.1)
     this.groundY = 0
     this.nextFloor = floor
     this.spawnOne(MODE_DUST, x, y, z, vx, vy, vz, life, size * POWER.earth.size, hex, Math.random() * 6.28)
@@ -1365,7 +1398,10 @@ export class FxBus {
         this.misc[i * 2 + 1] = this.rot[i]
       }
     }
+    LOAD_SHED.live += live - this.live // (all pools together, frame-budget.ts)
     this.live = live
+    // an empty pool is no draw call
+    this.points.visible = live > 0
 
     if (anyActive) {
       this.posAttr.needsUpdate = true

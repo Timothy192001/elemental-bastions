@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { Quality } from './settings.ts'
+import { BUDGET, LOAD_SHED, budgetSpent, budgetStep, crowdShare, frameStats, newBudget, resetBudget, restBudget, shed, stepBudget, type Budget, type FrameStats } from './frame-budget.ts'
 
 export type ConcreteTier = 'low' | 'medium' | 'high'
 
@@ -7,6 +8,8 @@ export interface PerfGovernorOpts {
   light?: THREE.DirectionalLight
   scene?: THREE.Scene
   onTier?: (tier: ConcreteTier) => void
+  /** the pixel ratio changed within a tier (frame-budget.ts): size whatever is as big as the picture */
+  onScale?: () => void
 }
 
 const RING_CAPACITY = 240
@@ -42,6 +45,11 @@ export class PerfGovernor {
   private readonly light?: THREE.DirectionalLight
   private readonly scene?: THREE.Scene
   private readonly onTier?: (tier: ConcreteTier) => void
+  private readonly onScale?: () => void
+  /** A touch device's frame budget (frame-budget.ts), used in Auto; null on a computer. */
+  private readonly budget: Budget | null
+  private shadowFrame = 0
+  private forced = false
   private lastShadows: boolean | null = null
   private autoTop: ConcreteTier = 'high'
   /** Shadows drawn now (they can be built into the shaders but drawn empty, see applyTier). */
@@ -71,7 +79,9 @@ export class PerfGovernor {
     this.light = opts.light
     this.scene = opts.scene
     this.onTier = opts.onTier
+    this.onScale = opts.onScale
     this.currentTier = detectInitialTier()
+    this.budget = this.currentTier === 'medium' ? newBudget('medium') : null
     // a phone's Auto never climbs to High (ambient occlusion, MSAA, twice the pixels): too heavy for a phone, and
     // stepping up built ~75 new shaders in the middle of a fight (speed pass); High can still be picked by hand
     this.autoTop = this.currentTier
@@ -91,6 +101,8 @@ export class PerfGovernor {
     this.mode = mode
     this.belowThresholdSec = 0
     this.aboveThresholdSec = 0
+    if (this.budget) resetBudget(this.budget, this.currentTier)
+    shed(1)
     if (mode === 'auto') {
       const target = this.lockedTier ?? this.currentTier
       this.applyTier(target, false)
@@ -102,7 +114,21 @@ export class PerfGovernor {
     this.applyTier(mode, false)
   }
 
-  frame(dtSeconds: number): void {
+  /** A new match: the load's frames say nothing about it. */
+  newMatch(): void {
+    this.belowThresholdSec = 0
+    this.aboveThresholdSec = 0
+    this.ringHead = this.ringCount = this.ringSum = 0
+    if (this.budget) restBudget(this.budget)
+    shed(1)
+  }
+
+  /**
+   * One frame's time, before it is drawn (a new size empties the canvas). `judged`: the frame says something about the
+   * phone; the load, menus and a paused match do not, they only show on the readout.
+   */
+  frame(dtSeconds: number, judged = true): void {
+    this.paceShadows() // (also in a frame that is not counted: after a stall the shadows are the oldest)
     if (!Number.isFinite(dtSeconds) || dtSeconds <= 0) return
     if (dtSeconds > BACKGROUND_FRAME_SEC) return
     this.elapsedSec += dtSeconds
@@ -123,8 +149,62 @@ export class PerfGovernor {
       this.ringHead = (this.ringHead + 1) % RING_CAPACITY
       this.ringCount--
     }
-    if (this.mode === 'auto' && this.lockedTier === null) this.evaluateAuto(dtSeconds)
+    if (judged && this.mode === 'auto' && !this.forced) {
+      this.spend(dtSeconds)
+      if (this.lockedTier === null) this.evaluateAuto(dtSeconds)
+    }
     if (this.hudEl) this.maybeUpdateHud()
+  }
+
+  /** The frame budget's part of a frame: particles at once, pixels and shadows step by step. */
+  private spend(dt: number): void {
+    const b = this.budget
+    if (!b || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+    const was = budgetStep(b).res
+    const changed = stepBudget(b, dt)
+    shed(Math.min(b.share, crowdShare(LOAD_SHED.live)))
+    if (changed && budgetStep(b).res !== was) this.rescale()
+  }
+
+  /** Shadows every other frame while the budget says so; the map keeps its own view of the sun meanwhile, so they lie still. */
+  private paceShadows(): void {
+    const every = this.budget && this.mode === 'auto' ? budgetStep(this.budget).shadowEvery : 1
+    if (!this.shadowsDrawn || !this.renderer.shadowMap.enabled) return
+    this.renderer.shadowMap.autoUpdate = every === 1
+    if (every > 1 && ++this.shadowFrame % every === 0) this.renderer.shadowMap.needsUpdate = true
+  }
+
+  /** The tier's pixel ratio, less what the budget takes. */
+  private ratio(): number {
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+    const most = this.currentTier === 'high' ? 2 : this.currentTier === 'medium' ? 1.5 : 1
+    const k = this.budget && this.mode === 'auto' ? budgetStep(this.budget).res : 1
+    return Math.min(dpr, most) * k
+  }
+
+  private rescale(): void {
+    this.renderer.setPixelRatio(this.ratio())
+    this.applyCanvasSize()
+    this.onScale?.()
+  }
+
+  /** Test hook (phone-perf.cjs): stand on one step with one share of the particles; null: by the frames again. */
+  forceBudget(step: number | null, share = 1): void {
+    this.forced = step !== null
+    if (!this.budget) return
+    resetBudget(this.budget, this.currentTier)
+    if (step !== null) this.budget.step = Math.max(0, Math.min(step, BUDGET.steps[this.budget.tier].length - 1))
+    shed(share)
+    this.rescale()
+  }
+
+  /** Frame times of the last two seconds and what the budget does about them (test hook, phone-perf.cjs). */
+  telemetry(): FrameStats & { step: number; steps: number; res: number; shadowEvery: number; share: number; capped: number; goalMs: number; downs: number; ups: number; live: number } {
+    const times: number[] = []
+    for (let i = 0; i < this.ringCount; i++) times.push(this.dtRing[(this.ringHead + i) % RING_CAPACITY])
+    const b = this.budget
+    const s = b ? budgetStep(b) : { res: 1, shadowEvery: 1 }
+    return { ...frameStats(times), step: b?.step ?? 0, steps: b ? BUDGET.steps[b.tier].length : 1, res: s.res, shadowEvery: s.shadowEvery, share: +LOAD_SHED.share.toFixed(3), capped: +(b?.capped ?? 0).toFixed(1), goalMs: +((b?.goal ?? BUDGET.goal) * 1000).toFixed(2), downs: b?.downs ?? 0, ups: b?.ups ?? 0, live: LOAD_SHED.live }
   }
 
   fpsElement(): HTMLElement {
@@ -187,13 +267,14 @@ export class PerfGovernor {
     }
     if (this.sinceChangeSec < COOLDOWN_SEC) return
     const idx = TIER_ORDER.indexOf(this.currentTier)
-    if (this.belowThresholdSec >= DROP_HOLD_SEC && idx > 0) {
+    // (a phone gives up particles and pixels first: a tier less is another picture)
+    if (this.belowThresholdSec >= DROP_HOLD_SEC && idx > 0 && (!this.budget || budgetSpent(this.budget))) {
       this.belowThresholdSec = 0
       this.aboveThresholdSec = 0
       this.stepToTier(TIER_ORDER[idx - 1])
       return
     }
-    if (this.aboveThresholdSec >= RISE_HOLD_SEC && idx < TIER_ORDER.indexOf(this.autoTop)) {
+    if (this.aboveThresholdSec >= RISE_HOLD_SEC && (!this.budget || this.budget.step === 0) && idx < TIER_ORDER.indexOf(this.autoTop)) {
       this.aboveThresholdSec = 0
       this.belowThresholdSec = 0
       this.stepToTier(TIER_ORDER[idx + 1])
@@ -226,17 +307,14 @@ export class PerfGovernor {
   private applyTier(tier: ConcreteTier, silentCallback: boolean): void {
     const prev = this.currentTier
     this.currentTier = tier
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+    if (this.budget && prev !== tier) resetBudget(this.budget, tier)
     const wantShadows = tier !== 'low'
     if (tier === 'high') {
-      this.renderer.setPixelRatio(Math.min(dpr, 2))
       if (this.light) this.configureShadowMap(2048)
     } else if (tier === 'medium') {
-      this.renderer.setPixelRatio(Math.min(dpr, 1.5))
       if (this.light) this.configureShadowMap(1024)
-    } else {
-      this.renderer.setPixelRatio(1)
     }
+    this.renderer.setPixelRatio(this.ratio())
     this.applyCanvasSize()
     // In Auto, once shadows are built into the shaders they stay built in: a tier without shadows draws nothing
     // into the shadow map instead (its camera sees no layer, and the map is not redrawn). Turning shadows

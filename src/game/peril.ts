@@ -127,6 +127,10 @@ export function perilAnswer(kind: PerilKind): 'jump' | 'sidestep' {
 /** Attack tokens (D10): how many melee attackers may start a swing on the player at once. */
 export const TOKENS = { recruit: 1, samurai: 2, shogun: 3, master: 3, hold: 0.9, ringMin: 3, ringMax: 5 } as const
 
+/** The classic modes that take turns as well: open battles where a crowd can close round the player. (Last Stand and the
+ *  Fortress Siege are balanced on being swarmed, a duel has one foe.) */
+export const TURN_MODES: readonly string[] = ['siege', 'conquest']
+
 export function tokenCap(skill: string): number {
   return skill === 'recruit' ? TOKENS.recruit : skill === 'shogun' ? TOKENS.shogun : skill === 'master' ? TOKENS.master : TOKENS.samurai
 }

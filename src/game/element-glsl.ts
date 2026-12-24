@@ -79,15 +79,26 @@ export function noiseUniform(): { value: THREE.DataTexture | null } {
 export const FLOW_GLSL = /* glsl */ `
   uniform sampler2D uNoise;
   vec4 ebNoise(vec2 p) { return texture2D(uNoise, p); }
-  // fire by heat: near black crimson where it goes out, crimson, orange, yellow, a white heart (brighter than white: it blooms)
+  // fire by heat, as burning soot shines: a sooty crimson where it goes out, a deep red-orange body, amber, and a
+  // white-gold heart (far brighter than white: it blooms)
   vec3 ebFire(float k) {
-    vec3 c = mix(vec3(0.16, 0.004, 0.0), vec3(0.62, 0.028, 0.004), smoothstep(0.0, 0.2, k));
-    c = mix(c, vec3(1.0, 0.2, 0.012), smoothstep(0.14, 0.42, k));
-    c = mix(c, vec3(1.15, 0.52, 0.06), smoothstep(0.4, 0.66, k));
-    return mix(c, vec3(1.7, 1.38, 0.82), smoothstep(0.66, 0.98, k));
+    vec3 c = mix(vec3(0.075, 0.012, 0.006), vec3(0.5, 0.045, 0.006), smoothstep(0.0, 0.2, k));
+    c = mix(c, vec3(1.25, 0.24, 0.018), smoothstep(0.14, 0.42, k));
+    c = mix(c, vec3(1.5, 0.56, 0.06), smoothstep(0.4, 0.7, k));
+    return mix(c, vec3(2.1, 1.5, 0.68), smoothstep(0.68, 1.0, k));
   }
   // wind by how tight its lines are drawn: a cool shade that shows against a bright sky, white lines that show on grass
-  vec3 ebWind(float k) { return mix(vec3(0.3, 0.46, 0.52), vec3(1.12, 1.2, 1.22), k); }
+  vec3 ebWind(float k) { return mix(vec3(0.44, 0.53, 0.56), vec3(0.98, 1.03, 1.05), k); }
+  // air by the way it goes: q runs round or along with it, s lies across. Broad soft streaks with finer ones in them,
+  // 0..1, never a drawn line (x: how much air there is, y: how bright its streaks are)
+  vec2 ebStreak(vec2 q, vec2 s) {
+    float w = ebNoise(vec2(q.x * 0.5 + s.y, s.x * 0.5)).g - 0.5;
+    float a = ebNoise(vec2(q.x, s.x + s.y + w * 0.12)).r;
+    float b = ebNoise(vec2(q.x * 2.0 + 0.3, s.x * 3.1 - s.y + w * 0.2)).g;
+    float c = ebNoise(vec2(q.x * 3.0 - 0.2, s.x * 7.3 + s.y)).r;
+    float d = a * 0.55 + b * 0.32 + c * 0.2;
+    return vec2(smoothstep(0.4, 0.82, d), smoothstep(0.56, 0.92, d));
+  }
   // lightning: violet-blue halo, cyan sheath, white core
   vec3 ebBolt(float k) {
     vec3 c = mix(vec3(0.1, 0.16, 0.95), vec3(0.2, 0.78, 1.25), smoothstep(0.0, 0.5, k));

@@ -1,6 +1,6 @@
 // The retention loop's one door to the game: mastery XP and ranks per element, win streaks, style, the day's bounties,
 // Mastery Coins and what they buy. game.ts calls the few functions of `progression`; everything else is in here.
-//   rules.ts (pure) · store.ts · end-panel.ts · pop.ts (HUD) · rewards-panel.ts (character designer) · cosmetics.ts
+//   rules.ts (pure) · store.ts · purse.ts (one wallet with the shop) · end-panel.ts · pop.ts (HUD) · rewards-panel.ts (character designer) · cosmetics.ts
 
 import type * as THREE from 'three'
 import type { ElementId } from '../game/elements.ts'
@@ -8,6 +8,7 @@ import { surfaceAt } from '../game/terrain.ts'
 import { Cosmetics, GOLD_RIM } from './cosmetics.ts'
 import { repaintEndFoot, showEndPanel } from './end-panel.ts'
 import { StylePop } from './pop.ts'
+import { joinPurse } from './purse.ts'
 import { StyleWatch, applyMatch, bountyViews, dayKey, rankOf, rollDay, type MatchReward, type MatchSample } from './rules.ts'
 import { getProgression, readProgression, saveProgression } from './store.ts'
 
@@ -20,6 +21,8 @@ export interface FrameView extends MatchSample {
   speed: number
   alive: boolean
 }
+
+joinPurse()
 
 let element: ElementId = 'fire'
 let fresh = false

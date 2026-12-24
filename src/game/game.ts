@@ -49,6 +49,7 @@ import {
 import { StormHud } from './storm-hud.ts'
 import { TechniqueRunner, type TechUnit } from './techniques-run.ts'
 import { Glances, type GlanceIn } from './glance-run.ts'
+import { animateWithReactions, gettingUpSafely } from '../combat/hit-reactions/index.ts'
 import { HIT_SQUASH, REACT, downTilt, downTime, finishBlend, flinch, finishScale, hitSide, knocksDown, squashAt, squashScale, type HitSide } from './react.ts'
 import {
   SIGNATURE, angleDiff, fissureAim, flameTicks, inFlame, sigCost, stepEnergy, tornadoLevel, tornadoPull, turnToward as steerTo,
@@ -80,19 +81,25 @@ import { Minimap, type MapStructure } from './minimap.ts'
 import { MusicBus } from './music.ts'
 import { SCORE, easeTension, moodTarget } from './score.ts'
 import { Soundscape } from './soundscape.ts'
+import { poundSpeed } from './pound-pose.ts'
 import { Posts, type PostUnit, type PostView } from './posts.ts'
 import { CONQUEST_POSTS, pickPost, spawnPost, startOwners, startTickets } from './conquest.ts'
 import { PostVisuals } from './post-visuals.ts'
+import { CharacterFlair } from '../character/flair.ts'
 import { BOT_MOVE, SKILL, comboLength, dodgeShot, guardPlan, isExpert, normalizeDifficulty, pickRivalCore, strafePick, wantsFlight, wanderAngle, type Difficulty, type Skill } from './bot-skill.ts'
 import { PerfGovernor } from './perf.ts'
 import { PostFX } from './post.ts'
 import { openProgress, recordEvent } from './progress.ts'
 import { sphereSeen, stepFade } from './lod.ts'
+import { askFirstFaction, closeFactionPicker, factionPickerOpen, openFactionPicker } from '../bases/factions/choice.ts'
+import { loadBasesSave } from '../bases/factions/save/index.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
 import { progression } from '../progression/index.ts'
 import { getDesign, isPlain, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
 import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
 import { gearInfo, wearGear } from './gear.ts'
+import { hubInfo, hubUp, mountHub } from '../hub/hub.ts'
+import { shopInGame } from '../shop/in-game.ts'
 import { assaultBestLine, levelFor, standBestLine } from './account.ts'
 import { assaultMood, flyoverAt, flyoverDone, flyoverPath, flyoverTime, lineCall, lineKind, newAssaultCalls, throneCall, ticketCall, wantsFlyover, type AssaultCalls, type FlyKey } from './assault-calls.ts'
 import {
@@ -101,6 +108,7 @@ import {
   onSettingsChange,
   openSettings,
   setDesignerOpener,
+  setFactionOpener,
   setSettingsAccent,
   type Settings,
 } from './settings.ts'
@@ -121,7 +129,8 @@ import {
   endFlip,
   FLIGHT,
   MOVE,
-  flipOf,
+  stepFlipAim,
+  type FlipAim,
   PILLAR,
   type PillarDeny,
   isDashing,
@@ -162,7 +171,7 @@ import { ART_SFX, ELEMENT_SFX, FLIGHT_SFX, landCues, shotSize } from './element-
 import { SPRINT_FX, footSound, paceFor, stepPuff, surfaceAt as footSurface, type Pace, type Surface } from './footsteps.ts'
 import { TRACKS, makeTrackState, stepTracks, type Mark, type TrackState } from './tracks.ts'
 import { RIPPLES, makeWade, stepWade, type WadeState } from './ripples.ts'
-import { PLANT_SHARE } from './wind.ts'
+import { PLANT_SHARE, WIND_CLOCK } from './wind.ts'
 import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
@@ -194,6 +203,11 @@ import { BOWL, footGround, heightAt, inDeepLake, inMoat, surfaceAt } from './ter
 import { LAKE_MIST } from './surfaces.ts'
 import { lakeMist, lakeWay } from './caldera.ts'
 import { ContactShadows } from './contact-shadow.ts'
+import { BOUNCE_LIGHT, groundBounce, hueToward, shadowOffset, type RGB } from './grounding.ts'
+import { ARENA_LIGHT } from './arena-light.ts'
+import { groundTintAt, pavedAt } from './ground-tint.ts'
+import { FootKicks } from './foot-kick-visuals.ts'
+import { groundOf, makeStance, stepLanding, stepPivot, KICK, type KickKind, type Stance } from './foot-kick.ts'
 import { BLADE_GLOW } from './nature.ts'
 import { swatchHex, teamHex, type TeamColors } from './palette.ts'
 import { FLOW, canPause, countdownDone, countdownLabel, endScreen } from './flow.ts'
@@ -231,7 +245,7 @@ import {
   type ComboHit,
   type ComboState,
 } from './combo.ts'
-import { flareCancel } from './combo.ts' // combat-depth 15
+import { COMBO_TUNING, comboConnected, cutBlow, flareCancel } from './combo.ts' // combat-depth 15
 import {
   DEFAULT_MODE,
   MODES,
@@ -320,7 +334,7 @@ import { TellVisuals } from './tell-visuals.ts' // combat-depth 30
 import { tellKind, tellSeen, type TellKind } from './tells.ts' // combat-depth 30
 import { autoBlocks } from './guard-assist.ts'
 import { makeStunCap, stepStunCap, type StunCap } from './stun-cap.ts' // combat-depth 39
-import { CAPTAIN_PERIL, PERIL, PERIL_NAME, headStomp, perilAnswer, perilOutcome, takeToken, type PerilKind } from './peril.ts' // combat-depth 31
+import { CAPTAIN_PERIL, PERIL, PERIL_NAME, TURN_MODES, headStomp, perilAnswer, perilOutcome, takeToken, type PerilKind } from './peril.ts' // combat-depth 31
 import { PerilVisuals } from './peril-visuals.ts' // combat-depth 31
 import { RIVAL, RIVALS, rivalCall, rivalFullName, rivalLine, rivalPeril, rivalPhase } from './rival.ts' // combat-depth 32
 import { recordRival } from './account-panel.ts' // combat-depth 32
@@ -668,6 +682,8 @@ const HORDE_ID = 1_000_000
 /** ... and gates, towers and cores as the player's bending sees them (openTargets) */
 const STRUCT_ID = 5_000_000
 const CORE_ID = 6_000_000
+/** how far (m) toward the sun the ground is held before it is looked up in the shadow map */
+const SHADOW_BIAS = 0.03
 /** Fortress Siege flyover (10.12): scratch points, and seconds to ease down behind the player after the last key */
 const _flyPos = new THREE.Vector3()
 const _flyLook = new THREE.Vector3()
@@ -898,11 +914,14 @@ export class Game {
   private harmMultiT = -1
   private harmMultiN = 0
   private readonly stormAim = new THREE.Vector3()
+  /** stances before and after a fight, and what hangs loose on the fighters (src/character) */
+  private readonly flair = new CharacterFlair(this.scene, { glow: this.fx, haze: this.smokeFx })
   private kitBusy = 0
   // an Element Shot being charged: which button holds it and for how long
   private shotHold: { button: KitButton; t: number } | null = null
   // the ground pound: diving after a double jump and Punch
   private pounding = false
+  private poundT = 0
   // the Harmonist (MASTER_PLAN 9.5): on when the setup's Bending is 'harmonist'; the move in the Swap
   // cycle (`HARMONY_MOVES`), seconds since the element last changed, and whether a move went since
   private harmonist = false
@@ -1408,6 +1427,15 @@ export class Game {
   // realism pass: soft contact shadows under bodies and boots (contact-shadow.ts)
   private contact = new ContactShadows(this.scene, window.matchMedia('(pointer: coarse)').matches)
   private contactAt = new THREE.Vector3()
+  private contactTo = new THREE.Vector3()
+  /** how far the sun's shadows stand off the ground now (m; followSun) */
+  private shadowOff = 0.1
+  /** what boots kick up (foot-kick.ts), and what each fighter's feet have been doing */
+  private kicks = new FootKicks(this.scene, window.matchMedia('(pointer: coarse)').matches)
+  private stances = new WeakMap<Fighter, Stance>()
+  private kickTint = new THREE.Color()
+  private groundCol = new THREE.Color()
+  private bounceTo: RGB = [0, 0, 0]
   private capFree = new Map<ElementId, Captain[]>()
   /** the sky-made light map's render target (buildSkyEnvironment), freed when it is rebuilt */
   private envTarget: THREE.WebGLRenderTarget | null = null
@@ -1512,8 +1540,6 @@ export class Game {
     this.sun.shadow.mapSize.set(window.matchMedia('(pointer: coarse)').matches ? 1024 : 2048, 2048)
     this.sun.shadow.camera.near = 1
     this.sun.shadow.camera.far = 260
-    this.sun.shadow.bias = -0.0004
-    this.sun.shadow.normalBias = 0.06
     this.scene.add(this.sun)
     this.scene.add(this.sun.target)
 
@@ -1655,6 +1681,11 @@ export class Game {
         // (every footprint and every landing is heard already: a clip's own steps count on the spot)
         if (f && f.mv.landT <= 0 && Math.hypot(f.mv.vx, f.mv.vz) < 0.6) this.footstep(f, size > 0.8 ? 'land' : size > 0.5 ? 'run' : 'walk', x, z)
       },
+      // (runs, stops, landings and falls raise theirs as they happen: stepStance; here what is left, evades and take-offs)
+      dust: (cap, role, x, z, size) => {
+        const f = this.wearer(cap)
+        if (f && !/sprint|land|knock/i.test(role)) this.footKick('roll', f, size, x, z, f.mv.vx, f.mv.vz)
+      },
       swish: (cap, _x, _y, _z, size) => {
         const f = this.wearer(cap)
         if (f) this.audio.cut(size > 0.8 ? 'spin' : 'thrust', 0.12, f.role === 'player' ? undefined : this.soundAt(f))
@@ -1768,12 +1799,18 @@ export class Game {
         this.earth?.setTier(tier)
         this.air?.setTier(tier)
         this.marks?.setTier(tier)
+        this.kicks?.setTier(tier)
         this.awakenRun?.setTier(tier)
         this.bending?.setTier(tier)
+        // (these three were only set at start-up: a phone that dropped to Low kept their full looks)
+        this.auraRims?.setTier(tier)
+        this.strikes?.setTier(tier)
+        this.jumps?.setTier(tier)
         GROUND_DETAIL.bomb.value = tier === 'low' ? 0 : lookFor(currentMap().id).bomb
         GROUND_DETAIL.cloud.value = tier === 'low' ? 0 : lookFor(currentMap().id).cloudShadow ?? 0
         COAT.strength.value = COAT.tier[tier]
       },
+      onScale: () => this.post?.setSize(window.innerWidth, window.innerHeight),
     })
     this.post = new PostFX(this.renderer, this.scene, this.camera)
     this.post.setGrade(gradeFor(this.timeOfDay, this.weather, currentMap().look?.grade))
@@ -1821,6 +1858,7 @@ export class Game {
     this.earth.setTier(this.perf.tier)
     this.air.setTier(this.perf.tier)
     this.marks.setTier(this.perf.tier)
+    this.kicks.setTier(this.perf.tier)
     this.awakenRun.setTier(this.perf.tier)
     this.strikes.setTier(this.perf.tier)
     this.jumps.setTier(this.perf.tier)
@@ -1913,6 +1951,18 @@ export class Game {
     choices.before(makeDesignerCard((back) => this.design(back)))
     progression.card(document.getElementById('ebcd-card'), this.setupFor)
     setDesignerOpener(() => this.design())
+    setFactionOpener(() => openFactionPicker({ reduceMotion: this.reduceMotion }))
+    // the main menu over the classic one (src/hub)
+    mountHub(this.menu, {
+      stage: this.motion,
+      side: () => this.setupPanel?.side ?? this.setupFor,
+      setup: () => this.setup,
+      open: (mode, side, setup) => this.openMode(mode, side, setup),
+      design: (side, back) => {
+        this.setupFor = side
+        this.design(back)
+      },
+    })
     const strip = el<HTMLElement>('corestrip')
     for (const id of ORDER) {
       const def = ELEMENTS[id]
@@ -1923,7 +1973,11 @@ export class Game {
       strip.append(chip)
     }
     this.audio.bindFirstTapUnlock()
-    this.music.onStep = (n, when, dur, state) => this.audio.fight.step(n, when, dur, state)
+    this.music.onStep = (n, when, dur, state, tension) => {
+      // (a pause is as calm as the menus)
+      if (!this.paused) this.audio.fight.step(n, when, dur, state)
+      return this.audio.soundtrack.step(n, when, dur, state, this.paused ? 0 : tension)
+    }
     this.audio.setGround(heightAt)
     el('mute').textContent = this.audio.muted ? 'Sound off' : 'Sound'
     el<HTMLButtonElement>('mute').addEventListener('click', () => {
@@ -1977,9 +2031,16 @@ export class Game {
     })
   }
 
+  private sizeW = 0
+  private sizeH = 0
   private resize(): void {
     const w = window.innerWidth
     const h = window.innerHeight
+    // a phone being turned, or its browser's bars sliding, says so many times over: the same size again only made every
+    // target anew
+    if (w === this.sizeW && h === this.sizeH) return
+    this.sizeW = w
+    this.sizeH = h
     this.renderer.setSize(w, h, false)
     this.post?.setSize(w, h)
     this.camera.aspect = w / Math.max(1, h)
@@ -1996,7 +2057,7 @@ export class Game {
     }
     // the character designer covers the screen and draws by itself: the device has one picture to make, not two
     // (the controller still walks its buttons)
-    if (designerOpen()) {
+    if (designerOpen() || hubUp()) {
       this.last = now
       this.input.sample()
       return
@@ -2006,6 +2067,8 @@ export class Game {
     this.last = now
     // Tim 13 Dec "super fluid": steady steps of the screen's own refresh instead of the jittery timestamps
     const raw = Math.min(0.05, paceFrame(this.pacer, Math.max(0, elapsed)))
+    // before anything is drawn: a new picture size empties the canvas, and drawn after it the frame was black
+    this.perf.frame(elapsed, this.phase === 'play' && !this.loadHold && !this.paused && this.compiling === 0 && !this.overlayOpen() && !document.hidden)
     this.input.sample()
     const look = this.input.takeLook()
     // test hook freezeSim: a press stays for advanceSim instead of being spent on a frame that does not step
@@ -2088,6 +2151,8 @@ export class Game {
     this.adaptEye(raw)
     // look plan Step 87.4: the caldera lake's morning mist thins with the match clock
     if (this.lake) LAKE_MIST.value = lakeMist(this.matchTime)
+    this.lightFighters(raw)
+    WIND_CLOCK.value = time
     this.world.update(time, this.camera.position)
     this.wfx.update(time, this.camera.position)
     // marks age with the match clock (stops in hit-stop and menus)
@@ -2099,6 +2164,7 @@ export class Game {
     {
       const me = this.phase === 'play' ? this.player() : null
       this.hurtFx.update(raw, me ? me.hp / me.maxHp : 1, !!me?.alive)
+      if (me?.alive && !this.paused) shopInGame.trail(raw, me.faction, this.fx, this.smokeFx, { x: me.x, y: me.figure.root.position.y, z: me.z, ground: heightAt(me.x, me.z), vx: me.mv.vx, vz: me.mv.vz })
       this.updateFightHud(raw, me ?? null) // combat-depth 5
       const pl = this.player()
       progression.frame(raw, {
@@ -2126,7 +2192,6 @@ export class Game {
     this.post.setRipples(this.air.ripples())
     // while the whole scene compiles in the background (compileQuiet) a frame would compile it all at once instead
     if (this.compiling === 0) this.post.render()
-    this.perf.frame(elapsed)
   }
 
   // Time of day (3.1): sky colours, sun, fill light, fog and exposure from one preset (sky.ts),
@@ -2150,7 +2215,8 @@ export class Game {
     this.skyUniforms.uCloudEdge.value = look.cloudEdge ?? 0.3
     this.skyUniforms.uCloudAlpha.value = look.cloudAlpha ?? 0.8
     this.skyUniforms.uCloudLift.value = look.cloudLift ?? 0
-    this.skyUniforms.uGround.value.fromArray(bounceColor(look))
+    // (armour and steel mirror the arena's own ground under the horizon, not one brown for all of them)
+    this.skyUniforms.uGround.value.fromArray(hueToward(bounceColor(look), this.arenaGround(), BOUNCE_LIGHT.mirror))
     this.sun.color.setHex(look.sunColor)
     this.sun.intensity = look.sunIntensity
     this.hemi.color.setHex(look.hemiSky)
@@ -2158,6 +2224,8 @@ export class Game {
     this.hemiSkyBase.copy(this.hemi.color)
     this.hemiGroundBase.copy(this.hemi.groundColor)
     this.hemi.intensity = look.hemiIntensity
+    this.kicks.light(this.sun.color, this.sun.intensity, this.hemi.color, this.hemi.intensity, this.sunDir)
+    this.lightFighters(0)
     this.ambient.intensity = ENV_LIGHT.ambient
     const fog = this.scene.fog as THREE.Fog
     fog.color.setHex(look.fogColor)
@@ -2178,6 +2246,33 @@ export class Game {
     FAR_LOOK.dim.value = look.farDim ?? 1
     FAR_LOOK.cap.value = look.fogClose ? 0.8 : 0.5
     this.buildSkyEnvironment(look.envIntensity)
+  }
+
+  /** The mean colour of the ground in the middle of this map (0..1, as it is painted). */
+  private arenaGround(): RGB {
+    const c = this.groundCol
+    const sum: RGB = [0, 0, 0]
+    for (let i = 0; i < 12; i++) {
+      const r = 4 + (i % 3) * 7
+      c.setRGB(0, 0, 0)
+      groundTintAt(Math.sin(i * 2.4) * r, Math.cos(i * 2.4) * r, c).convertLinearToSRGB()
+      sum[0] += c.r / 12
+      sum[1] += c.g / 12
+      sum[2] += c.b / 12
+    }
+    return sum
+  }
+
+  /** The light the ground round the player throws up at the fighters (arena-light.ts), eased as they move. */
+  private lightFighters(dt: number): void {
+    const p = this.phase === 'menu' ? null : this.player()
+    const c = groundTintAt(p?.x ?? 0, p?.z ?? 0, this.groundCol)
+    const s = this.sun.color
+    const h = this.hemi.color
+    const to = groundBounce([c.r, c.g, c.b], [s.r, s.g, s.b], this.sun.intensity, this.sunDir.y, [h.r, h.g, h.b], this.hemi.intensity, this.bounceTo)
+    const k = dt > 0 ? 1 - Math.exp(-dt / BOUNCE_LIGHT.ease) : 1
+    const b = ARENA_LIGHT.bounce.value
+    b.setRGB(b.r + (to[0] - b.r) * k, b.g + (to[1] - b.g) * k, b.b + (to[2] - b.b) * k)
   }
 
   /** Look plan Step 10.1: the tone curve (only the composer's output pass reads it, so no material rebuilds). */
@@ -2355,6 +2450,7 @@ export class Game {
 
   start(id: ElementId, setup: unknown = this.setup): void {
     if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
+    closeFactionPicker() // (only a test hook gets here with it up)
     this.element = id
     this.setup = normalizeSetup(setup, id)
     saveMatchSetup(this.setup)
@@ -2363,7 +2459,7 @@ export class Game {
     const trial = trialPeople(this.setup.mode) && !this.forged()
     if (trial !== trialLook()) {
       useTrialLook(trial)
-      this.capFree.clear()
+      this.dropPool()
     }
     // the map (MASTER_PLAN 8.7): rebuilt only when it differs from the one standing
     this.loadMap(this.setup.map ?? DEFAULT_MAP)
@@ -2401,6 +2497,7 @@ export class Game {
     for (const k of Object.keys(this.botStats) as (keyof typeof this.botStats)[]) this.botStats[k] = 0
     this.setWeather(pickWeather(normalizeWeather(this.setup.weather), Math.random()))
     this.clearDynamics()
+    this.perf.newMatch()
     this.marks.clear()
     this.blobs?.clear()
     this.fire.clear()
@@ -2686,11 +2783,10 @@ export class Game {
   }
 
   /** A game mode was picked on the menu: its options, then the side (the last side played, or Earth). */
-  private openMode(mode: ModeId): void {
+  private openMode(mode: ModeId, side: ElementId = this.setupPanel?.side ?? this.setupFor, last: unknown = this.setup): void {
     if (this.phase !== 'menu') return
-    const side = this.setupPanel?.side ?? this.setupFor
     this.menu.classList.add('ebq-open')
-    this.setupPanel?.openMode(mode, side, this.setup)
+    this.setupPanel?.openMode(mode, side, last)
     if (trialPeople(mode)) void this.preloadTrial()
     if (trialPeople(mode)) void this.preloadBending(mode === 'trial2')
     this.audio.ui()
@@ -2707,7 +2803,7 @@ export class Game {
 
   /** Is a settings panel or help card open over the match? (The world holds still under it.) */
   private overlayOpen(): boolean {
-    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen()
+    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen() || factionPickerOpen()
   }
 
   // ---------------- the character designer (character-designer.ts, gear.ts) ----------------
@@ -2777,6 +2873,7 @@ export class Game {
     // (an outfit of its own whose file did not come: the body keeps the one it has, under built plates if that is the robes)
     const kit = this.motion.gearNow(cap)
     wearGear(cap, d, this.harmonist ? 'black' : p.faction, { plates: !file, kit })
+    shopInGame.dress(cap, p.faction, this.harmonist)
     // character-forge's gauntlets and accessories are still on their way: built ones until they are in
     if (!kit && late) {
       void this.motion.gear(this.motion.whose(cap), d).then((come) => {
@@ -2911,6 +3008,7 @@ export class Game {
 
   private clearDynamics(): void {
     this.bending?.stop()
+    this.kicks.clear()
     this.duelBlastAt.clear()
     this.strikes.clear()
     this.jumps.clear()
@@ -4480,7 +4578,7 @@ export class Game {
         if (this.input.sprint && mag > 0.2) speed *= MOVE_FEEL.sprint
         // Step 36.1: a sprint's first push throws up a puff at the feet
         const sprinting = this.input.sprint && mag > 0.2 && f.mv.grounded && !stunned
-        if (sprinting && !this.sprintWas) this.sprintPuff(f, f.x, f.z, footSurface(f.x, f.z, (a, b) => this.world.wetAt(a, b)), SPRINT_FX.burst)
+        if (sprinting && !this.sprintWas) this.footKick('start', f, 0.8, f.x, f.z, -f.mv.vx, -f.mv.vz)
         this.sprintWas = sprinting
         const fx = Math.sin(this.camYaw)
         const fz = Math.cos(this.camYaw)
@@ -4502,7 +4600,7 @@ export class Game {
         } else this.orbitHold = -1
         this.slopeSpeed(f, it)
         it.jump = this.edge.jump && !stunned
-        it.flip = flipOf(forward, strafe)
+        this.aimFlip(it, forward, strafe, dt)
         // combat-depth 8: Shed Step: a dodge press in hit-stun leaves a husk and blinks behind the attacker
         if (this.edge.dodge && this.tryShed(f)) this.edge.dodge = false
         // combat-depth 5: a broken player can roll out of the break after 0.5 s (safety roll, short i-frames)
@@ -4867,16 +4965,29 @@ export class Game {
     }
   }
 
+  private readonly flipAim: FlipAim = { dir: 'front', t: 0 }
+  /** Which way a third press now turns the player over: by the stick against the view, a push just let go of included. */
+  private aimFlip(it: MoveIntent, forward: number, right: number, dt: number): void {
+    it.flip = stepFlipAim(this.flipAim, forward, right, dt)
+    // from a standing jump it goes the way the view has it, whichever way the body was still turned
+    const turned = it.flip !== 'front'
+    it.flipX = turned ? Math.sin(this.camYaw) : undefined
+    it.flipZ = turned ? Math.cos(this.camYaw) : undefined
+  }
+
   // Jump, double jump, dodge for the player (rules in move.ts), plus their sounds and shake.
   private stepPlayerMove(f: Fighter, dt: number): void {
     const mv = f.mv
+    this.poundHold = Math.max(0, this.poundHold - dt)
     if (this.pounding) {
       // straight down, fast; no steering and no roll on landing
       this.moveIntent.wantX = 0
       this.moveIntent.wantZ = 0
       mv.vx = 0
       mv.vz = 0
-      mv.vy = Math.min(mv.vy, -KIT.pound.dive)
+      // a beat coiled in the air, then down with everything (pound-pose.ts)
+      this.poundT += dt
+      mv.vy = poundSpeed(this.poundT, KIT.pound.dive)
       endFlip(mv)
     }
     stepMove(mv, this.moveIntent, dt)
@@ -4885,6 +4996,7 @@ export class Game {
     if (this.pounding && (mv.landed || mv.grounded)) {
       this.pounding = false
       mv.landKind = 'heavy' // Step 48: the three-point landing
+      this.poundHold = KIT.pound.settle
       if (this.bending?.on) this.bending.pound(f)
       else this.kit.pound(f, f.bendEl, f.x, f.z)
       this.feel.addTrauma(0.5)
@@ -4933,6 +5045,8 @@ export class Game {
       this.audio.boost(f.bendEl)
       this.jumpMade.boosts++
       this.boostUp(f)
+      // the stick asks for a back or a side flip next: turned for it by then, so that it takes off straight
+      if (this.flipAim.dir !== 'front') f.castFaceT = Math.max(f.castFaceT, 0.4)
     }
     if (mv.pillarDenied) this.denyPillar(mv.pillarDenied)
     if (mv.flipped) {
@@ -4965,7 +5079,8 @@ export class Game {
       else if (!water && (mv.landImpact >= 0.9 || mv.landRolled || kind === 'heavy')) this.fx.land(f.x, f.z, kind === 'heavy' ? 1 : mv.landImpact, false)
       if (!water) {
         this.world.pressGrass(f.x, f.z, re.grass)
-        if (re.dust > 0) this.earth.dustBurst(f.x, f.z, re.dust, re.ring, kind === 'heavy' ? 1.3 : 1)
+        // (any lighter landing raises its own ground: stepStance)
+        if (kind === 'heavy') this.earth.dustBurst(f.x, f.z, re.dust, re.ring, 1.3)
         if (re.crack > 0 && f.bendEl === 'earth') this.earth.crack(f.x, f.z, re.crack, f.yaw)
       }
       this.landings[kind]++
@@ -5016,6 +5131,24 @@ export class Game {
       const jz = (Math.random() - 0.5) * 0.5
       this.fx.trail(kind, f.x + jx, g + h + Math.random() * 0.4, f.z + jz, -mv.vx * 0.25, kind === 'earth' ? 0.6 : 0.3, -mv.vz * 0.25)
     }
+  }
+
+  /** what is left of a Ground Pound's landing, before the next blow */
+  private poundHold = 0
+
+  /** Block, or a jump, takes the body out of a blow: a landed one is over at once, and Block takes back one still on its
+   *  way. (A finisher that leaps goes up with its own blow.) */
+  private cutPunch(f: Fighter, guard: boolean): void {
+    const c = f.combo
+    if (!comboActive(c)) return
+    const hits = COMBOS[f.bendEl]
+    const leaving = (f.mv.crouchT >= 0 || !f.mv.grounded) && hits[c.step].launch <= 0
+    if (guard || (leaving && comboConnected(c, hits))) cutBlow(c, hits)
+  }
+
+  /** Feet to strike from: on the ground, or all but down again; not on the way up, nor in a Ground Pound's landing. */
+  private punchFooting(mv: MoveState): boolean {
+    return !this.pounding && this.poundHold <= 0 && mv.crouchT < 0 && (mv.grounded || (mv.y < 0.5 && mv.vy <= 0))
   }
 
   // The player's element combo: start / connect events, lunge, finisher extras.
@@ -6576,7 +6709,54 @@ export class Game {
     const surface = footSurface(x, z, (px, pz) => this.world.wetAt(px, pz))
     const fs = footSound(surface, pace, mine, this.weather === 'rain')
     this.audio.footstep(fs, mine ? undefined : { x, y: heightAt(x, z) + 0.1, z })
-    if (pace === 'sprint') this.sprintPuff(f, x, z, surface, SPRINT_FX.steps)
+    if (pace === 'sprint' && stepPuff(surface, this.weather === 'rain') === 'splash') this.sprintPuff(f, x, z, surface, SPRINT_FX.steps)
+    if (pace === 'run' || pace === 'sprint') this.footKick(pace, f, 0.6, x, z, -f.mv.vx, -f.mv.vz, surface)
+    else if (pace === 'roll') this.footKick('roll', f, 0.6, x, z, f.mv.vx, f.mv.vz, surface)
+  }
+
+  /** A boot throws up what it stands on, along (dx, dz) (foot-kick.ts), where the camera is near enough to see it. */
+  private footKick(kind: KickKind, f: Fighter, strength: number, x: number, z: number, dx: number, dz: number, surface?: Surface): void {
+    const cam = this.camera.position
+    if ((x - cam.x) ** 2 + (z - cam.z) ** 2 > KICK.near * KICK.near) return
+    // from the lower boot of a captain; anyone else's from under them
+    const anim = f.figure.anim
+    if (kind !== 'land' && kind !== 'fall' && kind !== 'roll' && anim?.root.visible && !anim.animator.lite) {
+      let low = Infinity
+      for (const b of anim.animator.touching().boots) {
+        const p = this.contactAt.setFromMatrixPosition(b.ball.matrixWorld)
+        if (p.y < low && Math.hypot(p.x - f.x, p.z - f.z) < 1.4) {
+          low = p.y
+          x = p.x
+          z = p.z
+        }
+      }
+    }
+    const on = groundOf(surface ?? footSurface(x, z, (a, b) => this.world.wetAt(a, b)), currentMap().court?.stone ?? null, pavedAt(x, z), this.weather === 'rain')
+    if (on === 'none') return
+    const l = Math.hypot(dx, dz)
+    this.kicks.kick(kind, on, strength, x, surfaceAt(x, z), z, l > 0.01 ? dx / l : 0, l > 0.01 ? dz / l : 0, groundTintAt(x, z, this.kickTint))
+  }
+
+  /** Feet that dig in: a dead stop or a sharp turn, a landing, a body going down. `dt`: the match's time. */
+  private stepStance(f: Fighter, vx: number, vz: number, skidding: boolean, dt: number): void {
+    let s = this.stances.get(f)
+    if (!s) this.stances.set(f, (s = makeStance()))
+    if (dt <= 0) return
+    const lying = f.alive ? f.downT >= REACT.down.fall * 0.85 && f.downT < REACT.down.fall + REACT.down.lie : f.deadT > 0.5
+    if (lying && !s.down && f.mv.y < 0.3) this.footKick('fall', f, 0.7, f.x, f.z, 0, 0)
+    s.down = lying
+    if (!f.alive) return
+    // (a jump of place, not a run)
+    if (Math.hypot(vx, vz) > 25) vx = vz = s.vx = s.vz = 0
+    const firm = f.mv.grounded && !f.mv.flying && !skidding && f.downT < 0 && !isDashing(f.mv)
+    const dig = stepPivot(s, vx, vz, firm, dt)
+    if (dig > 0) {
+      this.footKick('pivot', f, dig, f.x, f.z, s.vx, s.vz)
+      s.vx = vx
+      s.vz = vz
+    }
+    const hard = stepLanding(s, f.mv.y, f.mv.grounded)
+    if (hard > 0) this.footKick('land', f, hard, f.x, f.z, 0, 0)
   }
 
   /** Look plan Step 36: dust (or a splash) kicked up behind a sprinting foot, near the camera, not on Low. */
@@ -6737,14 +6917,19 @@ export class Game {
     const trackDt = time - this.trackTime
     this.trackTime = time
     this.marks.update(time)
+    this.kicks.update(time)
     const cam = this.camera.position
     const near2 = TRACKS.near * TRACKS.near
     for (const f of this.fighters) {
-      if (!f.alive) continue
+      if (!f.alive) {
+        this.stepStance(f, 0, 0, false, trackDt)
+        continue
+      }
       const dx = f.x - cam.x
       const dz = f.z - cam.z
       if (dx * dx + dz * dz > near2) {
         this.tracks.delete(f)
+        this.stances.delete(f)
         continue
       }
       let s = this.tracks.get(f)
@@ -6757,6 +6942,7 @@ export class Game {
       const sliding = f.downT >= 0 && f.downT < REACT.down.fall + REACT.down.lie * 0.5 && Math.hypot(f.kx, f.kz) > 0.6
       const skidding = isDodging(f.mv) || isSliding(f.mv) || Math.hypot(f.kx, f.kz) > 2.5 || sliding
       const speed = trackDt > 0 && s.started ? Math.hypot(f.x - s.x, f.z - s.z) / trackDt : 0
+      if (trackDt > 0) this.stepStance(f, s.started ? (f.x - s.x) / trackDt : 0, s.started ? (f.z - s.z) / trackDt : 0, skidding, trackDt)
       const before = this.newMarks.length
       stepTracks(s, f.x, f.z, grounded, skidding, this.newMarks)
       // every new footprint is a footstep you hear
@@ -6995,6 +7181,12 @@ export class Game {
     if (fu) fu.value = 0
     this.capFresh.add(f)
     this.animAcc.delete(f)
+  }
+
+  /** Lets the pooled captains go with what each has on the graphics card (its bones' texture; the rest is shared). */
+  private dropPool(): void {
+    for (const list of this.capFree.values()) for (const c of list) c.root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).skeleton.dispose() })
+    this.capFree.clear()
   }
 
   /** Takes a lent captain back into the pool (before a soldier is removed or goes back to the crowd). */
@@ -7263,7 +7455,7 @@ export class Game {
     return sphereSeen(this.viewPlanes, f.x - (this.sunDir.x / h) * len, y - 0.9, f.z - (this.sunDir.z / h) * len, 1.6)
   }
 
-  /** Realism pass: soft contact shadows under each boot of a full captain. */
+  /** Realism pass: contact shadows under each boot of a full captain, and under the body of one who is down. */
   private contactFor(f: Fighter): void {
     const fade = this.contact.near(f.x, f.z)
     if (fade <= 0) return
@@ -7274,10 +7466,29 @@ export class Game {
     // the body's own shadow is blob-shadows.ts (main's look plan 7.3 / 16.2); this adds the boots
     const anim = fig.anim
     if (!anim || !anim.root.visible || !fig.root.visible || anim.animator.lite) return
-    for (const foot of anim.animator.feet()) {
+    const here = surfaceAt(f.x, f.z)
+    this.contact.slope((surfaceAt(f.x + 0.3, f.z) - surfaceAt(f.x - 0.3, f.z)) / 0.6, (surfaceAt(f.x, f.z + 0.3) - surfaceAt(f.x, f.z - 0.3)) / 0.6)
+    const { boots, parts } = anim.animator.touching()
+    const a = this.contactAt
+    const b = this.contactTo
+    let low = Infinity
+    for (const { foot, ball } of boots) {
       foot.updateWorldMatrix(true, false)
-      this.contactAt.setFromMatrixPosition(foot.matrixWorld)
-      this.contact.foot(this.contactAt.x, this.contactAt.y, this.contactAt.z, f.drawYaw, surfaceAt(this.contactAt.x, this.contactAt.z), fade, size)
+      ball.updateWorldMatrix(false, false)
+      a.setFromMatrixPosition(foot.matrixWorld)
+      b.setFromMatrixPosition(ball.matrixWorld)
+      low = Math.min(low, a.y - here)
+      this.contact.boot(a, b, surfaceAt(a.x, a.z), surfaceAt(b.x, b.z), fade, size)
+    }
+    // on the ground with more than their feet (knocked down, fallen, rolling): the body darkens it too
+    if (parts.length === 0) return
+    parts[0].bone.updateWorldMatrix(true, false)
+    a.setFromMatrixPosition(parts[0].bone.matrixWorld)
+    if (a.y - here > 0.62 * size) return
+    for (const { bone, r } of parts) {
+      bone.updateWorldMatrix(true, false)
+      a.setFromMatrixPosition(bone.matrixWorld)
+      this.contact.part(a.x, a.y, a.z, surfaceAt(a.x, a.z), r * size, fade)
     }
   }
 
@@ -7292,12 +7503,15 @@ export class Game {
     // element marks (look plan Step 22): this captain shows the fighter it is drawing now (lent captains too)
     const marksU = anim.root.userData.marksU as { value: THREE.Vector4 } | undefined
     if (marksU) marksU.value.set(f.marks.scorch, f.marks.damp, f.marks.dust, frostLevel(f.frostT))
+    const groundU = anim.root.userData.groundU as { value: number } | undefined
+    if (groundU) groundU.value = surfaceAt(f.x, f.z)
     // look plan Step 24: foes wear a thin rim in their team colour (phones; hook teamRim for desktop), the player a warm one
+    // (in a duel there is one foe to tell apart: only the arena's own light on them)
     const rimU = anim.root.userData.rimU as { value: THREE.Vector4 } | undefined
     if (rimU) {
       const me = this.player()
       if (f.role === 'player') rimU.value.set(RIM.player[0], RIM.player[1], RIM.player[2], RIM.playerK)
-      else if (me && this.foe(f.faction, me.faction) && (this.teamRimOn ?? (this.coarseRim ??= this.coarse()))) {
+      else if (me && this.foe(f.faction, me.faction) && (this.teamRimOn ?? (!this.duel && (this.coarseRim ??= this.coarse())))) {
         this.rimCol.setHex(this.teamColor(this.view.teams[f.faction]))
         rimU.value.set(this.rimCol.r, this.rimCol.g, this.rimCol.b, RIM.team)
       } else rimU.value.w = 0
@@ -7431,8 +7645,9 @@ export class Game {
     s.bend = show && f.alive && this.bending!.shows(f.id) ? show : null
     // (held fast in ice, the body stays as it was)
     if (!bent || !f.alive || !this.bending!.iced(f.id)) {
-      anim.animator.update(dt, s)
+      animateWithReactions(anim.animator, anim.root, dt, s, f, () => this.fighters.find((a) => a.id === this.lastHit.get(f.id)?.by)?.bendEl, { glow: this.fx, haze: this.smokeFx })
       if (f.alive) this.motion.tick(anim, dt, f.drawYaw)
+      this.flair.body(anim, f.bendEl, dt, s, f.drawYaw)
     }
     f.cast = ''
   }
@@ -8319,6 +8534,14 @@ export class Game {
         return
       }
     }
+    // the open battles take turns at the player too: the rest of a crowd waits (peril.ts)
+    if (f.role !== 'player' && !forced && !this.depth && TURN_MODES.includes(this.mode.id)) {
+      const tg = this.minds.get(f)?.target
+      if (tg && tg.role === 'player' && !takeToken(this.tokens, f.id, this.matchTime, this.skillName(f))) {
+        f.cooldown = 0.2 + Math.random() * 0.15
+        return
+      }
+    }
     // combat-depth 17: a bot captain may open with a charged heavy or end its chain with an ender
     if (f.role !== 'player' && this.depth && this.isBotCaptain(f)) {
       if (heavyBusy(this.heavyOf(f))) return
@@ -8914,7 +9137,7 @@ export class Game {
   ): void {
     if (attacker) this.tallyHit(attacker.faction, victim.faction)
     if (attacker) this.struckAt.set(attacker.id, this.matchTime) // combat-depth 34: a challenge needs a quiet foe
-    if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv)) return
+    if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv) || gettingUpSafely(victim.downT)) return
     if (this.ult && this.ult.phase === 'cine' && this.ult.by === victim) return // combat-depth 25: the caster is untouchable in the cinematic
     if (this.ends.length && this.ends.some((e) => e.by === victim)) return // combat-depth 28: i-frames through an Ending Strike
     if (this.standSub && victim.role === 'player') return
@@ -8995,7 +9218,8 @@ export class Game {
         this.autoBlocked++
       }
     }
-    if (guard === 'hit' && light && src && victim.cls === 'vanguard' && victim.role !== 'player' && !this.fight.isBroken(victim.id) && (this.shieldOpen.get(victim.id) ?? -1) < this.matchTime) {
+    // (only where there is a Breaker to open it: elsewhere a vanguard guards as everybody does, and is open when it does not)
+    if (this.depth && guard === 'hit' && light && src && victim.cls === 'vanguard' && victim.role !== 'player' && !this.fight.isBroken(victim.id) && (this.shieldOpen.get(victim.id) ?? -1) < this.matchTime) {
       const dx = src.x - victim.x
       const dz = src.z - victim.z
       if ((Math.sin(victim.yaw) * dx + Math.cos(victim.yaw) * dz) / (Math.hypot(dx, dz) || 1) > SOLDIER_TYPES.shieldCos) guard = 'blocked'
@@ -10357,7 +10581,7 @@ export class Game {
     // Jump held in the air rides the element (move.ts FLIGHT), for as long as the stamina lasts
     it.jumpHeld = me && live && this.input.jumpHeld && d.ride && !stunned && !this.pounding
     it.flight = me && d.ride ? FLIGHT[f.faction] : null
-    it.flip = me ? flipOf(this.input.forward, this.input.strafe) : undefined
+    if (me) this.aimFlip(it, live ? this.input.forward : 0, live ? this.input.strafe : 0, dt)
     it.dodge = it.dodgeHeld = it.slide = it.charge = it.dash = it.dashBack = false
     it.slope = 0
     it.faceX = Math.sin(f.yaw)
@@ -10393,9 +10617,11 @@ export class Game {
     }
     run.settle(f)
 
+    f.castFaceT = Math.max(0, f.castFaceT - dt)
     const sp = Math.hypot(mv.vx, mv.vz)
     if (d.yaw !== null) f.yaw = d.yaw
-    else if ((d.sprint || mv.flying) && sp > 2 && !punching && !stunned) f.yaw = turnToward(f.yaw, runYaw(f, it), dt, 11, 11)
+    // (a back or side flip out of a sprint faces the foe, or it would go over the wrong way)
+    else if (((d.sprint && f.castFaceT <= 0) || mv.flying) && sp > 2 && !punching && !stunned) f.yaw = turnToward(f.yaw, runYaw(f, it), dt, 11, 11)
     else if (facing && !stunned) f.yaw = turnToward(f.yaw, Math.atan2(facing.x - f.x, facing.z - f.z), dt, 14, 12)
     f.moving = me ? (d.free ? Math.min(1, len) : 0) : Math.min(1, sp / FIGHT.walk)
     f.lean = me ? -this.input.strafe : 0
@@ -10408,7 +10634,7 @@ export class Game {
       this.stance.on = !!facing
       this.strafeLock = d.sprint || mv.flying ? null : facing
       const down = this.input.attack && live
-      if ((down && !this.bendPunchWas) || (d.punch && live)) this.bendPunch = 0.3
+      if ((down && !this.bendPunchWas) || (d.punch && live)) this.bendPunch = COMBO_TUNING.buffer
       this.bendPunchWas = down
       this.bendPunch = Math.max(0, this.bendPunch - dt)
       // Punch after a second jump: down into the ground
@@ -10419,7 +10645,8 @@ export class Game {
           this.startPound(f)
         } else this.audio.deny()
       }
-      this.stepPlayerCombo(f, (this.bendPunch > 0 || (down && live)) && !d.guard && d.free && !stunned && mv.y < 0.5, dt)
+      this.cutPunch(f, d.guard)
+      this.stepPlayerCombo(f, (this.bendPunch > 0 || (down && live)) && !d.guard && d.free && !stunned && this.punchFooting(mv), dt)
       if (f.combo.started >= 0 || f.combo.queued) this.bendPunch = 0
     } else {
       if (d.punch && f.swing < 0 && f.cooldown <= 0 && !stunned) {
@@ -10706,12 +10933,12 @@ export class Game {
     } else this.orbitHold = -1
     this.slopeSpeed(f, it)
     const sprinting = d.sprint && mv.grounded && !stunned && d.free
-    if (sprinting && !this.sprintWas) this.sprintPuff(f, f.x, f.z, footSurface(f.x, f.z, (x, z) => this.world.wetAt(x, z)), SPRINT_FX.burst)
+    if (sprinting && !this.sprintWas) this.footKick('start', f, 0.8, f.x, f.z, -f.mv.vx, -f.mv.vz)
     this.sprintWas = sprinting
     it.jump = d.jump
     it.jumpHeld = live && this.input.jumpHeld && d.ride && !stunned && !this.pounding
     it.flight = d.ride ? FLIGHT[f.faction] : null
-    it.flip = flipOf(a, b)
+    this.aimFlip(it, a, b, dt)
     it.dodge = it.dodgeHeld = it.slide = it.charge = it.dash = it.dashBack = false
     it.slope = 0
     it.faceX = Math.sin(f.yaw)
@@ -10770,7 +10997,7 @@ export class Game {
 
     // Punch, the Ground Pound after a second jump, and (Combat Depth, Duel) the heavy, Surge and the Challenge
     const down = this.input.attack && live
-    if ((down && !this.bendPunchWas) || (d.punch && live)) this.bendPunch = 0.3
+    if ((down && !this.bendPunchWas) || (d.punch && live)) this.bendPunch = COMBO_TUNING.buffer
     this.bendPunchWas = down
     this.bendPunch = Math.max(0, this.bendPunch - dt)
     if (this.bendPunch > 0 && d.free && !stunned && !this.pounding && canPound(mv.grounded, mv.airJumpsUsed > 0, mv.y)) {
@@ -10794,7 +11021,8 @@ export class Game {
     if (this.bendPunch > 0 && (hv.kind === 'rising' || hv.kind === 'surge') && hv.phase === 'recover') cancelHeavy(hv)
     const busy = heavyBusy(hv) || this.drop !== null
     // (Punch held down goes on with the chain; the Ground Pound asks for a fresh press)
-    this.stepPlayerCombo(f, (this.bendPunch > 0 || down) && can && !busy && mv.y < 0.5, dt)
+    this.cutPunch(f, d.guard)
+    this.stepPlayerCombo(f, (this.bendPunch > 0 || down) && can && !busy && this.punchFooting(mv), dt)
     if (f.combo.started === 0) this.lightStartT = this.matchTime
     if (f.combo.started >= 0 && this.labOn) this.labLog('light', f, null, { note: String(f.combo.started + 1) })
     if (f.combo.started >= 0 || f.combo.queued) this.bendPunch = 0
@@ -12044,6 +12272,9 @@ export class Game {
     const ast = this.assault
     const band = ast ? getWarband().name : undefined
     const got = recordMatch({ won: win, kills: this.stats.kills, seconds, cores: this.stats.cores, posts: this.stats.posts, waves: this.stand?.cleared, hero, lines: ast?.linesTaken, band })
+    shopInGame.finish(this.end, { won: win, seconds, practice: !!this.setup.duel?.dojo })
+    const stance = win ? shopInGame.stance(this.element) : null
+    if (stance) this.motion.play(this.player()?.figure.anim, stance, 0.2)
     const standLineBest = hero
       ? standBestLine(got.record, HEROES[hero].name, this.stand?.cleared ?? 0, this.stats.kills)
       : ast && band
@@ -13522,11 +13753,12 @@ export class Game {
   private startPound(f: Fighter): void {
     if (f.role === 'player') this.jumpMade.pounds++
     this.pounding = true
+    this.poundT = 0
     this.shotHold = null
     f.combo = makeCombo()
     f.mv.vx = 0
     f.mv.vz = 0
-    f.mv.vy = Math.min(f.mv.vy, -KIT.pound.dive)
+    f.mv.vy = poundSpeed(0, KIT.pound.dive)
     f.yaw = this.camYaw
     f.cast = TECH.clip.quake
     f.castLead = TECH.lead.quake
@@ -15169,6 +15401,15 @@ export class Game {
   }
 
   /**
+   * First launch (main.ts, just before the loading screen lifts): the Faction Picker over the menu. Not when the player
+   * is already on the way into a match. Whether it is up.
+   */
+  firstFaction(): boolean {
+    if (this.phase !== 'menu' || this.launching || this.setupPanel?.isOpen) return false
+    return askFirstFaction({ reduceMotion: this.reduceMotion })
+  }
+
+  /**
    * Every match start (Tim 16 Dec: "a visual ... and in the background it's loading everything up ... for every
    * mode"): the screen goes up, then the map is built, the warm-up finished, the captains the match needs
    * loaded, the match set up and its shaders compiled, and a few frames drawn while the captains come in;
@@ -15204,7 +15445,7 @@ export class Game {
       const trial = trialPeople(s.mode) && !this.forged()
       if (trial !== trialLook()) {
         useTrialLook(trial)
-        this.capFree.clear()
+        this.dropPool()
       }
       const duelish = isDuelMode(s.mode)
       const need = captainsFor(duelish, id, duelish ? s.duel?.foe ?? null : null, ORDER) as ElementId[]
@@ -15426,7 +15667,7 @@ export class Game {
     if (this.bending?.on) for (const w of this.bending.walls()) this.blobs.add(w.x, w.z, w.r * 2.6, 0)
     this.blobs.end()
     this.drawBanners(time)
-    this.contact.begin(this.camera)
+    this.contact.begin(this.camera, this.sunDir, this.perf.shadowsDrawn ? this.shadowOff : 0)
     for (const f of this.fighters) {
       const fig = f.figure
       // a fallen body sinks into the ground after a few seconds (9.4, bodies.ts)
@@ -15548,6 +15789,11 @@ export class Game {
       this.contactFor(f)
     }
     this.contact.end()
+    this.flair.frame(animDt, {
+      count: this.countT >= 0 ? Math.max(0, FLOW.count - this.countT) : 0,
+      duel: this.duel && !this.duelStill() ? { phase: this.duel.phase, phaseT: this.duel.phaseT, intro: DUEL.intro, winner: this.duel.lastWinner } : null,
+      over: this.phase === 'ending' || this.phase === 'ended' ? this.endKind : null,
+    }, player?.figure.anim, this.duelFoe?.figure.anim, this.camera)
     this.bending?.draw() // Trial 2: stone and water follow the hands, so after the bodies are posed
 
     // the horde (10.7): crowd soldiers with their swords, bows, hats and arrows
@@ -15845,11 +16091,12 @@ export class Game {
     const wide = this.phase === 'menu' || this.phase === 'intro'
     // look plan Step 7: a smaller box pushed ahead along the view (sharper shadows near the captain),
     // its centre snapped to whole shadow-map texels so the edges do not crawl while running (sun-shadow.ts)
-    const span = wide ? SUN_SHADOW.wide : this.coarse() ? SUN_SHADOW.spanPhone : SUN_SHADOW.span
+    const box = this.duel ? SUN_SHADOW.duel : SUN_SHADOW
+    const span = wide ? SUN_SHADOW.wide : this.coarse() ? box.spanPhone : box.span
     const focus = wide ? null : this.player()
     // a pinned test camera (pictures) gets its shadows round what it looks at, as play gets them round the view
     const pin = wide ? null : this.camPin
-    const c = pin ? { x: pin.to.x, z: pin.to.z } : focus ? shadowCentre(focus.x, focus.z, this.camYaw) : { x: 0, z: 0 }
+    const c = pin ? { x: pin.to.x, z: pin.to.z } : focus ? shadowCentre(focus.x, focus.z, this.camYaw, box.ahead) : { x: 0, z: 0 }
     const at = snapToTexel({ x: c.x, y: heightAt(c.x, c.z), z: c.z }, this.sunDir, span, this.sun.shadow.mapSize.x)
     // the sun sits far along its direction so long, low-sun shadows still fit the shadow box
     this.sun.position.set(at.x + this.sunDir.x * 120, at.y + this.sunDir.y * 120, at.z + this.sunDir.z * 120)
@@ -15860,6 +16107,11 @@ export class Game {
     cam.top = span
     cam.bottom = -span
     cam.updateProjectionMatrix()
+    // no further off the ground than this map's sharpness needs (grounding.ts): a shadow starts at the boots that cast it
+    const off = shadowOffset((2 * span) / this.sun.shadow.mapSize.x, this.sunDir.y)
+    this.sun.shadow.normalBias = off
+    this.sun.shadow.bias = -SHADOW_BIAS / (cam.far - cam.near)
+    this.shadowOff = off + SHADOW_BIAS
   }
 
   private coarse(): boolean {
@@ -16132,11 +16384,13 @@ export class Game {
         },
         /** menu: open the setup for side `id` in the remembered mode (what the old bastion buttons did; scripts) */
         menuSide(id: ElementId) {
+          closeFactionPicker() // a script did not come to answer it
           self.openSetup(id)
           return true
         },
         /** menu: open a game mode's setup, as its tile does */
         menuMode(m: ModeId) {
+          closeFactionPicker()
           self.openMode(m)
           return true
         },
@@ -16277,7 +16531,7 @@ export class Game {
             feel: self.feel.info(),
             strikes: self.strikes.info(),
             clip: p?.figure.anim?.animator.motion?.shown.clip?.clip.name ?? '',
-            foes: self.fighters.filter((f) => f.alive && f.role !== 'player' && f.swing >= 0 && !!p && Math.hypot(f.x - p.x, f.z - p.z) < 25).map((f) => ({ id: f.id, step: f.swingStep, kick: isKick(f.bendEl, f.swingStep) })),
+            foes: self.fighters.filter((f) => f.alive && f.role !== 'player' && f.swing >= 0 && !!p && Math.hypot(f.x - p.x, f.z - p.z) < 25).map((f) => ({ id: f.id, step: f.swingStep, kick: isKick(f.bendEl, f.swingStep), atMe: self.minds.get(f)?.target === p })),
             sword: !!(p?.figure.anim?.animator.sword?.visible || p?.figure.sword.visible),
             action: p?.figure.anim?.animator.actionKey ?? '',
             particles: self.fx.live + self.smokeFx.live,
@@ -16353,9 +16607,14 @@ export class Game {
           const first: number[][] = []
           for (let i = 0; i < Math.min(3, m.count); i++) {
             m.getMatrixAt(i, e)
-            first.push([+e.elements[12].toFixed(2), +e.elements[13].toFixed(2), +e.elements[14].toFixed(2), +(m.geometry.getAttribute('aAlpha') as THREE.BufferAttribute).getX(i).toFixed(2)])
+            first.push([+e.elements[12].toFixed(2), +e.elements[13].toFixed(2), +e.elements[14].toFixed(2), +(m.geometry.getAttribute('aDark') as THREE.BufferAttribute).getX(i).toFixed(2)])
           }
           return { ...self.contact.info(), inScene: m.parent === self.scene, visible: m.visible, first }
+        },
+        /** how the fighters sit in the arena: contact shadows, the sun shadow's distance off the ground, bounce light, dust */
+        groundingInfo(dust = true) {
+          self.kicks.mesh.layers.set(dust ? 0 : 31)
+          return { contact: self.contact.info(), off: +self.shadowOff.toFixed(3), bounce: ARENA_LIGHT.bounce.value.toArray().map((v) => +v.toFixed(3)), kicks: self.kicks.info() }
         },
         groundInfo() {
           return self.world.groundInfo()
@@ -16874,6 +17133,10 @@ export class Game {
         loadInfo() {
           return { up: loadingUp(), hold: self.loadHold, launching: self.launching, warmed: self.warmed, warm: { stage: self.warmStage, inner: +self.warmInner.toFixed(2) }, pending: self.captainsPending(), log: self.loadLog }
         },
+        /** the stance and the swings of the player and the duel's foe (src/character/flair.ts) */
+        flairInfo() {
+          return { me: self.flair.info(self.player()?.figure.anim), foe: self.flair.info(self.duelFoe?.figure.anim) }
+        },
         /** Trial 2 (bending-run.ts): both fighters' moves, stamina and health, what stands on the field, the record. */
         trial2Info() {
           return { on: false, camYaw: self.camYaw, ...self.bending?.info() }
@@ -16936,6 +17199,10 @@ export class Game {
         },
         /** The character designer: open it, set a design (the player's fighter changes at once), what it shows and what is worn. */
         openDesigner: () => self.design(),
+        /** Elemental Bases: the faction in the save, and whether the Faction Picker is up. */
+        factionInfo: () => ({ faction: loadBasesSave().faction, open: factionPickerOpen() }),
+        /** The main menu (src/hub): is it up, does it draw, its fighter */
+        hubInfo,
         setDesign(id: ElementId, d: unknown) {
           setDesign(id, normalizeDesign(d))
           if (self.phase !== 'menu') void self.changeClothes()
@@ -17344,6 +17611,7 @@ export class Game {
             self.updateSim(step, step)
             self.updateCamera(step, { dx: 0, dy: 0, wheel: 0 })
             self.updateVisuals(Math.max(0, self.visTime) + step)
+            self.updateTracks(self.matchTime) // (footprints and what boots kick up)
             const say = (f: Fighter | null | undefined) => {
               const m = f?.figure.anim?.animator.motion
               return m ? `${m.body.graph.state} ${m.shown.clip?.clip.name ?? ''} ${m.shown.t.toFixed(2)}` : ''
@@ -17564,6 +17832,7 @@ export class Game {
             ambience: self.ambience.getLevels(),
             oneShots: { ...self.ambience.played },
             fight: self.audio.fight.info(),
+            soundtrack: self.audio.soundtrack.info(),
             held: { ready: self.audio.held.ready, running: self.audio.held.running, made: { ...self.audio.held.made } },
           }
         },
@@ -17690,6 +17959,10 @@ export class Game {
           }
         },
         /** Look-and-move plan Step 6: switch the quality setting for this page ('auto' | 'low' | 'medium' | 'high'), not saved. */
+        /** A phone's frame budget held at one step and particle share; null lets the frames decide again (frame-budget.ts). */
+        forceBudget(step: number | null, share?: number) {
+          self.perf.forceBudget(step, share)
+        },
         setQuality(q: 'auto' | 'low' | 'medium' | 'high') {
           self.perf.setMode(q)
           return self.perf.tier
@@ -17784,6 +18057,7 @@ export class Game {
             shadows: self.renderer.shadowMap.enabled,
             shadowSize: self.sun.shadow.mapSize.width,
             fps: self.perf.fps,
+            frames: self.perf.telemetry(),
             // all living captains' body triangles and draw calls as drawn now, and how many show each level
             captainTris: self.fighters.reduce((n, f) => n + (f.alive && f.figure.anim ? f.figure.anim.lod.stats().tris : 0), 0),
             captainCalls: self.fighters.reduce((n, f) => n + (f.alive && f.figure.anim ? f.figure.anim.lod.stats().calls : 0), 0),
