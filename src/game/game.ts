@@ -304,6 +304,7 @@ import { HERO, HEROES, allyHeroes, downedPulse, heroCall, heroHomes, heroPost, p
 import { STAND, aliveCap, bledOut, endlessSize, newStand, revived, reviveStep, spawnPlan, standLine, standStatus, stepStand, type StandState, waveSize, wavesToWin } from './stand.ts'
 import { CALLS, gateName, heartCall, newCalls, overrunCall, overrunText, standMood, waveCall, type CallState } from './stand-calls.ts'
 import { SetupPanel } from './setup-panel.ts'
+import { canStart as canStartTac, blowResult, guardTriangle, makeTactical, noteAction, onDeflect, onGuardBreak, perfectDeflect, staminaShare, stepTactical, type TacticalState } from './combat/tactical-combat.ts' // tactical non-spam combat
 import { GUARD, dropGuard, makeGuard, resetGuard, resolveGuard, stepGuard, type GuardState } from './guard.ts'
 // combat-depth 2: the combat lab (test hook only: dummy, scripted presses, event log)
 // combat-depth 3: the combat runner (new combat rules run here, through a small host)
@@ -1307,6 +1308,53 @@ export class Game {
   private botHeavyFs = new Set<Fighter>()
   private botHold = new Map<number, number>()
   private heavyCtx: { by: Fighter; hit: ReturnType<typeof heavyHit>; kind: HeavyKind } | null = null
+  // tactical non-spam combat: the player's stamina, attack commitment, flow chains and spam falloff
+  private readonly tac: TacticalState = makeTactical()
+  private tacDeflect = false
+  private tacBar: HTMLElement | null = null
+  private tacFill: HTMLElement | null = null
+
+  private tacWord(f: Fighter, text: string, colour: number): void {
+    this.words.show(text, colour, f.x, heightAt(f.x, f.z) + f.mv.y + 2.4, f.z)
+  }
+
+  /** Every frame: stamina regen, phases, dodge / flip notes, and the small stamina bar. */
+  private stepTacticalFrame(dt: number): void {
+    const p = this.player()
+    if (!p || this.phase === 'menu') {
+      if (this.tacBar) this.tacBar.style.display = 'none'
+      return
+    }
+    const t = this.tac
+    if (p.mv.dodged && t.phase !== 'windup' && t.phase !== 'active') noteAction(t, 'dodge')
+    if (p.mv.flipped && t.phase !== 'windup' && t.phase !== 'active') noteAction(t, 'flip')
+    stepTactical(t, dt, p.mv.grounded, Math.hypot(p.mv.vx, p.mv.vz) > 0.6)
+    if (t.event === 'winded') this.tacWord(p, 'WINDED', 0xffb347)
+    if (!this.tacBar) {
+      const bar = document.createElement('div')
+      bar.id = 'eb-tac-stamina'
+      bar.setAttribute('aria-label', 'Stamina')
+      bar.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:calc(max(10px,env(safe-area-inset-bottom)) + 64px);width:180px;height:6px;border-radius:3px;background:rgba(10,14,18,.55);border:1px solid rgba(246,236,210,.35);pointer-events:none;z-index:5'
+      const fill = document.createElement('div')
+      fill.style.cssText = 'height:100%;width:100%;border-radius:3px;background:#e8c66a;transform-origin:left center;transition:transform .08s linear'
+      bar.appendChild(fill)
+      this.hud.appendChild(bar)
+      this.tacBar = bar
+      this.tacFill = fill
+    }
+    this.tacBar.style.display = this.pairBend ? 'none' : 'block'
+    this.tacFill!.style.transform = `scaleX(${staminaShare(t).toFixed(3)})`
+    this.tacFill!.style.background = t.windedT > 0 ? '#d9534f' : t.stamina < 25 ? '#e8a04a' : '#e8c66a'
+  }
+
+  /** A player blow landed: flow bonus or spam falloff on its damage. */
+  private tacBlow(f: Fighter): number {
+    if (f.role !== 'player' || this.pairBend) return 1
+    const r = blowResult(this.tac)
+    if (r.flow) this.tacWord(f, 'FLOW', 0x9ff0ff)
+    else if (r.spam && this.tac.event === 'spam') this.tacWord(f, 'SPAM', 0xb0b0b0)
+    return r.k
+  }
   private lightStartT = -9
   // combat-depth 12: a vanguard's front block is open (after a Breaker) until this match time
   private shieldOpen = new Map<number, number>()
@@ -2227,6 +2275,7 @@ export class Game {
     this.tryStartMusic()
     this.feel.apply(raw)
     this.camera.updateMatrixWorld()
+    this.stepTacticalFrame(raw)
     this.combat.update(raw)
     this.words.update(raw, this.camera, window.innerWidth, window.innerHeight) // combat-depth 19
     this.hitMarks?.update(raw, this.onPage)
@@ -5301,8 +5350,11 @@ export class Game {
   private stepPlayerCombo(f: Fighter, pressed: boolean, dt: number): void {
     const c = f.combo
     const hits = COMBOS[f.bendEl]
+    // tactical: a committed heavy / cast cannot be cut into by a light until its recovery ends
+    if (f.role === 'player' && pressed && !comboActive(c) && !canStartTac(this.tac, 'light')) pressed = false
     // the class sets the sword's tempo (MASTER_PLAN 5.4): Shinobi cut faster, Vanguard slower
     stepCombo(c, hits, pressed, dt / CLASSES[f.cls].period)
+    if (f.role === 'player' && c.started >= 0) noteAction(this.tac, 'light')
     // combat-depth 16: Combo assist: the 4th light becomes the ender that suits the target
     if (this.depth && c.started === ASSIST.atHit - 1 && (this.assistForce ?? getSettings().comboAssist) && this.assistEnder(f)) return
     if (this.depth && c.started >= 0 && this.tryEnding(f)) return // combat-depth 28: a light on a Broken foe within 3 m
@@ -6319,6 +6371,7 @@ export class Game {
   }
 
   private castBend(f: Fighter, dir: BendDir, power: number): void {
+    if (f.role === 'player' && !this.pairBend) noteAction(this.tac, 'cast')
     const base = BENDS[f.bendEl][dir]
     const m = charged(base, power)
     // a one-on-one (construct-look.ts): a thrown rock is bigger, and the ONE radius is both what is drawn and
@@ -6528,6 +6581,18 @@ export class Game {
       this.bendHurt(owner, other, m, s)
       this.iceHit = false
       // a guard turns it aside: it glances off instead of bursting
+      if (other.role === 'player' && this.tacDeflect && (this.lastGuard as string) === 'parried') {
+        // tactical: a Perfect Deflect sends the shot back at whoever threw it
+        this.tacDeflect = false
+        b.owner = other
+        b.hit.clear()
+        b.hit.add(other.id)
+        s.vx = -s.vx
+        s.vz = -s.vz
+        s.vy = Math.max(0, s.vy)
+        continue
+      }
+      this.tacDeflect = false
       if (this.glanceOff(b.mesh, owner.bendEl, s.x, s.y, s.z, s.vx, s.vz, other, (o) => this.freeBendLook(o))) {
         s.alive = false
         b.done = true
@@ -9185,6 +9250,7 @@ export class Game {
     // Structures and cores read the attacker's damage, so scale it for this one hit.
     const baseDamage = f.damage
     if (combo) f.damage = baseDamage * combo.damage
+    if (f.role === 'player') f.damage *= this.tacBlow(f)
     const finisher = !!combo && COMBOS[f.bendEl].indexOf(combo) === COMBO_LAST
     type Hit = { d: number; apply: () => void }
     const hits: Hit[] = []
@@ -9293,6 +9359,11 @@ export class Game {
     if (attacker) this.tallyHit(attacker.faction, victim.faction)
     if (attacker) this.struckAt.set(attacker.id, this.matchTime) // combat-depth 34: a challenge needs a quiet foe
     if (!victim.alive || victim.guard > 0 || isInvulnerable(victim.mv) || gettingUpSafely(victim.downT)) return
+    // tactical: a side / back flip's i-frames slip a heavy elemental breaker
+    if (victim.flipT >= 0 && this.heavyCtx && this.heavyCtx.by === attacker && guardTriangle('heavy', 'flip') === 'evaded') {
+      if (victim.role === 'player') this.tacWord(victim, 'EVADED', 0x9ff0ff)
+      return
+    }
     if (this.ult && this.ult.phase === 'cine' && this.ult.by === victim) return // combat-depth 25: the caster is untouchable in the cinematic
     if (this.ends.length && this.ends.some((e) => e.by === victim)) return // combat-depth 28: i-frames through an Ending Strike
     if (this.standSub && victim.role === 'player') return
@@ -9395,6 +9466,12 @@ export class Game {
     if (victim.role !== 'player' && guard !== 'hit') this.botStats[guard === 'parried' ? 'parries' : 'blocks']++
     if (guard === 'parried') {
       const perfect = wasPerfect(victim.grd) // combat-depth 6
+      // tactical: a Perfect Deflect (block within 200 ms) gives stamina back and calls it out
+      if (victim.role === 'player' && perfectDeflect(victim.grd.sincePress, true)) {
+        onDeflect(this.tac)
+        this.tacWord(victim, 'PERFECT DEFLECT', 0xfff1a8)
+        this.tacDeflect = true
+      }
       if (this.labOn) this.labLog('parried', attacker, victim, { pressAgo: victim.grd.sincePress, note: perfect ? 'PERFECT' : 'NORMAL' }) // combat-depth 2
       this.onParry(victim, attacker, from === null, perfect)
       this.guardWalls.struck(victim.id, true)
@@ -9411,6 +9488,14 @@ export class Game {
     }
     const blocked = guard === 'blocked'
     if (blocked) this.guardWalls.struck(victim.id, false)
+    // tactical guard-break triangle: a heavy elemental breaker shatters a held guard and staggers the guard
+    if (blocked && hc && guardTriangle('heavy', 'guard') === 'guardBreak' && victim.grd.holding) {
+      victim.stunT = Math.max(victim.stunT, onGuardBreak(victim.role === 'player' ? this.tac : makeTactical()))
+      victim.sinceStagger = 0
+      dropGuard(victim.grd)
+      this.audio.guardBreak(victim.bendEl)
+      this.tacWord(victim, 'GUARD BREAK', 0xff7a59)
+    }
     if (blocked && run && victim.role === 'player' && victim.grd.holding && run.tire(strike.damage)) {
       // no stamina left behind the guard: it breaks
       this.audio.guardBreak(victim.bendEl)
@@ -13346,6 +13431,7 @@ export class Game {
     const hv = this.heavyOf(f)
     // combat-depth 14: jump + heavy just after a Rising, near the airborne foe: the Element Drop
     if (pressed && this.tryDrop(f)) return
+    if (pressed && !heavyBusy(hv) && f.role === 'player' && !canStartTac(this.tac, 'heavy')) pressed = false // tactical: committed
     if (pressed && !heavyBusy(hv) && this.tryGroundFinish(f)) return // combat-depth 28
     if (pressed && !heavyBusy(hv)) {
       const c = f.combo
@@ -13358,6 +13444,7 @@ export class Game {
       f.swing = -1
       this.assisted.delete(f.id) // combat-depth 16: pressed by hand
       startHeavy(hv, f.bendEl, kind)
+      if (f.role === 'player') noteAction(this.tac, 'heavy')
       this.fight.event('heavy', f.id, -1, kind)
       if (this.labOn) this.labLog('heavy-start', f, null, { note: `${kind} ${heavyMove(f.bendEl, kind).name}` })
       if (kind !== 'neutral') {
