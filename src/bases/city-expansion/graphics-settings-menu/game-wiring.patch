@@ -1,0 +1,219 @@
+diff --git a/src/bases/integration/city-details/in-game.ts b/src/bases/integration/city-details/in-game.ts
+index 737a8a2..68a8cc6 100644
+--- a/src/bases/integration/city-details/in-game.ts
++++ b/src/bases/integration/city-details/in-game.ts
+@@ -5,6 +5,7 @@ import * as THREE from 'three'
+ import type { MotionStage } from '../../../game/motion-stage.ts'
+ import { getSettings } from '../../../game/settings.ts'
+ import { TIMES_OF_DAY, type TimeOfDay } from '../../city-details/lighting-atmosphere/index.ts'
++import { baseSettings, settingsDrawer } from '../../city-expansion/graphics-settings-menu/index.ts'
+ import { FACTION_COLORS, type FactionId } from '../../core/index.ts'
+ import { openFactionPicker } from '../../factions/choice.ts'
+ import { loadBasesSave } from '../../factions/save/index.ts'
+@@ -91,7 +92,7 @@ class Walk {
+     root.setAttribute('aria-label', `Your city: ${this.world.plan.name}`)
+     root.style.setProperty('--c', `#${FACTION_COLORS[faction].accent.toString(16).padStart(6, '0')}`)
+     root.innerHTML = `<canvas tabindex="-1"></canvas>
+-      <div class="ebct-top"><button type="button" data-do="leave">‹ Leave</button><h2></h2><button type="button" data-do="time" aria-label="Time of day"></button><button type="button" data-do="base">Base menu</button></div>
++      <div class="ebct-top"><button type="button" data-do="leave">‹ Leave</button><h2></h2><button type="button" data-do="time" aria-label="Time of day"></button><button type="button" data-do="base">Base menu</button><button type="button" data-do="settings" aria-label="Settings">⚙</button></div>
+       <p class="ebct-hint">${phone() ? 'Left thumb walks, right thumb looks. Walk up to a building to go in.' : 'W A S D to walk, Shift to run, drag to look. E at a building to go in.'}</p>
+       <div class="ebct-veil" role="status"><b></b><i></i><p>Lighting the braziers</p></div>`
+     for (const h of root.querySelectorAll('h2, .ebct-veil b')) h.textContent = this.world.plan.name
+@@ -101,7 +102,7 @@ class Walk {
+     const q = CITY_QUALITY[quality]
+     this.ratio = Math.min(devicePixelRatio || 1, q.pixels)
+     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+-    this.renderer.shadowMap.enabled = q.shadows
++    this.renderer.shadowMap.enabled = q.shadows && baseSettings.get().shadows
+     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+     canvas.addEventListener('webglcontextlost', () => {
+       if (!this.gone) city.close()
+@@ -169,7 +170,7 @@ class Walk {
+   /** Once a frame. */
+   update(dt: number): void {
+     if (!this.ready || this.gone) return
+-    const covered = stage2.isOpen
++    const covered = stage2.isOpen || settingsDrawer.isOpen
+     if (covered !== this.busy) {
+       this.busy = covered
+       this.controls.enable(!covered)
+@@ -195,6 +196,9 @@ class Walk {
+     const { walker, hero, world } = this
+     if (!walker) return
+     const input = this.controls.read(dt)
++    const { sensitivity } = baseSettings.get()
++    input.lookX *= sensitivity
++    input.lookY *= sensitivity
+     if (hands) {
+       const start = !!navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard')?.buttons[9]?.pressed
+       if (start && !this.padStart) return void city.close()
+@@ -251,6 +255,7 @@ class Walk {
+   private readonly click = (e: MouseEvent): void => {
+     const what = (e.target as Element).closest<HTMLElement>('[data-do]')?.dataset.do
+     if (what === 'leave') city.close()
++    else if (what === 'settings') settingsDrawer.open({ accent: this.root.style.getPropertyValue('--c'), note: 'Quality and shadows change here the next time you walk in.' })
+     else if (!this.ready) return
+     else if (what === 'base') stage2.open('base')
+     else if (what === 'time') this.setTime(TIMES_OF_DAY[(TIMES_OF_DAY.indexOf(this.time) + 1) % TIMES_OF_DAY.length], host?.reduceMotion() ? 0 : 4)
+@@ -260,7 +265,7 @@ class Walk {
+ 
+   /** Escape leaves; the number keys pick a mode in the menu underneath, which nobody sees. */
+   private readonly key = (e: KeyboardEvent): void => {
+-    if (stage2.isOpen || e.ctrlKey || e.metaKey || e.altKey) return
++    if (stage2.isOpen || settingsDrawer.isOpen || e.ctrlKey || e.metaKey || e.altKey) return
+     if (e.key === 'Escape') {
+       if (!e.repeat) city.close()
+     } else if (!/^Digit/.test(e.code)) return
+@@ -289,6 +294,7 @@ class Walk {
+   dispose(): void {
+     if (this.gone) return
+     this.gone = true
++    settingsDrawer.close()
+     if (this.ready) host?.walk?.end()
+     window.removeEventListener('keydown', this.key, true)
+     window.removeEventListener('resize', this.fit)
+diff --git a/src/game/bending-input.ts b/src/game/bending-input.ts
+index 64c22e1..03217f4 100644
+--- a/src/game/bending-input.ts
++++ b/src/game/bending-input.ts
+@@ -367,7 +367,7 @@ function touchScreen(): boolean {
+ 
+ /** Whether a menu or card has the keys now (the pause menu, settings, help, the account). */
+ function cardOpen(): boolean {
+-  return document.body.classList.contains('ebf-paused') || !!document.querySelector('#ebs-settings-overlay, #ebt-tutorial, #eba-overlay, #ebcd-overlay, .ebfp-root:not([hidden])')
++  return document.body.classList.contains('ebf-paused') || !!document.querySelector('#ebs-settings-overlay, #ebt-tutorial, #eba-overlay, #ebcd-overlay, .ebgq-root, .ebfp-root:not([hidden])')
+ }
+ 
+ export class BendInput {
+diff --git a/src/game/frame-budget.ts b/src/game/frame-budget.ts
+index 5729b1f..1f7e028 100644
+--- a/src/game/frame-budget.ts
++++ b/src/game/frame-budget.ts
+@@ -176,7 +176,17 @@ export function stepBudget(b: Budget, dt: number): boolean {
+  */
+ export const LOAD_SHED = { share: 1, grow: 1, cover: 1, live: 0 }
+ 
++/** The player's own share (the settings drawer), on top of what the budget asks for. */
++let most = 1
++let asked = 1
++export function particleCap(share: number): void {
++  most = share
++  shed(asked)
++}
++
+ export function shed(share: number): void {
++  asked = share
++  share *= most
+   LOAD_SHED.share = share
+   LOAD_SHED.grow = Math.pow(share, -0.22)
+   LOAD_SHED.cover = 0.6 + 0.4 * share
+diff --git a/src/game/game.ts b/src/game/game.ts
+index 1534a5b..7174d59 100644
+--- a/src/game/game.ts
++++ b/src/game/game.ts
+@@ -101,6 +101,8 @@ import { stage2, type FightEnd } from '../bases/integration/stage2/index.ts'
+ import { Stage3, gateStance, madeUp, siegeMap, siegeOf, type Stage3Start } from '../bases/integration/stage3/index.ts'
+ import { stage4 } from '../bases/integration/stage4/index.ts'
+ import { toElement, type FactionId } from '../bases/core/index.ts'
++import { PARTICLE_SHARE, baseSettings, gameLink, settingsDrawer, type DrawerSettings } from '../bases/city-expansion/graphics-settings-menu/index.ts'
++import { particleCap } from './frame-budget.ts'
+ import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
+ import { gearInfo, wearGear } from './gear.ts'
+ import { hubInfo, hubUp, mountHub } from '../hub/hub.ts'
+@@ -112,6 +114,7 @@ import {
+   getSettings,
+   onSettingsChange,
+   openSettings,
++  updateSettings,
+   setDesignerOpener,
+   setFactionOpener,
+   setSettingsAccent,
+@@ -1883,6 +1886,14 @@ export class Game {
+     initPhoneHud()
+     this.applySettings(getSettings())
+     onSettingsChange((s) => this.applySettings(s))
++    // the settings drawer (pause menu, walkable city): the game's own values, and two of its own
++    baseSettings.link(gameLink({ read: getSettings, write: updateSettings, watch: onSettingsChange }))
++    const own = (s: DrawerSettings): void => {
++      this.perf.setShadows(s.shadows)
++      particleCap(PARTICLE_SHARE[s.particles])
++    }
++    baseSettings.onChange(own)
++    own(baseSettings.get())
+     this.bindUi()
+     this.resize()
+     window.addEventListener('resize', () => this.resize())
+@@ -2866,7 +2877,7 @@ export class Game {
+ 
+   /** Is a settings panel or help card open over the match? (The world holds still under it.) */
+   private overlayOpen(): boolean {
+-    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen() || factionPickerOpen() || stage2.isOpen || city.isOpen
++    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen() || factionPickerOpen() || settingsDrawer.isOpen || stage2.isOpen || city.isOpen
+   }
+ 
+   // ---------------- the character designer (character-designer.ts, gear.ts) ----------------
+@@ -2998,10 +3009,9 @@ export class Game {
+       this.setPaused(false)
+       this.changeSetup()
+     } else if (what === 'settings') {
+-      openSettings({
+-        accent: hexCss(ELEMENTS[this.element].accent),
+-        onClose: () => this.pauseEl.querySelector<HTMLButtonElement>('.ebf-primary')?.focus({ preventScroll: true }),
+-      })
++      const accent = hexCss(ELEMENTS[this.element].accent)
++      const onClose = (): void => this.pauseEl.querySelector<HTMLButtonElement>('.ebf-primary')?.focus({ preventScroll: true })
++      settingsDrawer.open({ accent, place: 'match', onClose, onMore: () => openSettings({ accent, onClose }) })
+     } else if (what === 'character') {
+       this.design(() => this.pauseEl.querySelector<HTMLButtonElement>('[data-pause="character"]')?.focus({ preventScroll: true }))
+     } else if (what === 'quit') {
+diff --git a/src/game/perf.ts b/src/game/perf.ts
+index 636f915..333e98a 100644
+--- a/src/game/perf.ts
++++ b/src/game/perf.ts
+@@ -51,6 +51,7 @@ export class PerfGovernor {
+   private shadowFrame = 0
+   private forced = false
+   private lastShadows: boolean | null = null
++  private shadowsWanted = true
+   private autoTop: ConcreteTier = 'high'
+   /** Shadows drawn now (they can be built into the shaders but drawn empty, see applyTier). */
+   shadowsDrawn = false
+@@ -114,6 +115,13 @@ export class PerfGovernor {
+     this.applyTier(mode, false)
+   }
+ 
++  /** The player's shadow switch: off draws none on any tier. */
++  setShadows(on: boolean): void {
++    if (on === this.shadowsWanted) return
++    this.shadowsWanted = on
++    this.applyTier(this.currentTier, false)
++  }
++
+   /** A new match: the load's frames say nothing about it. */
+   newMatch(): void {
+     this.belowThresholdSec = 0
+@@ -308,7 +316,7 @@ export class PerfGovernor {
+     const prev = this.currentTier
+     this.currentTier = tier
+     if (this.budget && prev !== tier) resetBudget(this.budget, tier)
+-    const wantShadows = tier !== 'low'
++    const wantShadows = tier !== 'low' && this.shadowsWanted
+     if (tier === 'high') {
+       if (this.light) this.configureShadowMap(2048)
+     } else if (tier === 'medium') {
+diff --git a/src/game/settings.ts b/src/game/settings.ts
+index de9fc2a..e209107 100644
+--- a/src/game/settings.ts
++++ b/src/game/settings.ts
+@@ -623,6 +623,11 @@ export function getSettings(): Settings {
+   return copySettings(currentSettings())
+ }
+ 
++/** Sets some of them from outside the panel (the settings drawer); kept and told like any other change. */
++export function updateSettings(patch: Partial<Settings>): void {
++  persistAndNotify({ ...currentSettings(), ...patch })
++}
++
+ export function onSettingsChange(fn: (s: Settings) => void): () => void {
+   listeners.add(fn)
+   return () => {
