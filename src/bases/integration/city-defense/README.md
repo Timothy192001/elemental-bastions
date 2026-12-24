@@ -32,6 +32,6 @@ Between waves crews mend the walls and put out fires. Nothing is won or lost for
   crews and fires do. The Walls bar has the rest.
 - The base siege at the War Gate (`integration/stage3`) has its own walls and rules and uses none of this.
 - Difficulty comes from raids played without a picture (`raid.test.ts`), not from players: left alone the garrison loses
-  the gate in wave 2; with everything used it holds, Gale only just.
+  the gate in wave 2; with everything used it holds (Gale, whose light cannons load quicker, about six raids in seven).
 
 Test: `raid.test.ts`. In the built game: `node tools/shots/city-defense.cjs` (`FACTION`, `PHONE=1`, `VIEWS`, `OUT`).

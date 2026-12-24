@@ -25,7 +25,7 @@ Try it: `npm run dev`, then `/src/bases/city-expansion/wall-defense/lab/`
 | Flame | Cinder Lob, Furnace Breath | Slagmaw: magma shell, burning slag stays on the ground |
 | Tide | Frost Lance, Breaker Wave | Rimecaller: frost mortar, freezes, then slows |
 | Stone | Rampart Boulder, Quakefall | Gravelord: iron-shatter boulder, splits into shards |
-| Gale | Keen Crescent, Downdraft | Skybreaker: shockwave, throws a crowd back |
+| Gale | Keen Crescent, Downdraft | Skybreaker: shockwave, throws a crowd back; loads quicker (`CANNON_LOAD`) |
 
 | Order | Defending | Attacking |
 | --- | --- | --- |
