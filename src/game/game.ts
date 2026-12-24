@@ -94,6 +94,7 @@ import { sphereSeen, stepFade } from './lod.ts'
 import { askFirstFaction, closeFactionPicker, factionPickerOpen, openFactionPicker } from '../bases/factions/choice.ts'
 import { loadBasesSave } from '../bases/factions/save/index.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
+import { progression } from '../progression/index.ts'
 import { getDesign, isPlain, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
 import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
 import { gearInfo, wearGear } from './gear.ts'
@@ -1100,7 +1101,7 @@ export class Game {
   private introT = 0
   /** Fortress Siege's intro flyover (10.12): the path and its length, or null for the usual circle */
   private fly: { path: FlyKey[]; time: number } | null = null
-  /** maps whose flyover has played since the page opened (Play again goes straight in) */
+  /** maps whose flyover has played since the page opened (a rematch goes straight in) */
   private flown = new Set<string>()
   /** Fortress Siege's announcer calls made this match (10.12) */
   private aCalls: AssaultCalls = newAssaultCalls()
@@ -1948,6 +1949,7 @@ export class Game {
     // the player account card sits above the bastion choices (account-panel.ts)
     choices.before(makeAccountCard())
     choices.before(makeDesignerCard((back) => this.design(back)))
+    progression.card(document.getElementById('ebcd-card'), this.setupFor)
     setDesignerOpener(() => this.design())
     setFactionOpener(() => openFactionPicker({ reduceMotion: this.reduceMotion }))
     // the main menu over the classic one (src/hub)
@@ -1984,10 +1986,7 @@ export class Game {
       el('mute').textContent = muted ? 'Sound off' : 'Sound'
       this.music.setMuted(muted)
     })
-    el<HTMLButtonElement>('rematch').addEventListener('click', () => {
-      this.phase = 'ended'
-      void this.launch(this.element, this.setup)
-    })
+    el<HTMLButtonElement>('rematch').addEventListener('click', () => void this.instantRematch())
     el<HTMLButtonElement>('rechoose').addEventListener('click', () => this.showMenu())
     el<HTMLButtonElement>('resetup').addEventListener('click', () => this.changeSetup())
     // pause menu (MASTER_PLAN 5.5)
@@ -2167,6 +2166,11 @@ export class Game {
       this.hurtFx.update(raw, me ? me.hp / me.maxHp : 1, !!me?.alive)
       if (me?.alive && !this.paused) shopInGame.trail(raw, me.faction, this.fx, this.smokeFx, { x: me.x, y: me.figure.root.position.y, z: me.z, ground: heightAt(me.x, me.z), vx: me.mv.vx, vz: me.mv.vz })
       this.updateFightHud(raw, me ?? null) // combat-depth 5
+      const pl = this.player()
+      progression.frame(raw, {
+        live: !!me && !this.paused, at: this.phase !== 'menu' && pl ? pl.figure.root.position : null, alive: !!pl?.alive, speed: pl ? Math.hypot(pl.mv.vx, pl.mv.vz) : 0,
+        hits: this.count.hits, rowOn: this.count.over < 0, guards: pl ? pl.parries + pl.guardHits : 0, flips: this.jumpMade.flips, kills: this.stats.kills,
+      })
     }
     if (this.hintT > 0) {
       this.hintT -= raw
@@ -2730,6 +2734,7 @@ export class Game {
     if (this.stand && !this.heroCards) this.heroCards = new HeroCards(this.hud)
     this.heroCards?.show(!!this.stand)
     recordEvent({ type: 'match_start', element: id })
+    progression.begin(id, this.scene, this.hud)
     // a big map's ground (10.15): the fine levels round the player now, not a few frames into the match
     this.world.primeGround(player.x, player.z)
     this.phase = this.reduceMotion ? 'play' : 'intro'
@@ -2814,6 +2819,7 @@ export class Game {
       worn: this.playerWears(),
       onClose: () => {
         if (this.phase !== 'menu') void this.changeClothes()
+        else progression.card(document.getElementById('ebcd-card'), this.setupFor)
         back?.()
       },
     })
@@ -2963,6 +2969,41 @@ export class Game {
     if (document.pointerLockElement) document.exitPointerLock()
     setSettingsAccent('#e2b84a')
     this.haltMusic()
+    progression.card(document.getElementById('ebcd-card'), this.element)
+  }
+
+  /**
+   * The end screen's Instant Rematch (src/progression): the same match again on the field that stands, with no loading
+   * screen, no fly-in and only the last beat of the count. `start` makes the fighters, stamina, cool-downs and rounds
+   * anew; everything they need is still in memory from the match just played.
+   */
+  private async instantRematch(): Promise<void> {
+    if (this.launching || this.phase !== 'ended' || !progression.endSeen()) return
+    this.launching = true
+    const t0 = performance.now()
+    try {
+      // (another outfit may have been picked on the end screen: a moment for its body, never a long one)
+      if (this.motion.on) {
+        const who = this.mode.id === 'trial2' ? 'player' : 'trial'
+        const wear = this.motion.outfit(this.element, getDesign(this.element).outfit, who) ?? this.motion.character(this.element, who)
+        if (wear !== this.playerWears()) await Promise.race([this.motion.ready([wear], () => new Promise<void>((r) => requestAnimationFrame(() => r()))), this.sleep(1200)])
+      }
+      this.start(this.element, this.setup)
+      const p = this.player()
+      if (!p) return
+      this.fly = null
+      if ((this.phase as string) === 'intro') {
+        this.introT = 100 // (no fly-in, and nobody gets up from one knee)
+        this.finishIntro(p)
+      }
+      // a duel of rounds has a count of its own ("Round 1 ... Hajime!"); everywhere else one beat, then "Hajime!"
+      const rounds = this.duel && !this.pairBend && !this.duelStill()
+      this.countT = rounds ? FLOW.count + FLOW.goHold : FLOW.count - 1
+    } finally {
+      this.launching = false
+      this.loadLog.push({ kind: 'match', mode: this.mode.id, map: this.setup.map, total: +((performance.now() - t0) / 1000).toFixed(2), stages: { rematch: 1 }, capped: false })
+      if (this.loadLog.length > 12) this.loadLog.shift()
+    }
   }
 
   private clearDynamics(): void {
@@ -7474,6 +7515,7 @@ export class Game {
         this.rimCol.setHex(this.teamColor(this.view.teams[f.faction]))
         rimU.value.set(this.rimCol.r, this.rimCol.g, this.rimCol.b, RIM.team)
       } else rimU.value.w = 0
+      if (f.role === 'player') progression.rim(rimU.value)
       // look plan Step 26.1: a clean, weighty hit flashes a short white rim (never the whole body)
       const flash = f.hitT < RIM.flashTime ? (1 - f.hitT / RIM.flashTime) * Math.min(1, f.lastWeight * 2) * RIM.flash : 0
       if (flash > rimU.value.w) rimU.value.set(1, 1, 1, flash)
@@ -12313,6 +12355,7 @@ export class Game {
       dl.parentElement!.after(xpLine)
     }
     xpLine.textContent = `${got.account.name}: +${got.gained} XP · ${lv.rank}, level ${lv.level}${got.levelUp ? ' — level up!' : ''}${this.rivalBeaten ? ` · Rival beaten: ${rivalFullName(this.rivalBeaten)}` : ''}` // combat-depth 32
+    progression.finish(this.end, win, (back) => this.design(back))
     el<HTMLButtonElement>('rematch').focus({ preventScroll: true })
 
     if (win) this.audio.victory()
@@ -17086,6 +17129,7 @@ export class Game {
           return { active: true, phase: d.phase, round: d.round, wins: d.wins, t: +d.t.toFixed(1), status: d.status, view: self.view.duel?.status, standoff: !!self.sOff, player: { id: p.id, x: p.x, z: p.z, hp: +p.hp.toFixed(1), alive: p.alive }, foe: { id: f.id, x: f.x, z: f.z, hp: +f.hp.toFixed(1), maxHp: f.maxHp, alive: f.alive } }
         },
         /** The loading screen (Tim 16 Dec): is it up, is a match held behind it, and how the last loads went */
+        progressionInfo: () => progression.info(),
         loadInfo() {
           return { up: loadingUp(), hold: self.loadHold, launching: self.launching, warmed: self.warmed, warm: { stage: self.warmStage, inner: +self.warmInner.toFixed(2) }, pending: self.captainsPending(), log: self.loadLog }
         },

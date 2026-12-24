@@ -66,6 +66,13 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+### 23 Dec 2026: Instant Rematch, elemental mastery, daily bounties and rewards (`src/progression/`)
+
+- The end screen's button is now Instant Rematch: the same match again on the field that stands, in under 3 s (setup measured at 0.1-0.4 s in the software renderer, then one beat of the count; Duel and Trial keep their own 2.2 s "Round 1"). Restart in the pause menu still goes through the loading screen.
+- Mastery XP and ranks per element, win streaks, style XP (3-hit combos, flips, parries / blocks, signature moves; capped per match), three bounties a local day, Mastery Coins, four rewards in the character designer. The first finished match pays 60 coins, the price of Golden Trim. The Grandmaster Crest costs 500, or is free once an element is Grandmaster.
+- **Not checked on a real phone.** The account's transfer code does not carry the progression yet; Online 1v1 does not count.
+- **One wallet with the shop** (`src/progression/purse.ts`): Coins saved in the shop move over once; both spend the same Coins. A match no longer pays the shop's 15 / 35 Coins (and 30 for the day's first win): Coins come from bounties, new ranks and the first match. Shards for wins are as they were.
+
 - **2026-12-23 — Elemental Bases, Stage 1 Wave 1 (branch `claude/eb-stage1-wave1-integration`).** PRs 53, 54, 55 and 58 brought together under `src/bases/`; shared types only in `core/`, the picker's bars from the stat table.
   - **First launch** opens on the Faction Picker (also for players who already have an account: nobody has a faction yet); Settings has a **Faction** button to change it. The choice is stored and changes nothing else yet: no mode, side, stat or control.
   - `package.json` had `pretest` twice, so the first of them did not run (`hit-reactions.test.ts`, then the hub's and shop's `test:menu`); all run now. Check: `tools/shots/faction.cjs`.

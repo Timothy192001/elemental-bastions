@@ -6,8 +6,9 @@
   "scripts": {
     "server": "node --experimental-strip-types --disable-warning=ExperimentalWarning server/main.ts",
     "typecheck:server": "tsc --noEmit -p server",
-    "posttest": "npm run test:net",
+    "posttest": "npm run test:progression && npm run test:net",
     "test:net": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test --test-concurrency=4 src/net/net.test.ts server/match.test.ts server/room.test.ts server/online.test.ts",
+    "test:progression": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/progression/progression.test.ts",
     "dev": "vite --host 0.0.0.0 --port 47321 --strictPort",
     "build": "vite build",
     "test:menu": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test src/hub/hub.test.ts src/shop/shop.test.ts",

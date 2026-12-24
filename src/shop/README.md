@@ -36,13 +36,8 @@ setStore({ name: 'play', products, buy, restore }) // StoreAdapter
 
 ## One wallet with `src/progression`
 
-PR #46 brings Mastery Coins of its own. Once both are in, this makes them one wallet (what was in the shop's moves over):
+Coins are `src/progression`'s Mastery Coins: `purse.ts` there calls `usePurse` as the game loads. What was in the shop's
+own purse moves over once; after that the shop keeps no Coins of its own (`eb_shop_v1` says 0).
 
-```ts
-usePurse({
-  coins: () => getProgression().coins,
-  setCoins: (n) => saveProgression({ ...readProgression(), coins: n }),
-})
-```
-
-Both would still pay for a match, so choose one of the two payouts then (`PAY` in `economy.ts`).
+A match pays Coins in one place only: bounties, new ranks and the first match (`src/progression/rules.ts`). The shop's
+`payMatch` pays Shards for wins, which nothing else does.

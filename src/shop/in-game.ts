@@ -30,7 +30,7 @@ export const shopInGame = {
 
   /** The end screen is up: pay the match, and say so under its numbers. */
   finish(end: HTMLElement, m: MatchEnd): void {
-    const { coins, shards, firstWin } = matchOver(m)
+    const { shards, firstWin } = matchOver(m)
     let line = end.querySelector<HTMLElement>('#ebshop-end')
     if (!line) {
       line = document.createElement('p')
@@ -38,7 +38,7 @@ export const shopInGame = {
       line.style.cssText = 'margin:6px 0 10px;color:#f3e6c8;font-weight:600;font-size:13px'
       end.querySelector('#endstats')?.after(line)
     }
-    line.hidden = !coins
-    line.textContent = `Shop: +${coins} Coins${shards ? `, +${shards} Shard${shards > 1 ? 's' : ''}` : ''}${firstWin ? ' (first win today)' : ''}`
+    line.hidden = !shards
+    line.textContent = `Shop: +${shards} Shard${shards > 1 ? 's' : ''}${firstWin ? ' (first win today)' : ''}`
   },
 }

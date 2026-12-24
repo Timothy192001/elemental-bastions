@@ -10,6 +10,8 @@ import { SHOP_KEY, buyItem, dayOf, normalizeShop, payMatch, payVideo, redeem, ta
 export interface Purse {
   coins(): number
   setCoins(n: number): void
+  /** tell the shop when the coins change without it, so what shows them is painted again */
+  onChange?(f: () => void): void
 }
 let purse: Purse | null = null
 let now: ShopState | null = null
@@ -18,13 +20,19 @@ const heard = new Set<() => void>()
 /** Use this purse from now on; what was in ours goes into it. */
 export function usePurse(p: Purse | null): void {
   const s = readShop()
+  if (p && p !== purse) p.onChange?.(() => purse === p && tell())
   if (p && !purse && s.coins > 0) p.setCoins(p.coins() + s.coins)
   purse = p
   if (p) saveShop({ ...s, coins: p.coins() })
 }
 
 /** As it was last read or saved (cheap: asked every frame). */
-export const getShop = (): ShopState => now ?? readShop()
+export function getShop(): ShopState {
+  if (!now) return readShop()
+  // (the purse is spent and filled elsewhere too)
+  if (purse && purse.coins() !== now.coins) now = { ...now, coins: purse.coins() }
+  return now
+}
 
 /** Read again: another tab may have played too. */
 export function readShop(): ShopState {
@@ -47,6 +55,10 @@ function saveShop(s: ShopState): void {
   } catch {
     /* private mode */
   }
+  tell()
+}
+
+function tell(): void {
   for (const f of heard) f()
 }
 

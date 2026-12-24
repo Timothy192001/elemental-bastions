@@ -138,7 +138,7 @@ const say = (ok, what, more = '') => {
         if (l.length) say(false, 'every button can be reached', l)
         await press('.ebshop [data-do="main"]')
         const s = await state()
-        say(s.owned.includes(id) && Object.values(s.worn[EL]).includes(id), `${id} is bought and worn`, `${s.coins} Coins, ${s.shards} Shards`)
+        say(s.owned.includes(id) && Object.values(s.worn[EL]).includes(id), `${id} is bought and worn`, `${await B(() => document.querySelector('[data-coins]').textContent)} Coins, ${s.shards} Shards`)
       }
       const had = await state()
       await up()
@@ -155,6 +155,7 @@ const say = (ok, what, more = '') => {
         return s.owned
       }, PRE)
       await up()
+      const had = await B(() => Number(document.querySelector('[data-coins]').textContent)) // (moved over from the shop's old purse)
       await press('.ebhub-play')
       await press('.ebq-start')
       await page.waitForFunction(() => window.__bastions.state === 'play' || window.__bastions.state === 'intro', null, { polling: 200 })
@@ -166,12 +167,15 @@ const say = (ok, what, more = '') => {
       await B(() => { window.__bastions.release(); window.__bastions.advanceSim(22); window.__bastions.forceEnd('win') })
       await page.waitForFunction(() => window.__bastions.state === 'ended', null, { polling: 200 })
       const line = await B(() => document.querySelector('#ebshop-end')?.textContent)
-      say(/\+65 Coins, \+3 Shards/.test(line || ''), 'the win pays', line)
+      say(/^Shop: \+3 Shards/.test(line || ''), 'the win pays Shards', line)
+      const paid = await B(() => window.__bastions.progressionInfo().last.coins)
+      const kept = () => B(() => [JSON.parse(localStorage.getItem('eb_progression_v1')).coins, JSON.parse(localStorage.getItem('eb_shop_v1')).coins])
+      say(paid >= 60 && String(await kept()) === `${had + paid},0`, 'its Coins are paid once, into the one wallet', `${had} + ${paid}, kept ${await kept()}`)
       await page.waitForTimeout(1500)
       await shot('match-end')
       await press('#rechoose')
       await ready()
-      say((await B(() => document.querySelector('[data-coins]').textContent)) === '65', 'the menu is back with the new Coins')
+      say((await B(() => document.querySelector('[data-coins]').textContent)) === String(had + paid), 'the menu is back with the new Coins')
     }
   } catch (e) {
     say(false, 'the script ran to its end', String(e).slice(0, 400))

@@ -101,7 +101,7 @@ export function openShopPanel(parent: HTMLElement, first: ElementId, tried: (i: 
 
     const main = q<HTMLButtonElement>('[data-do="main"]')
     main.hidden = !at
-    let hint = `A match pays ${PAY.finish} Coins, a win ${PAY.finish + PAY.win} and a Shard. Looks only: nothing here makes you stronger.`
+    let hint = `Bounties and new ranks pay Coins, a win pays ${PAY.winShards === 1 ? 'a Shard' : `${PAY.winShards} Shards`}. Looks only: nothing here makes you stronger.`
     if (at) {
       const lack = missing(s, at)
       const have = s.owned.includes(at.id)

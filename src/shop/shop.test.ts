@@ -25,18 +25,19 @@ for (const p of PRODUCTS) for (const id of p.items) assert(CATALOG.some((i) => i
 
 // ---- what a match pays
 const lost = payMatch(fresh, { won: false, seconds: 90 }, DAY)
-assert.deepEqual(lost.grant, { coins: PAY.finish, shards: 0, firstWin: false })
+assert.deepEqual(lost.grant, { shards: 0, firstWin: false })
 const won = payMatch(lost.state, { won: true, seconds: 90 }, DAY)
-assert.deepEqual(won.grant, { coins: PAY.finish + PAY.win + PAY.firstWin.coins, shards: PAY.winShards + PAY.firstWin.shards, firstWin: true })
+assert.deepEqual(won.grant, { shards: PAY.winShards + PAY.firstWin, firstWin: true })
 const again = payMatch(won.state, { won: true, seconds: 90 }, DAY)
-assert.deepEqual(again.grant, { coins: PAY.finish + PAY.win, shards: PAY.winShards, firstWin: false })
-assert.equal(again.state.coins, lost.grant.coins + won.grant.coins + again.grant.coins)
+assert.deepEqual(again.grant, { shards: PAY.winShards, firstWin: false })
+assert.equal(again.state.shards, won.grant.shards + again.grant.shards)
+assert.equal(again.state.coins, 0) // (a match's Coins are src/progression's to pay)
 assert.equal(payMatch(again.state, { won: true, seconds: 90 }, '2026-12-24').grant.firstWin, true)
-assert.equal(payMatch(fresh, { won: true, seconds: 5 }, DAY).grant.coins, 0)
-assert.equal(payMatch(fresh, { won: true, seconds: 90, practice: true }, DAY).grant.coins, 0)
+assert.equal(payMatch(fresh, { won: true, seconds: 5 }, DAY).grant.shards, 0)
+assert.equal(payMatch(fresh, { won: true, seconds: 90, practice: true }, DAY).grant.shards, 0)
 let day = fresh
-for (let n = 0; n < PAY.perDay + 5; n++) day = payMatch(day, { won: false, seconds: 60 }, DAY).state
-assert.equal(day.coins, PAY.perDay * PAY.finish)
+for (let n = 0; n < PAY.perDay + 5; n++) day = payMatch(day, { won: true, seconds: 60 }, DAY).state
+assert.equal(day.shards, PAY.perDay * PAY.winShards + PAY.firstWin)
 assert.equal(dayOf(new Date(2026, 0, 5, 23, 59)), '2026-01-05')
 
 // ---- buying and wearing
@@ -83,9 +84,9 @@ assert.equal(shop.unwear('fire', 'outfit'), true)
 assert.equal(kept().worn.fire.outfit, undefined)
 assert.equal(shop.wear(a.id), true)
 assert.equal(kept().worn.fire.outfit, a.id)
-const before = kept().coins
-assert.equal(shop.matchOver({ won: false, seconds: 60 }, DAY).coins, PAY.finish)
-assert.equal(kept().coins, before + PAY.finish)
+const before = kept()
+assert.equal(shop.matchOver({ won: true, seconds: 60 }, DAY).shards, PAY.winShards + PAY.firstWin)
+assert.deepEqual([kept().coins, kept().shards], [before.coins, before.shards + PAY.winShards + PAY.firstWin])
 
 // ---- videos: shut by default; only one watched to its end pays; so many a day
 put({ ...fresh, day: DAY })
@@ -136,8 +137,7 @@ const once = redeem(fresh, 'mastery_pass', 'r1')
 assert.equal(once.pass, true)
 assert.equal(redeem(once, 'mastery_pass', 'r1'), once)
 assert.equal(redeem(fresh, 'mastery_pass', ''), fresh)
-assert.equal(payMatch(once, { won: true, seconds: 60 }, DAY).grant.shards, PAY.winShards + PAY.firstWin.shards + PAY.passShards)
-assert.equal(payMatch(once, { won: true, seconds: 60 }, DAY).grant.coins, payMatch(fresh, { won: true, seconds: 60 }, DAY).grant.coins)
+assert.equal(payMatch(once, { won: true, seconds: 60 }, DAY).grant.shards, PAY.winShards + PAY.firstWin + PAY.passShards)
 setStore(null)
 
 // ---- somebody else's purse (src/progression's Mastery Coins): one wallet, nothing counted twice
@@ -151,9 +151,11 @@ assert.equal(shop.buy(a.id), true)
 assert.equal(theirs, 160 - a.price)
 theirs += 200 // (a bounty was paid)
 assert.equal(shop.readShop().coins, 360 - a.price)
-shop.matchOver({ won: false, seconds: 60 }, DAY)
-assert.equal(theirs, 360 - a.price + PAY.finish)
+theirs += 40
+assert.equal(shop.getShop().coins, 400 - a.price) // (what the menu shows is never the old amount)
+shop.matchOver({ won: true, seconds: 60 }, DAY)
+assert.equal(theirs, 400 - a.price)
 shop.usePurse(purse)
-assert.equal(theirs, 360 - a.price + PAY.finish)
+assert.equal(theirs, 400 - a.price)
 
 console.log('shop: ok')

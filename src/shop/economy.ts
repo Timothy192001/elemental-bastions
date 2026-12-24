@@ -6,12 +6,12 @@ import { CATALOG, itemOf, productOf, type Money, type ShopItem, type Slot } from
 
 export const SHOP_KEY = 'eb_shop_v1'
 
+/** A match pays Shards here. Its Coins are src/progression's to pay (bounties, new ranks, the first match), so nobody is
+ *  paid twice for one match. */
 export const PAY = {
-  finish: 15,
-  win: 20,
   winShards: 1,
-  /** the day's first win */
-  firstWin: { coins: 30, shards: 2 },
+  /** more for the day's first win */
+  firstWin: 2,
   /** the Mastery Pass: more Shards a win */
   passShards: 1,
   /** matches a day that pay, and the shortest that does (nobody has to grind, and nobody can farm) */
@@ -80,18 +80,16 @@ export interface MatchEnd {
   practice?: boolean
 }
 export interface Grant {
-  coins: number
   shards: number
   firstWin: boolean
 }
 
 export function payMatch(was: ShopState, m: MatchEnd, day: string): { state: ShopState; grant: Grant } {
   const s = rollDay(was, day)
-  if (m.practice || m.seconds < PAY.minSeconds || s.paid >= PAY.perDay) return { state: s, grant: { coins: 0, shards: 0, firstWin: false } }
+  if (m.practice || m.seconds < PAY.minSeconds || s.paid >= PAY.perDay) return { state: s, grant: { shards: 0, firstWin: false } }
   const firstWin = m.won && s.won === 0
-  const coins = PAY.finish + (m.won ? PAY.win : 0) + (firstWin ? PAY.firstWin.coins : 0)
-  const shards = m.won ? PAY.winShards + (firstWin ? PAY.firstWin.shards : 0) + (s.pass ? PAY.passShards : 0) : 0
-  return { state: { ...s, coins: s.coins + coins, shards: s.shards + shards, paid: s.paid + 1, won: s.won + (m.won ? 1 : 0) }, grant: { coins, shards, firstWin } }
+  const shards = m.won ? PAY.winShards + (firstWin ? PAY.firstWin : 0) + (s.pass ? PAY.passShards : 0) : 0
+  return { state: { ...s, shards: s.shards + shards, paid: s.paid + 1, won: s.won + (m.won ? 1 : 0) }, grant: { shards, firstWin } }
 }
 
 export const videosLeft = (s: ShopState, day: string): number => Math.max(0, VIDEO.perDay - rollDay(s, day).videos)
