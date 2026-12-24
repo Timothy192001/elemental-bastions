@@ -73,6 +73,9 @@ const phone = !!env.PHONE
   await page.waitForFunction(() => { const r = document.querySelector('.ebct-root'); return r.classList.contains('ebct-defend') && !r.classList.contains('ebct-manning') }, null, { polling: 200 })
   i = await info()
   say('up on the walls', i.view === 'defend' && i.defense && i.defense.on.y > 6, JSON.stringify(i.defense?.on))
+  const dial = () => page.evaluate(() => [...document.querySelectorAll('.ebnv-hud')].some((d) => d.getClientRects().length > 0))
+  await page.keyboard.press('KeyM')
+  say('the map and its dial are away up there', !await dial() && !(await info()).map.open && !(await info()).map.waypoint)
   await run(0.2, true)
   const over = await page.evaluate(() => {
     const out = []
@@ -155,6 +158,8 @@ const phone = !!env.PHONE
   await run(0.3, true)
   i = await info()
   say('Escape goes down to the outpost', i.view === 'outpost' && !i.defense && !await page.evaluate(() => document.querySelector('.ebwd, .ebcw')))
+  say('with the map and its signposts back', await dial() && i.map.posts.length > 0 && i.map.places.length > 0, `${i.map.posts.length} posts`)
+  say('and the watch and the keepers at their places', i.life && i.life.guards > 0 && i.citizens > 0, JSON.stringify(i.life))
   await page.click('.ebct-views [data-do="city"]')
   await run(0.3, true)
   say('and the giant city is still there', (await info()).view === 'city')
