@@ -124,7 +124,9 @@ export function windowIn(s: Site, h: Hole, o: WindowOptions = {}): void {
   const cy = h.y + h.h / 2
   const cell = r() < (o.lit ?? 0.78) ? Math.floor(r() * ROOMS) : DARK_CELL
   const small = k.far
-  k.pane(outline(h.shape, h.w, h.h), h.x, cy, h.w, h.h, small ? 0.03 : -REVEAL + 0.06, cell)
+  // from far off the frame is one dark board behind the light
+  if (small) k.face('wood', outline(h.shape, h.w + 0.26, h.h + 0.26).map(([a, b]): V3 => [h.x + a, cy + b, 0.02]), [0, 0, 1], t.joinery)
+  k.pane(outline(h.shape, h.w, h.h), h.x, cy, h.w, h.h, small ? 0.045 : -REVEAL + 0.06, cell)
   const flowers = o.sill === 'flowers' && r() < 0.8
   const bloom = r()
   if (small) return
@@ -243,6 +245,32 @@ export function lantern(s: Site, x: number, y: number, z: number, size = 1): voi
   k.lathe('cloth', x, foot - 0.2 * size, z, [[0.035, 0], [0.02, 0.16 * size]], 4, t.cloth)
 }
 
+/** Two carved columns on stone feet, a lintel with the faction's mark and a cornice round a door `w` wide in the wall
+ *  z = 0; each column carries a lantern. */
+export function portal(s: Site, x: number, w: number, stone: boolean): void {
+  const { k, t } = s
+  if (k.far) return
+  const slot = stone ? 'stone' : 'wood'
+  const tint = stone ? mix(t.stone, 0xffffff, 0.12) : t.timber
+  const out = w / 2 + 0.33
+  const y = 2.78
+  for (const e of [-1, 1]) {
+    k.box('stone', x + e * out, 0, 0.2, 0.42, 0.34, 0.4, t.stoneDark, { bevel: 0.05 })
+    if (k.level) k.box(slot, x + e * out, 0.34, 0.2, 0.25, y - 0.34, 0.25, tint, { flat: true })
+    else {
+      const top = y - 0.34
+      k.lathe(slot, x + e * out, 0.34, 0.2, [[0.18, 0], [0.18, 0.05], [0.13, 0.12], [0.145, top * 0.3], [0.115, top - 0.36], [0.15, top - 0.32], [0.12, top - 0.26], [0.2, top - 0.08], [0.2, top]], 10, tint)
+      for (const h of [0.62, 1.72]) k.lathe('metal', x + e * out, h, 0.2, [[0.14, 0], [0.165, 0.02], [0.165, 0.08], [0.14, 0.1]], 10, t.metal)
+    }
+    k.at(0, 0, 0.27, 0, () => bracketLantern(s, x + e * out, 2.36))
+  }
+  k.box(slot, x, y, 0.19, out * 2 + 0.5, 0.2, 0.42, tint, { bevel: 0.05, under: true, flat: true })
+  k.box(slot, x, y + 0.2, 0.22, out * 2 + 0.72, 0.1, 0.52, mix(tint, 0xffffff, 0.12), { bevel: 0.04, under: true, flat: true })
+  if (k.level) return
+  k.box('stone', x, y - 0.12, 0.24, 0.42, 0.38, 0.42, t.stoneDark, { bevel: 0.05, under: true, flat: true })
+  k.at(x, y + 0.07, 0.48, 0, () => k.plate('metal', emblemOutline(t.emblem, 0.13), 0, 0.05, t.metal))
+}
+
 /** A wall bracket with a lantern on it. */
 export function bracketLantern(s: Site, x: number, y: number): void {
   const { k, t } = s
@@ -290,11 +318,17 @@ export function banner(s: Site, x: number, y: number, w: number, h: number): voi
     const cut = v > 0.999 ? (0.5 - Math.abs(u - 0.5)) * -0.5 * w : 0
     return [x + (u - 0.5) * w, y - v * h - cut, 0.2 + 0.05 * Math.sin(u * 5 + v * 4) * v]
   }
+  k.sway = (q) => (y - q[1]) / h
   k.grid('cloth', k.far ? 1 : 6, k.far ? 1 : 6, hang, (_u, _v, p) => [p[0], p[1]], [0, 0, 1], t.cloth)
-  if (k.level) return
+  if (k.far) {
+    k.sway = null
+    return
+  }
   for (const e of [-1, 1]) k.bar('cloth', Array.from({ length: 5 }, (_, i): V3 => hang(0.5 + e * 0.44, (i / 4) * 0.97)), 0.05, 0.02, t.clothAlt)
   for (const e of [-1, 1]) k.bar('metal', [[x + e * w * 0.4, y, 0], [x + e * w * 0.4, y, 0.22]], 0.04, 0.04, t.metal)
+  k.sway = (q) => (h * 0.36 - q[1]) / h
   k.at(x, y - h * 0.36, 0.25, 0, () => k.plate('cloth', emblemOutline(t.emblem, w * 0.3), 0, 0.02, t.clothAlt))
+  k.sway = null
 }
 
 /** A striped awning `w` wide standing `out` from the wall, its top at y, with a scalloped edge. */
@@ -309,7 +343,9 @@ export function awning(s: Site, x: number, y: number, w: number, out: number, dr
     if (k.far) continue
     const lip = y - drop
     const edge: V3[] = [[x0, lip, out], [x0, lip - 0.16, out + 0.015], [x0 + sw * 0.25, lip - 0.25, out + 0.02], [x0 + sw * 0.75, lip - 0.25, out + 0.02], [x0 + sw, lip - 0.16, out + 0.015], [x0 + sw, lip, out]]
+    k.sway = (q) => (lip - q[1]) * 1.6
     k.face('cloth', edge, [0, 0, 1], tint, 0.94)
+    k.sway = null
   }
   if (k.level) return
   k.bar('wood', [[x - w / 2 - 0.05, y - drop + 0.01, out - 0.03], [x + w / 2 + 0.05, y - drop + 0.01, out - 0.03]], 0.06, 0.06, t.timber, { ends: true })

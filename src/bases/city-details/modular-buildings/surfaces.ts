@@ -329,6 +329,29 @@ function texture(data: Uint8Array<ArrayBuffer>, w: number, h: number, colour: bo
 
 const made = new Map<string, THREE.MeshStandardMaterial>()
 
+/** Seconds: the wind's clock, for all cloth on all buildings. */
+export const clothClock = { value: 0 }
+
+/** Loose cloth stirs: banners from their bar down, the hems of awnings. The alpha of a vertex says how still it stays. */
+function stir(m: THREE.MeshStandardMaterial): void {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uClothTime = clothClock
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uClothTime;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_COLOR_ALPHA
+        float loose = 1.0 - color.a;
+        float turn = position.y * 1.3 + (position.x + position.z) * 0.9;
+#ifdef USE_INSTANCING
+        turn += instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.4;
+#endif
+        float gust = 0.6 + 0.4 * sin(uClothTime * 0.37 + turn * 0.2);
+        transformed.xz += loose * gust * 0.12 * vec2(sin(uClothTime * 1.6 + turn), sin(uClothTime * 2.1 + turn * 1.4));
+#endif`)
+  }
+  m.customProgramCacheKey = () => 'eb-building-cloth'
+}
+
 /** The one material of a surface, shared by every building of every faction (their colours are in the vertices). */
 export function surfaceMaterial(id: SurfaceId): THREE.MeshStandardMaterial {
   let m = made.get(id)
@@ -346,6 +369,7 @@ export function surfaceMaterial(id: SurfaceId): THREE.MeshStandardMaterial {
       metalness: id === 'metal' ? 0.75 : 0,
       side: id === 'cloth' ? THREE.DoubleSide : THREE.FrontSide,
     })
+    if (id === 'cloth') stir(m)
     made.set(id, m)
   }
   return m

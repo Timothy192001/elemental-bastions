@@ -1,7 +1,7 @@
 # Modular buildings (CD-2)
 
-Six multi-storey city buildings, drawn in code (no files to load), in the look of any faction. Nothing in the game uses
-them yet.
+Six multi-storey city buildings, drawn in code (no files to load), in the look of any faction. The
+walkable city (`src/bases/integration/city-details/`) is built of them.
 
 | Prefab | Floors | What it is |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ import { createDistrict } from '../bases/city-details/modular-buildings/index.ts
 const district = createDistrict({ faction, seed: 1, lots: [{ prefab: 'merchant-house', x: 0, z: -12, yaw: 0 }] }); scene.add(district)
 ```
 
-Then `district.update(camera.position)` each frame (or now and then), `district.setNight(0..1)` with the time of day,
+Then `district.update(camera.position, seconds)` each frame (or now and then; with the clock, banners and awnings stir), `district.setNight(0..1)` with the time of day,
 `district.dispose()` on leaving. For one building on its own:
 `const house = createBuilding('tavern-hall', { faction, seed, floors, scale, variant }); scene.add(house)`.
 
@@ -42,14 +42,18 @@ The ground plan (`solids`, door) is the same for all four factions, so one list 
 
 | `detail` | Triangles | Draw calls | In a district |
 | --- | --- | --- | --- |
-| `full` | 19-36k | 7 | nearer than 24 m |
-| `mid` | 9-17k | 7 | to 60 m |
-| `far` | 1.4-3.5k | 2 | beyond |
+| `full` | 20-37k | 7 | nearer than 24 m |
+| `mid` | 10-19k | 7 | to 60 m |
+| `far` | 1.7-3.7k | 2 | beyond |
 
 - Draw calls are for each *different* building, not each copy. Lots without a `seed` share the district's, so ten merchant
   houses are one set of calls (shadows add another). Give a lot its own seed only where it is worth it.
 - Colours are in the vertices, so all factions share one set of materials and textures. These are painted on first use
   (about half a second on a desktop, more on a phone): create the first building behind a loading screen.
+- What only `full` shows: the plinth's lowest course block by block, stone cornices under the bands, rafters, joists.
+  Doors have carved columns under a cornice (`portal`), long roofs have dormers (`dormer`), down to `mid`. `far` keeps the
+  timber frame as flat strips.
+- Cloth moves in its own shader; a vertex's colour alpha says how still it stays (`MeshKit.sway`).
 - Windows light by `emissiveIntensity` only; no lights are added and no shader is rebuilt.
 
 ## Files

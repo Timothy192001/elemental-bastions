@@ -2,10 +2,10 @@
 // middle stands on the ground at the origin.
 import type { PrefabId } from './spec.ts'
 import {
-  awning, banner, barrel, bench, between, bracketLantern, chimney, crate, hangingSign, lantern, mix, planter, railing,
+  awning, banner, barrel, bench, between, chimney, crate, hangingSign, lantern, mix, planter, railing,
   sack, stoneLantern, table, urn,
 } from './fittings.ts'
-import { finial, pentRoof, roof, skirtRoof } from './roofs.ts'
+import { dormer, finial, pentRoof, roof, skirtRoof } from './roofs.ts'
 import { balconyAt, band, entrance, order, plinth, roofOver, solid, storey, usualBays, type Bay, type Works } from './storeys.ts'
 
 /** Wares and stores left beside a wall: a crate or two, a barrel, a sack. `x` runs `dir` along the ground. */
@@ -29,11 +29,8 @@ function merchantHouse(s: Works): void {
   const front = order(s, spec.variant === 2 ? ['wide', 'door', 'shop'] : ['shop', 'door', 'shop'])
   const mid = storey(s, 0, 0, top, { w, d, h, wall: 'plaster', front, ground: true, back: ['cross', 'door', 'cross'], joists: true, windows: { sill: 'stone' } })
   const doorX = mid[1]
-  entrance(s, doorX, d / 2, d / 2 + 0.62, top, 1.5)
-  k.at(0, top, d / 2, 0, () => {
-    front.forEach((b, i) => b === 'shop' && awning(s, mid[i], 2.86, 2.5, 1.5))
-    for (const e of [-1, 1]) bracketLantern(s, doorX + e * 1.12, 2.35)
-  })
+  entrance(s, doorX, d / 2, d / 2 + 0.62, top, 1.5, 2.4, 'wood')
+  k.at(0, top, d / 2, 0, () => front.forEach((b, i) => b === 'shop' && awning(s, mid[i], 2.7, 2.36, 1.5)))
   let y = top + h
   for (let f = 1; f < spec.floors; f++) {
     // Each floor juts out a little over the one below.
@@ -79,13 +76,10 @@ function guildhall(s: Works): void {
     k.box('stone', wingX + e * 1.95, -0.3, front + 0.95, 0.42, 1.2, 0.5, t.stoneDark, { bevel: 0.05 })
   }
   solid(s, wingX, front + 1.45, 4.3, 1.7, top)
-  entrance(s, mid[doorAt], d / 2, d / 2 + 0.62, top, 1.5)
+  entrance(s, mid[doorAt], d / 2, d / 2 + 0.62, top, 1.5, 2.4, 'stone')
   k.at(0, top, d / 2, 0, () => {
-    pentRoof(s, mid[doorAt], 3.5, 2.7, 1.35, 0.55)
-    for (const e of [-1, 1]) {
-      k.bar('wood', [[mid[doorAt] + e * 1.15, 1.95, 0.05], [mid[doorAt] + e * 1.15, 2.2, 0.4], [mid[doorAt] + e * 1.15, 2.72, 1.05]], 0.13, 0.15, t.timber, { bevel: 0.03 })
-      bracketLantern(s, mid[doorAt] + e * 0.98, 2.42)
-    }
+    pentRoof(s, mid[doorAt], 3.62, 3.1, 1.35, 0.5)
+    for (const e of [-1, 1]) k.bar('wood', [[mid[doorAt] + e * 1.42, 2.05, 0.05], [mid[doorAt] + e * 1.42, 2.3, 0.4], [mid[doorAt] + e * 1.42, 2.86, 1.05]], 0.13, 0.15, t.timber, { bevel: 0.03 })
   })
   let y = top + h
   for (let f = 1; f < spec.floors; f++) {
@@ -99,6 +93,8 @@ function guildhall(s: Works): void {
   }
   const ridge = roofOver(s, spec.variant === 1 ? 'hall' : spec.variant === 2 ? 'hip' : 'gable', 0, 0, w + 0.2, d + 0.2, y)
   const wing = roofOver(s, 'gable', wingX, wingZ, wingW + 0.2, wingD + 0.2, y)
+  // Garrets over the hall's front, away from the wing.
+  if (spec.variant !== 2) for (const q of [0.4, 3.6]) dormer(s, flip * q, y, d / 2 - 0.25)
   // The hoist, out from the wing's gable.
   const hz = wingZ + wingD / 2
   const hy = y + (wing - y) * 0.36
@@ -134,7 +130,7 @@ function barracks(s: Works): void {
     w, d, h, wall: 'stone', ground: true,
     front: ['slit', 'window', 'slit', 'door', 'slit', 'window', 'slit'], side: ['slit', 'window', 'slit'], back: ['slit', 'window', 'slit', 'window', 'slit', 'window', 'slit'],
   })
-  entrance(s, 0, d / 2, d / 2 + 0.62, top, 1.5)
+  entrance(s, 0, d / 2, d / 2 + 0.62, top, 1.5, 2.4, 'stone')
   // Buttresses between the bays, stepped back as they rise.
   const bay = mid[1] - mid[0]
   for (const x of [-w / 2 + 0.35, -2.5 * bay, -1.5 * bay, 1.5 * bay, 2.5 * bay, w / 2 - 0.35]) {
@@ -144,9 +140,6 @@ function barracks(s: Works): void {
       k.box('stone', x, top + 1.5, z + side * 0.15, 0.54, 1.1, 0.3, t.stoneDark, { bevel: 0.08 })
     }
   }
-  k.at(0, top, d / 2, 0, () => {
-    for (const e of [-1, 1]) bracketLantern(s, e * 1.15, 2.4)
-  })
   let y = top + h
   for (let f = 1; f < spec.floors; f++) {
     const fh = 3
@@ -159,6 +152,7 @@ function barracks(s: Works): void {
   }
   const kind = spec.variant === 1 ? 'hip' : spec.variant === 2 ? 'gable' : 'hall'
   const ridge = roofOver(s, kind, 0, 0, w + 0.3, d + 0.3, y)
+  for (const x of [-4.6, 0, 4.6]) dormer(s, x, y, d / 2 - 0.3, 1.6)
   // The louvred lantern on the ridge that lets out the smoke of the hall fire.
   const ly = ridge - 0.35
   k.box('wood', 0, ly, 0, 1.5, 1.15, 1.5, t.joinery)
@@ -221,8 +215,9 @@ function watchGate(s: Works): void {
       w -= 0.3
     }
   }
-  entrance(s, tx, tw / 2, tw / 2 + 0.62, top, 1.35)
-  k.at(tx, top, tw / 2, 0, () => [-1, 1].forEach((e) => bracketLantern(s, e * 1.1, 2.4)))
+  entrance(s, tx, tw / 2, tw / 2 + 0.62, top, 1.35, 2.4, 'stone')
+  // Long banners either side of a high tower's door, hung clear of the cornice.
+  if (spec.floors > 3) k.at(tx, 0, tw / 2 + 0.14, 0, () => [-1, 1].forEach((e) => banner(s, e * 2.05, top + 4.35, 0.92, 3)))
   // The faction's colours down the annex's side of the tower.
   k.at(tx + flip * (tw / 2 - 0.15 * Math.max(0, spec.floors - 3)), 0, 0, (flip * Math.PI) / 2, () => spec.floors > 3 && banner(s, 0, y - 1.05, 1.1, 1.9))
   // The lookout: a floor on brackets, open between its posts.
@@ -363,6 +358,7 @@ function tavern(s: Works): void {
     y = foot + fh - rise
   }
   const ridge = roofOver(s, spec.variant === 1 ? 'gable' : 'hall', 0, 0, w, d, y)
+  for (const e of [-1, 1]) dormer(s, e * w * 0.19, y, d / 2 - 0.3, 1.35, 1.15, 2.8)
   s.smoke.push(chimney(s, flip * -w0 * 0.36, top + h - 0.4, -d0 * 0.34, Math.min(4.4, ridge - top - h + 0.6), 1.05))
   planter(s, doorX - 1.75, 0, edge + 0.95, 0.36)
   planter(s, doorX + 1.75, 0, edge + 0.95, 0.36)
@@ -434,8 +430,7 @@ function shrine(s: Works): void {
     }
   }
   roofOver(s, spec.variant === 2 ? 'hall' : 'spire', 0, cz, w, w, y)
-  entrance(s, 0, cz + base / 2, cz + base / 2 + 0.62, top, 1.5, 2.3)
-  k.at(0, top, cz + base / 2, 0, () => [-1, 1].forEach((e) => bracketLantern(s, e * 1.0, 2.3)))
+  entrance(s, 0, cz + base / 2, cz + base / 2 + 0.62, top, 1.35, 2.3, 'wood')
   // The court: lanterns by the path, an incense bowl, a basin, clipped shrubs.
   for (const e of [-1, 1]) {
     stoneLantern(s, e * 1.75, 0.06, front - 1.7, 1.05)

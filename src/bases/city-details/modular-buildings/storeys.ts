@@ -1,7 +1,7 @@
 // Storeys and what they stand on: framed or masonry walls divided into bays, corner posts, floor bands, plinths.
 import type { V3 } from './mesh-kit.ts'
 import type { BuildingSpec } from './spec.ts'
-import { balcony, doorIn, mix, steps, wallPanel, windowIn, type Hole, type Site, type WindowOptions } from './fittings.ts'
+import { balcony, doorIn, mix, portal, steps, wallPanel, windowIn, type Hole, type Site, type WindowOptions } from './fittings.ts'
 import { roof, type RoofKind } from './roofs.ts'
 
 export type WallKind = 'stone' | 'plaster' | 'boards'
@@ -150,6 +150,18 @@ export function facade(s: Site, w: number, h: number, wall: WallKind, bays: read
     }
     x += bw
   })
+  if (wall !== 'stone' && k.far) {
+    // The frame as flat strips: what makes these houses out from across the court.
+    const strip = (x0: number, x1: number, y0: number, y1: number): void => k.face('wood', [[x0, y0, 0.03], [x1, y0, 0.03], [x1, y1, 0.03], [x0, y1, 0.03]], [0, 0, 1], t.timber)
+    strip(-w / 2, w / 2, 0, 0.2)
+    let from = -w / 2
+    bays.forEach((bay, i) => {
+      const bw = (w * (SHARE[bay] ?? 1)) / total
+      if (i > 0) strip(from - 0.1, from + 0.1, 0, h)
+      if (bay === 'cross' || bay === 'blank') strip(from, from + bw, h * 0.42 - 0.07, h * 0.42 + 0.07)
+      from += bw
+    })
+  }
   const depth = wall === 'stone' ? 0.1 : 0.16
   const trim = wall === 'stone' ? 'stone' : 'wood'
   const trimTint = wall === 'stone' ? t.stoneDark : t.timber
@@ -242,6 +254,14 @@ export function band(s: Site, x: number, z: number, y: number, w: number, d: num
   const slot = stone ? 'stone' : 'wood'
   k.box(slot, x, y - 0.1, z, w + 0.3, 0.2, d + 0.3, tint, { bevel: 0.05, under: true })
   if (!k.far) k.box(slot, x, y - 0.2, z, w + 0.16, 0.1, d + 0.16, mix(tint, 0, 0.15), { bevel: 0.03, under: true })
+  if (!stone || k.level) return
+  // A cornice: a row of stone blocks carries the band all the way round.
+  for (const [yaw, long, out] of [[0, w, d], [Math.PI / 2, d, w], [Math.PI, w, d], [-Math.PI / 2, d, w]]) {
+    k.at(x, 0, z, yaw, () => {
+      const n = Math.max(3, Math.round(long / 0.46))
+      for (let i = 0; i < n; i++) k.box('stone', ((i + 0.5) / n - 0.5) * long, y - 0.4, out / 2 + 0.06, 0.2, 0.22, 0.16, mix(t.stoneDark, 0xffffff, i % 2 ? 0.14 : 0.04), { under: true, flat: true })
+    })
+  }
 }
 
 /** A stepped stone base `top` high under walls `w` by `d`; it goes on down into the ground, for a slope. */
@@ -252,15 +272,35 @@ export function plinth(s: Works, x: number, z: number, w: number, d: number, top
   for (let i = 0; i < n; i++) {
     const out = 0.62 - i * 0.24
     const y0 = i ? top * 0.42 : -0.5
-    k.box('stone', x, y0, z, w + out * 2, (i ? top - 0.16 : k.far ? top - 0.16 : top * 0.42) - y0, d + out * 2, i ? t.stone : t.stoneDark, { bevel: 0.05 })
+    // (set back a little behind the blocks of its lowest course)
+    const behind = k.level || i ? 0 : 0.12
+    k.box('stone', x, y0, z, w + (out - behind) * 2, (i ? top - 0.16 : k.far ? top - 0.16 : top * 0.42) - y0, d + (out - behind) * 2, i ? t.stone : t.stoneDark, { bevel: 0.05 })
   }
   k.box('stone', x, top - 0.16, z, w + 0.92, 0.16, d + 0.92, mix(t.stone, 0xffffff, 0.12), { bevel: 0.045, under: true })
+  if (!k.level) {
+    // The lowest course: big rough blocks of uneven length, each its own tone, some standing proud.
+    let salt = Math.round((w * 7 + d * 13 + x * 3) * 10)
+    const next = (): number => ((salt = Math.imul(salt ^ (salt >>> 13), 0x5bd1e995) + 0x9e37) >>> 8) % 1000 / 1000
+    for (const [yaw, long, out] of [[0, w, d], [Math.PI / 2, d, w], [Math.PI, w, d], [-Math.PI / 2, d, w]]) {
+      k.at(x, 0, z, yaw, () => {
+        const span = long + 1.24
+        const n = Math.max(3, Math.round(span / 0.95))
+        const cuts = Array.from({ length: n + 1 }, (_, i) => (i === 0 || i === n ? i / n - 0.5 : (i + (next() - 0.5) * 0.5) / n - 0.5) * span)
+        for (let i = 0; i < n; i++) {
+          const proud = next() * 0.05
+          const wide = cuts[i + 1] - cuts[i]
+          k.box('stone', (cuts[i] + cuts[i + 1]) / 2, -0.4, out / 2 + 0.62 - 0.14 - proud, wide - 0.025, 0.4 + top * (0.4 + next() * 0.07), 0.28, mix(next() < 0.5 ? t.stoneDark : t.stone, next() < 0.5 ? 0 : 0xffffff, next() * 0.16), { bevel: 0.05, flat: true })
+        }
+      })
+    }
+  }
   k.shade = null
   solid(s, x, z, w + 1.24, d + 1.24, top)
 }
 
-/** Steps up to a door on the front of a plinth, and the door's place for the game. */
-export function entrance(s: Works, x: number, wallZ: number, edgeZ: number, top: number, width: number, height = 2.4): void {
+/** Steps up to a door on the front of a plinth, columns and a cornice round it (`frame`), and its place for the game. */
+export function entrance(s: Works, x: number, wallZ: number, edgeZ: number, top: number, width: number, height = 2.4, frame: 'stone' | 'wood' | null = null): void {
+  if (frame) s.k.at(0, top, wallZ, 0, () => portal(s, x, width, frame === 'stone'))
   const foot = steps(s, x, edgeZ, width + 0.9, top)
   solid(s, x, (edgeZ + foot) / 2, width + 1.4, foot - edgeZ, top)
   s.door = { threshold: s.k.toBuilding(x, top, wallZ), foot: s.k.toBuilding(x, 0, foot + 0.6), width, height }
