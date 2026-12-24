@@ -18,7 +18,7 @@ import { addPose, copyPose, diffPose, Inertia, layerPose, makePose, mixPose, par
 import { BONE, makeMask, MASK, PARENT, type Mask } from './motion-rig.ts'
 import { landingDepth, landingTime, posture, slopeLean, softCap, BODY } from './body-physics.ts'
 import { CALM_CLIP } from './calm-stance.ts'
-import { carryStride } from './motion-gait.ts'
+import { carryStride, clearSleeves } from './motion-gait.ts'
 import { FOLLOW, Follow, breathAt, weightAt } from './motion-follow.ts'
 import { guardRole, idleRole, isRole, type Bend, type RoleId } from './motion-roles.ts'
 import type { MotionClip, MotionEvent, MotionGraph, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
@@ -649,6 +649,8 @@ class Graph implements FullGraph {
     this.finish(p, h, input, place)
     this.footing(h, input)
     this.legs.update(p, h, place, this.want)
+    if (this.calm && !this.air && !this.act.on && !this.over.on && !input.guard && !input.crouch)
+      clearSleeves(p, this.lib.rest)
     this.lead()
   }
 
@@ -1133,7 +1135,11 @@ class Graph implements FullGraph {
     springTo(this.sx, input.vx, G.ease, h)
     springTo(this.sz, input.vz, G.ease, h)
     const jog = this.gaits[4]
-    const fast = input.sprint ? ramp(this.speed, 2, 4.5) : ramp(this.speed, jog.path.speed * 1.12, jog.path.speed * 1.3)
+    // The city walker tops out at 3.9 m/s normally and 5.15 sprinting.
+    // Its inferred wish never reaches the match sprint threshold on level ground.
+    const fast = this.calm ? ramp(this.speed, 4, 5.1)
+      : input.sprint ? ramp(this.speed, 2, 4.5)
+      : ramp(this.speed, jog.path.speed * 1.12, jog.path.speed * 1.3)
     springTo(this.sprintW, fast, 0.22, h)
     const v = this.speed
     this.turnHips(h, v)

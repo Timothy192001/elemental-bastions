@@ -1,6 +1,6 @@
 // Shape the sampled stride before guards, casts, reactions and foot locks. The same clip may have
 // quite different carriage on different skeletons, so measure it in figure space.
-import { quatBetween, quatInvMul, quatMix, quatMul, ramp } from './motion-math.ts'
+import { quatBetween, quatCopy, quatInvMul, quatMix, quatMul, ramp } from './motion-math.ts'
 import { makeJoints, placeJoints, turnBone, type Pose } from './motion-pose.ts'
 import { BONE, FINGER_START, PARENT, type RigRest } from './motion-rig.ts'
 import { gaitWeight } from './run-feel.ts'
@@ -70,4 +70,42 @@ function aim(p: Pose, bone: number, end: number, i: number, w: number): void {
   quatInvMul(q, 8, turn, PARENT[bone] * 4, q, 4)
   quatMix(p.rot, bone * 4, p.rot, bone * 4, q, 8, w)
   quatMul(turn, bone * 4, turn, PARENT[bone] * 4, p.rot, bone * 4)
+}
+
+// The Trial stride drives the wrist inward, and the exported walk brings
+// the shoulder along as the chest turns. After blending and follow-through,
+// constrain both segments against the ribcage and the wider hip of the robe.
+// Keep the sagittal swing, axial twist and segment lengths of the actual rig.
+export function clearSleeves(p: Pose, rest: RigRest): void {
+  const P = placeJoints(joints, p, rest, FINGER_START).pos
+  for (let i = 0; i < 12; i += 6) {
+    const side = i === 0 ? 1 : -1
+    const arm = side === 1 ? BONE.armL : BONE.armR
+    const chest = P[BONE.spine3 * 3] * side
+    const hip = P[BONE.pelvis * 3] * side
+    // Give the hanging hand a little more room as it passes the sash.
+    const reach = Math.abs(P[(arm + 2) * 3 + 2] - P[BONE.pelvis * 3 + 2]) / rest.leg
+    const wrist = Math.max(chest, hip) + rest.leg * (0.333 - 0.033 * ramp(reach, 0.13, 0.32))
+    let lateral = P[arm * 3] * side
+    for (let k = 0; k < 2; k++) {
+      const b = (arm + k) * 3
+      const x = (P[b + 3] - P[b]) * side
+      const y = P[b + 4] - P[b + 1]
+      const z = P[b + 5] - P[b + 2]
+      const length = Math.hypot(x, y, z)
+      const edge = k ? wrist : chest + rest.leg * 0.296
+      const dx = Math.min(length * 0.55, Math.max(x, edge - lateral))
+      const scale = Math.sqrt(Math.max(0, length * length - dx * dx)) / (Math.hypot(y, z) || 1)
+      const at = i + k * 3
+      arms[at] = dx * side
+      arms[at + 1] = y * scale
+      arms[at + 2] = z * scale
+      aim(p, arm + k, arm + k + 1, at, 1)
+      lateral += dx
+    }
+    // The clip's wrist counter-rotation assumes the old inward forearm.
+    // Let the palm follow its new line, keeping the animated fingers.
+    const hand = (arm + 2) * 4
+    quatCopy(p.rot, hand, rest.turn, hand)
+  }
 }

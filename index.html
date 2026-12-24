@@ -29,11 +29,11 @@
       .ebl-stage img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: 49.6% 46%; }
       .ebl-stage::after {
         content: ""; position: absolute; inset: 0;
-        background: linear-gradient(transparent 52%, #070a1170 68%, #070a11ed 90%, #06090e),
-          radial-gradient(ellipse at center, transparent 42%, #03060a99 100%);
+        background: linear-gradient(#080c1410 30%, #070a117a 60%, #070a11ed 89%, #06090e),
+          radial-gradient(ellipse at center, transparent 26%, #03060ab0 100%);
       }
       .ebl-flare {
-        position: absolute; left: 49.6%; top: 46%; width: 42vmin; height: 42vmin; margin: -21vmin;
+        position: absolute; left: 49.6%; top: 46%; width: 22vmin; height: 22vmin; margin: -11vmin; filter: opacity(.26);
         background: radial-gradient(closest-side, #fff 3%, #ffe393ad 15%, #ff922f40 52%, transparent),
           radial-gradient(closest-side, #fffbd4, #ffbb5699 45%, transparent) center / 100% 2% no-repeat;
         animation: ebl-pulse 2.6s ease-in-out infinite alternate;
@@ -115,7 +115,7 @@
         .ebl-bar { margin: min(4vh, 34px) auto; }
       }
       @media (max-height: 540px) {
-        .ebl-stage::after { background: linear-gradient(transparent 45%, #06090edb 80%, #06090e); }
+        .ebl-stage::after { background: linear-gradient(transparent 26%, #06090ea8 61%, #06090ef0 92%), radial-gradient(ellipse, transparent 32%, #03060ab0); }
         .ebl-foot { bottom: max(2vh, env(safe-area-inset-bottom)); }
         .ebl .ebl-tip { margin-top: 3px; min-height: 1.4em; font-size: 12px; }
         .ebl .ebl-kicker:not(:empty) { margin: 0; }
@@ -135,10 +135,7 @@
 
     <div id="boot" class="ebl">
       <div class="ebl-stage" aria-hidden="true">
-        <picture>
-          <source media="(max-aspect-ratio: 1/1)" srcset="./loading/clash-tall.webp" />
-          <img src="./loading/clash.webp" alt="" fetchpriority="high" decoding="async" />
-        </picture>
+        <img src="./art/loading-battle-realistic.jpg" alt="" fetchpriority="high" decoding="async" />
         <div class="ebl-flare"></div>
         <div class="ebl-sparks"></div>
       </div>

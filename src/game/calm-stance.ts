@@ -11,7 +11,7 @@ export const CALM_CLIP = 'Idle_Calm'
 const DEG = Math.PI / 180
 /** degrees: the upper arm out from the side and behind hanging, the forearm in toward the body and ahead; the arms' slow
  *  swing; each leg's thigh ahead and knee bent */
-const ARM = { out: 9, back: 3, into: 4, ahead: 18, sway: 1.2 }
+const ARM = { out: 10, back: 4, into: 1, ahead: 14, sway: 1.2 }
 const STAND = [[6, 7], [1, 5]] as const
 const FRAMES = 121
 const ARMS = [[BONE.armL, BONE.foreL, BONE.handL, 1], [BONE.armR, BONE.foreR, BONE.handR, -1]] as const
@@ -30,18 +30,21 @@ function hang(p: Pose, rest: RigRest, bone: number, end: number, s: number, side
   quatInvMul(p.rot, bone * 4, turn, PARENT[bone] * 4, Q, 4)
 }
 
-/** The stance, its hands and shoulders held as in `walk`. */
+/** The stance, with relaxed shoulders and the walking clip’s fingers. */
 export function calmClip(walk: PoseClip, rest: RigRest): PoseClip {
   const p = restPose(makePose(), rest)
   const w = framePose(makePose(), walk, 0)
-  for (let b = 1; b < BONE_COUNT; b++)
-    if (b >= FINGER_START || ARMS.some(([a, f, h]) => b === a || b === f || b === h)) quatCopy(p.rot, b * 4, w.rot, b * 4)
+  for (let b = FINGER_START; b < BONE_COUNT; b++) quatCopy(p.rot, b * 4, w.rot, b * 4)
   ARMS.forEach(([arm, fore, hand, s]) => {
+    turnBone(p, PARENT[arm], 0, 0, 1, -s * 3 * DEG)
     hang(p, rest, arm, fore, s, ARM.out, -ARM.back)
     hang(p, rest, fore, hand, s, -ARM.into, ARM.ahead)
   })
   LEGS.forEach(([thigh, calf, foot], i) => {
     const [ahead, bent] = STAND[i]
+    const spread = (i ? -1 : 1) * 2.6 * DEG
+    turnBone(p, thigh, 0, 0, 1, spread)
+    turnBone(p, foot, 0, 0, 1, -spread)
     turnBone(p, thigh, 1, 0, 0, -ahead * DEG)
     turnBone(p, calf, 1, 0, 0, bent * DEG)
     turnBone(p, foot, 1, 0, 0, (ahead - bent) * DEG)
