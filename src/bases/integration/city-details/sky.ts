@@ -4,6 +4,8 @@ import * as THREE from 'three'
 import { makeRng, type FactionId } from '../../core/index.ts'
 import { sunDirection, type AtmosphereLook } from '../../city-details/lighting-atmosphere/index.ts'
 import { BASE_THEMES, LAYOUT } from '../../layout/index.ts'
+import { FACTION_SKIES } from '../../../game/faction-sky.ts'
+import { setSky, skyMaterial, skyUniforms } from '../../../game/sky-dome.ts'
 import { OUTER } from './plan.ts'
 
 const RADIUS = 700
@@ -14,38 +16,16 @@ export class CitySky {
   private readonly land: THREE.Mesh[] = []
   private env: THREE.WebGLRenderTarget | null = null
 
+  private previous?: Readonly<AtmosphereLook>
+  private readonly blend = new THREE.Vector3()
+  private readonly uniforms = skyUniforms()
+  private readonly palette: typeof FACTION_SKIES[FactionId]
+
   constructor(faction: FactionId, seed: number) {
     this.group.name = 'city-sky'
-    const material = new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { uLow: { value: new THREE.Color() }, uTop: { value: new THREE.Color() }, uSun: { value: new THREE.Color() }, uDir: { value: new THREE.Vector3(0, 1, 0) }, uMoon: { value: 0 }, uTime: { value: 0 } },
-      vertexShader: 'varying vec3 vDir;\nvoid main() {\n  vDir = position;\n  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n}',
-      fragmentShader: `varying vec3 vDir;
-uniform vec3 uLow, uTop, uSun, uDir;
-uniform float uMoon, uTime;
-float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-void main() {
-  vec3 d = normalize(vDir);
-  float up = max(d.y, 0.0);
-  vec3 c = mix(uLow, uTop, 1.0 - pow(1.0 - up, 3.2));
-  float s = max(dot(d, uDir), 0.0);
-  c += uSun * (0.16 * pow(s, 6.0) + 0.5 * pow(s, 90.0)) * (1.0 - 0.75 * uMoon);
-  c += uSun * smoothstep(0.9993, 0.9997, s) * mix(5.0, 3.0, uMoon);
-  if (d.y > 0.03) {
-    vec2 q = d.xz / (d.y + 0.16) * 1.15 + vec2(uTime * 0.004, 0.0);
-    float f = n(q) * 0.52 + n(q * 2.3 + 7.0) * 0.28 + n(q * 5.1 + 3.0) * 0.14 + n(q * 11.0) * 0.06;
-    float k = smoothstep(0.5, 0.78, f) * smoothstep(0.03, 0.3, d.y);
-    c = mix(c, uLow * 1.02 + uSun * (0.1 + 0.18 * pow(s, 3.0)), k * 0.62);
-    vec2 g = floor(d.xz / (d.y + 0.4) * 190.0);
-    c += vec3(0.75, 0.82, 1.0) * step(0.9975, h(g)) * uMoon * (1.0 - k) * 0.6 * smoothstep(0.08, 0.4, d.y);
-  }
-  gl_FragColor = vec4(c, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`,
-    })
+    this.palette = FACTION_SKIES[faction]
+    setSky(this.uniforms, faction, this.palette)
+    const material = skyMaterial(this.uniforms)
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 32, 20), material)
     this.dome.frustumCulled = false
     this.dome.renderOrder = -10
@@ -103,15 +83,31 @@ void main() {
   }
 
   update(look: Readonly<AtmosphereLook>, time: number, camera: THREE.Vector3): void {
-    const u = this.dome.material.uniforms
-    u.uLow.value.setRGB(...look.fogColor)
-    // deeper and bluer overhead than the light it gives
-    u.uTop.value.setRGB(look.hemiSky[0] * 0.42, look.hemiSky[1] * 0.6, look.hemiSky[2] * 0.95).multiplyScalar(Math.min(1, look.hemiIntensity * 1.25))
-    u.uSun.value.setRGB(...look.sunColor)
-    u.uDir.value.set(...sunDirection(look.sunAzimuth, look.sunElevation))
-    u.uMoon.value = look.moon
+    const u = this.uniforms
     u.uTime.value = time
     this.dome.position.copy(camera)
+    if (look === this.previous) return
+    this.previous = look
+    // Ease back to the hour's colours when the player changes time.
+    const k = look.signature
+    const sky = this.palette
+    const brightness = Math.min(1, look.hemiIntensity * 1.25)
+    const top = u.uZenith.value.set(...look.hemiSky).multiplyScalar(brightness)
+    top.set(top.x * 0.42, top.y * 0.6, top.z * 0.95)
+    const low = u.uHorizon.value.set(...look.fogColor)
+    const mid = u.uMid.value.lerpVectors(low, top, 0.6)
+    for (const v of [low, mid, top]) v.set(Math.sqrt(v.x), Math.sqrt(v.y), Math.sqrt(v.z))
+    const blend = this.blend
+    low.lerp(blend.fromArray(sky.horizon), k)
+    mid.lerp(blend.fromArray(sky.mid), k)
+    top.lerp(blend.fromArray(sky.zenith), k)
+    u.uCloudLit.value.copy(low).lerp(blend.fromArray(sky.cloudLit), k)
+    u.uCloudShade.value.copy(mid).lerp(blend.fromArray(sky.cloudShade), k)
+    u.uGlow.value.set(...look.sunColor).lerp(blend.fromArray(sky.glow), k)
+    u.uLight.value = Math.min(1, look.hemiIntensity + 0.25)
+    u.uDisc.value = Math.min(1, look.sunIntensity * 1.5)
+    u.uClimate.value.y = Math.max(look.moon, sky.lampsOn ? k : 0)
+    u.uSun.value.set(...sunDirection(look.sunAzimuth, look.sunElevation))
   }
 
   /** The dome as the light that comes from all round. Once an hour is reached, not every frame. */

@@ -6,6 +6,7 @@
 // Particles (leaves, dust, grass bits) go to the normal-blend FxBus `bus`.
 import { powerCount } from './move-power.ts'
 import * as THREE from 'three'
+import { VfxPool } from './vfx-pool.ts'
 import type { FxBus } from './fx.ts'
 import { AIR, lowRipple, rippleAt, share, shareOf, spiralPoint, streakAlpha, streakOnTier, type AirTier } from './air-fx.ts'
 import { surfaceAt } from './terrain.ts'
@@ -108,7 +109,11 @@ export class AirVisuals {
   /** Counts for the test hook. */
   readonly made = { streaks: 0, ripples: 0, waves: 0, leaves: 0, bits: 0, dust: 0, spirals: 0, lowRings: 0, windLines: 0 }
   // wind lines (wind-lines.ts): every line one camera-facing ribbon in one mesh
-  private readonly lines: WindLine[] = []
+  private readonly head: [number, number, number] = [0, 0, 0]
+  private readonly lines = new VfxPool<WindLine>(WIND_LINES.max.high, () => ({
+    pts: new Array<number>(WIND_LINES.points * 3), age: 0, since: 0, time: 0, life: 0, k: 0,
+    shot: null, wing: -1, phase: 0, gx: 0, gy: 0, gz: 0, gi: 0, gn: 1,
+  }))
   private readonly shots: ShotTrack[] = []
   // the glider's streams, and where they come from now
   private readonly wings: WindLine[] = []
@@ -158,8 +163,10 @@ export class AirVisuals {
         varying float vE;
         void main() {
           // brightest along the line the tip drew, soft toward the inner edge
-          float a = vA * vE * vE * 0.6;
-          gl_FragColor = vec4(vec3(1.0) * a, a);
+          float edge = smoothstep(0.78, 0.98, vE);
+          float echo = 1.0 - smoothstep(0.0, 0.09, abs(vE - 0.51));
+          float a = vA * (0.24 * vE + 0.54 * edge + 0.25 * echo);
+          gl_FragColor = vec4(mix(vec3(0.22, 0.81, 0.92), vec3(1.0), edge), a);
         }`,
       transparent: true,
       depthWrite: false,
@@ -228,7 +235,8 @@ export class AirVisuals {
           float n = ebNoise(vec2(vS * 0.16 + vW.y * 0.05, (vW.x + vW.z) * 0.045 - uTime * 0.35)).r;
           float m = ebNoise(vec2(vS * 0.4 - vW.y * 0.09, (vW.x - vW.z) * 0.07 + uTime * 0.5)).g;
           float d = smoothstep(0.34, 0.85, n * 0.6 + m * 0.5);
-          float a = clamp(vA, 0.0, 1.0) * c * c * (0.12 + 0.88 * d) * 0.5;
+          float strand = 1.0 - smoothstep(0.0, 0.115, abs(vS - 0.48 * (m - n)));
+          float a = clamp(vA, 0.0, 1.0) * c * c * (0.08 + 0.42 * d + 0.29 * strand);
           if (a < 0.006) discard;
           gl_FragColor = vec4(ebWind(d) * a, a * 0.8);
         }`,
@@ -446,8 +454,17 @@ export class AirVisuals {
   }
 
   private newLine(x: number, y: number, z: number, k: number, time: number, life: number): WindLine {
-    const l: WindLine = { pts: [x, y, z], age: 0, since: 0, time, life, k, shot: null, wing: -1, phase: 0, gx: 0, gy: 0, gz: 0, gi: 0, gn: 1 }
-    this.lines.push(l)
+    const l = this.lines.acquire()
+    l.pts.length = 3
+    l.pts[0] = x
+    l.pts[1] = y
+    l.pts[2] = z
+    l.age = l.since = l.phase = 0
+    l.time = time
+    l.life = life
+    l.k = k
+    l.shot = null
+    l.wing = -1
     this.made.windLines++
     return l
   }
@@ -485,7 +502,8 @@ export class AirVisuals {
   private wingHead(i: number, t: number): [number, number, number] {
     const { l, r, at, dx, dz } = this.wingAt
     const h = i === 0 ? l : r
-    return i < 2 ? [h.x, h.y, h.z] : wingSwirl(at.x, at.y, at.z, dx, dz, i - 2, t)
+    if (i >= 2) return wingSwirl(at.x, at.y, at.z, dx, dz, i - 2, t, this.head)
+    return h.toArray(this.head)
   }
 
   /** A gust's ring of lines sweeping out and curling over from (x, y, z). */
@@ -495,7 +513,7 @@ export class AirVisuals {
     const turn = Math.random()
     for (let i = 0; i < n && this.room(); i++) {
       const gi = i + turn
-      const [hx, hy, hz] = gustPoint(x, y, z, gi, n, 0, k)
+      const [hx, hy, hz] = gustPoint(x, y, z, gi, n, 0, k, this.head)
       const l = this.newLine(hx, hy, hz, Math.min(1, 0.5 + k * 0.5), G.time, G.life)
       l.gx = x; l.gy = y; l.gz = z; l.gi = gi; l.gn = n
       l.phase = k
@@ -533,7 +551,7 @@ export class AirVisuals {
       const S = WIND_LINES.shot
       for (let i = 0; i < S.lines && this.room(); i++) {
         const phase = i / S.lines + Math.random() * 0.1
-        const [hx, hy, hz] = coilPoint(s.x, s.y, s.z, s.dx, s.dy, s.dz, s.r * S.radius, phase, 0)
+        const [hx, hy, hz] = coilPoint(s.x, s.y, s.z, s.dx, s.dy, s.dz, s.r * S.radius, phase, 0, this.head)
         const l = this.newLine(hx, hy, hz, Math.min(1, m.k + 0.4), Infinity, S.life)
         l.shot = s
         l.phase = phase
@@ -556,32 +574,33 @@ export class AirVisuals {
   private updateLines(dt: number): void {
     const np = WIND_LINES.points
     for (let i = this.lines.length - 1; i >= 0; i--) {
-      const l = this.lines[i]
+      const l = this.lines.slots[i]
       l.age += dt
       if (lineAlpha(l.age, l.time, l.life) <= 0 && l.age > l.time) {
-        this.lines.splice(i, 1)
+        this.lines.release(i)
         continue
       }
       if (l.age > l.time) continue // fading where it stopped
       let h: [number, number, number]
       if (l.shot) {
         const s = l.shot
-        h = coilPoint(s.x, s.y, s.z, s.dx, s.dy, s.dz, s.r * WIND_LINES.shot.radius, l.phase, l.age)
+        h = coilPoint(s.x, s.y, s.z, s.dx, s.dy, s.dz, s.r * WIND_LINES.shot.radius, l.phase, l.age, this.head)
       } else if (l.wing >= 0) {
         h = this.wingHead(l.wing, l.age)
         l.k = this.wingAt.k * (l.wing < 2 ? WIND_LINES.wing.tip : WIND_LINES.wing.swirl)
       } else {
-        h = gustPoint(l.gx, l.gy, l.gz, l.gi, l.gn, l.age, l.phase)
+        h = gustPoint(l.gx, l.gy, l.gz, l.gi, l.gn, l.age, l.phase, this.head)
       }
       // the head always sits where it is now; a new point is kept every `step` s
       l.since += dt
       if (l.since >= WIND_LINES.step) {
         l.since = 0
-        l.pts.unshift(h[0], h[1], h[2])
-        if (l.pts.length > np * 3) l.pts.length = np * 3
-      } else {
-        l.pts[0] = h[0]; l.pts[1] = h[1]; l.pts[2] = h[2]
+        l.pts.length = Math.min(np * 3, l.pts.length + 3)
+        l.pts.copyWithin(3, 0, l.pts.length - 3)
       }
+      l.pts[0] = h[0]
+      l.pts[1] = h[1]
+      l.pts[2] = h[2]
       trimTrail(l.pts, l.shot ? WIND_LINES.shot.length : l.wing >= 0 ? WIND_LINES.wing.length : WIND_LINES.gust.length)
     }
     this.drawLines()
@@ -593,7 +612,8 @@ export class AirVisuals {
     const tan = this.wTan.array as Float32Array
     const look = this.wLook.array as Float32Array
     let used = 0
-    for (const l of this.lines) {
+    for (let line = 0; line < this.lines.length; line++) {
+      const l = this.lines.slots[line]
       const n = l.pts.length / 3
       if (n < 2) continue
       const a = lineAlpha(l.age, l.time, l.life) * l.k * WIND_LINES.alpha
@@ -670,7 +690,8 @@ function shotMaterial(blade: boolean): THREE.ShaderMaterial {
           float reach = mix(0.12, 1.0, tip);
           float y = vUv.y / reach;
           float streak = smoothstep(0.5, 0.92, ebNoise(vec2(vUv.x * 2.0, vUv.y * 0.12 - uTime * 0.8)).b);
-          float edge = smoothstep(0.16, 0.03, y);
+          float edge = 1.0 - smoothstep(0.03, 0.16, y);
+          edge += 0.46 * (1.0 - smoothstep(0.0, 0.055, abs(y - 0.32 + 0.12 * streak)));
           k = clamp(edge + streak * 0.5, 0.0, 1.0);
           a = (edge + (streak * 0.6 + 0.22) * (1.0 - smoothstep(0.1, 1.0, y))) * smoothstep(0.0, 0.12, tip);
         } else {

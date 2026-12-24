@@ -132,6 +132,9 @@ export class GroundFractures {
           vec3 bareCol = soil * light * (0.5 + 0.35 * t.b + 0.25 * dot(slope, sun.xz) * 8.0);
           col = mix(mix(bareCol, lipCol, lipA / max(lipA + bare, 1e-3)), col, open);
           a = max(a, 1.0 - (1.0 - bare) * (1.0 - lipA));
+          // A brief amber flash travels along each branch as it opens.
+          float pulse = 1.0 - smoothstep(0.0, 0.17, abs(age * 1.2 / ${RUN.toFixed(2)} - t.g - 0.16));
+          col += vec3(1.55, 0.59, 0.105) * pulse * open * (0.5 + t.b);
           float u = clamp((age - ${EARTH.mark.full.toFixed(1)}) / ${(EARTH.mark.life - EARTH.mark.full).toFixed(1)}, 0.0, 1.0);
           a *= (1.0 - u * u * (3.0 - 2.0 * u)) * vFar;
           if (a < 0.01) discard;

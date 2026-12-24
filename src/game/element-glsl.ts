@@ -88,7 +88,7 @@ export const FLOW_GLSL = /* glsl */ `
     return mix(c, vec3(2.1, 1.5, 0.68), smoothstep(0.68, 1.0, k));
   }
   // wind by how tight its lines are drawn: a cool shade that shows against a bright sky, white lines that show on grass
-  vec3 ebWind(float k) { return mix(vec3(0.44, 0.53, 0.56), vec3(0.98, 1.03, 1.05), k); }
+  vec3 ebWind(float k) { return mix(vec3(0.26, 0.46, 0.54), vec3(1.02, 1.32, 1.36), clamp(k, 0.0, 1.0)); }
   // air by the way it goes: q runs round or along with it, s lies across. Broad soft streaks with finer ones in them,
   // 0..1, never a drawn line (x: how much air there is, y: how bright its streaks are)
   vec2 ebStreak(vec2 q, vec2 s) {

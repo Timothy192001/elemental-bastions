@@ -8,6 +8,7 @@
 import { powerCount } from './move-power.ts'
 import { tall } from './construct-look.ts'
 import * as THREE from 'three'
+import { VfxPool } from './vfx-pool.ts'
 import type { FxBus } from './fx.ts'
 import { GroundDecals } from './ground-decals.ts'
 import {
@@ -216,7 +217,7 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
           vec4 gr = texture2D(uNoise, vWorld.xy * 5.3 + vWorld.z * 3.1);
           spec += smoothstep(0.8, 0.95, gr.a) * pow(max(dot(normalize(n + vec3(gr.x - 0.5, gr.y - 0.5, gr.x - gr.y) * 2.2), normalize(uSunW + v)), 0.0), 60.0) * 1.6;
           vec4 thr = ebSee(vec4(col, min(1.0, a) * (1.0 - 0.4 * uGrabAt.x * (1.0 - frost))), n, 0.35, vec3(0.46, 0.76, 0.96), 0.14);
-          col = thr.rgb;
+          col = thr.rgb + vec3(0.19, 0.66, 0.97) * (cracks + edge * (0.54 + gr.g * 0.46));
           a = thr.a;
         #else
           float rip = noise(vWorld.xz * 2.6 + vec2(uTime * 1.7, -uTime * 1.3)) * 0.6 + noise(vWorld.xy * 5.0 - uTime * 2.2) * 0.4;
@@ -242,7 +243,9 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
           col = mix(col, vec3(0.97, 1.0, 1.0) * max(${f3(WATER_LOOK.foamFloor)}, min(1.0, shade)), foam);
           a = max(a, foam * 0.92);
           vec4 thr = ebSee(vec4(col, min(1.0, a) * (1.0 - 0.3 * uGrabAt.x * (1.0 - foam))), n, 0.45, vec3(0.26, 0.58, 0.66), 0.0);
-          col = thr.rgb;
+          // Two moving ripple fields intersect in narrow turquoise threads.
+          float thread = 1.0 - smoothstep(0.0, 0.09, abs(r1.g + r2.r - 1.0));
+          col = thr.rgb + vec3(0.045, 0.42, 0.55) * (thread * (0.24 + fres) + fres * 0.42);
           a = thr.a;
           spec = pow(max(dot(r, uSunW), 0.0), ${f3(WATER_LOOK.glint[0])}) * ${f3(WATER_LOOK.glint[1])};
         #endif
@@ -258,6 +261,9 @@ export function waterMaterial(look: WaterLook | 'orb', foamV: boolean, vertAlpha
   useGrab(m)
   return m
 }
+
+// A quick freeze followed by a slow thaw. The shader uses this for the ice edge.
+const frostAlpha = (age: number): number => age < 0 ? 0 : Math.max(0, 1 - age / 3.2)
 
 // Wet atlas: left half a splash-shaped wet patch, right half a streak (the jet's line), drawn along v.
 function wetAtlas(): THREE.CanvasTexture {
@@ -371,6 +377,7 @@ export class WaterVisuals {
   private tier: WaterTier = 'medium'
   private time = 0
   private readonly wetMarks: GroundDecals
+  private readonly frost: GroundDecals
   private readonly mats: Record<'water' | 'jet' | 'ice' | 'ribbon' | 'wave', THREE.ShaderMaterial>
   // blade ribbon
   private readonly ribbon: THREE.Mesh
@@ -382,7 +389,10 @@ export class WaterVisuals {
   private readonly wavePool: THREE.Mesh[] = []
   // ice shards
   private readonly shardMesh: THREE.InstancedMesh
-  private readonly shards: Shard[] = []
+  private readonly shards = new VfxPool<Shard>(WATER.shards.high, () => ({
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ax: 0, ay: 0, az: 0,
+    spin: 0, angle: 0, size: 0, t: 0, floor: 0,
+  }))
   private readonly m4 = new THREE.Matrix4()
   private readonly q = new THREE.Quaternion()
   private readonly ax = new THREE.Vector3()
@@ -398,7 +408,9 @@ export class WaterVisuals {
     // open lagoon water (no wet marks there)
     private readonly wet: (x: number, z: number) => boolean,
   ) {
-    this.wetMarks = new GroundDecals(scene, WATER.wet.max, wetAtlas(), {
+    const atlas = wetAtlas()
+    this.frost = new GroundDecals(scene, 12, atlas, { frost: true, strength: 0.84, key: 'eb-frost' })
+    this.wetMarks = new GroundDecals(scene, WATER.wet.max, atlas, {
       strength: 0.42,
       key: 'eb-wet',
       shine: { sun: WATER_LIGHT.uSunW, sunCol: WATER_LIGHT.uSunCol, sky: WATER_LIGHT.uSkyCol, glint: 0.55, sheen: 0.22 },
@@ -471,8 +483,7 @@ export class WaterVisuals {
     // ice shards: long eight-sided splinters, no two of a length (stretched when they are thrown)
     const most = Math.max(WATER.shards.low, WATER.shards.medium, WATER.shards.high)
     this.shardMesh = new THREE.InstancedMesh(splinter(), this.mats.ice, most)
-    this.m4.makeScale(0, 0, 0)
-    for (let i = 0; i < most; i++) this.shardMesh.setMatrixAt(i, this.m4)
+    this.shardMesh.count = 0
     this.shardMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     this.shardMesh.frustumCulled = false
     this.shardMesh.renderOrder = 5
@@ -482,6 +493,7 @@ export class WaterVisuals {
   setTier(tier: WaterTier): void {
     this.tier = tier
     this.wetMarks.setTier(tier)
+    this.frost.setTier(tier)
     setGrabTier(tier)
   }
 
@@ -502,9 +514,8 @@ export class WaterVisuals {
     this.waves.length = 0
     this.shards.length = 0
     this.wetMarks.clear()
-    this.m4.makeScale(0, 0, 0)
-    for (let i = 0; i < this.shardMesh.count; i++) this.shardMesh.setMatrixAt(i, this.m4)
-    this.shardMesh.instanceMatrix.needsUpdate = true
+    this.frost.clear()
+    this.shardMesh.count = 0
   }
 
   private open(x: number, z: number): boolean {
@@ -678,28 +689,26 @@ export class WaterVisuals {
 
   /** The ice spear shattering: shards that tumble and bounce, glints, a puff of frost. */
   shatter(x: number, y: number, z: number, size: number, ground: number): void {
+    if (y - ground < 2.5 && this.open(x, z)) this.frost.add(x, z, 2.6 * size, 0, this.time)
     const n = Math.min(WATER.shards[this.tier], Math.round(WATER.ice.shards * size * WATER.tierShare[this.tier]))
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2
       const sp = 2 + Math.random() * 4
-      const sh: Shard = {
-        x,
-        y: Math.max(y, ground + 0.15),
-        z,
-        vx: Math.cos(a) * sp,
-        vy: 2 + Math.random() * 4,
-        vz: Math.sin(a) * sp,
-        ax: Math.random() - 0.5,
-        ay: Math.random() - 0.5,
-        az: Math.random() - 0.5,
-        spin: 6 + Math.random() * 10,
-        angle: Math.random() * 6,
-        size: 0.06 + Math.random() * 0.1,
-        floor: ground,
-        t: 0,
-      }
-      if (this.shards.length >= this.shardMesh.count) this.shards.shift()
-      this.shards.push(sh)
+      const sh = this.shards.acquire(WATER.shards[this.tier])
+      sh.x = x
+      sh.y = Math.max(y, ground + 0.15)
+      sh.z = z
+      sh.vx = Math.cos(a) * sp
+      sh.vy = 2 + Math.random() * 4
+      sh.vz = Math.sin(a) * sp
+      sh.ax = Math.random() - 0.5
+      sh.ay = Math.random() - 0.5
+      sh.az = Math.random() - 0.5
+      sh.spin = 6 + Math.random() * 10
+      sh.angle = Math.random() * 6
+      sh.size = 0.06 + Math.random() * 0.1
+      sh.floor = ground
+      sh.t = 0
     }
     for (let i = 0; i < this.count(WATER.ice.glint); i++) {
       const a = Math.random() * Math.PI * 2
@@ -764,12 +773,12 @@ export class WaterVisuals {
       }
     }
     // shards: tumble, bounce, shrink away; now and then one catches the light
-    if (this.shards.length > 0 || this.shardsShown > 0) {
+    if (this.shards.length > 0 || this.shardMesh.count > 0) {
       for (let i = this.shards.length - 1; i >= 0; i--) {
-        const s = this.shards[i]
+        const s = this.shards.slots[i]
         s.t += dt
         if (s.t >= WATER.ice.shardLife) {
-          this.shards.splice(i, 1)
+          this.shards.release(i)
           continue
         }
         s.vy -= 15 * dt
@@ -786,28 +795,22 @@ export class WaterVisuals {
         s.angle += s.spin * dt
         if (Math.random() < 1.2 * dt) this.fx.glint(s.x, s.y + 0.05, s.z, 0, 0.2, 0, 0.25, 6)
       }
-      const most = this.shardMesh.count
-      for (let i = 0; i < most; i++) {
-        const s = this.shards[i]
-        if (!s) {
-          this.m4.makeScale(0, 0, 0)
-        } else {
-          this.ax.set(s.ax, s.ay, s.az).normalize()
-          this.q.setFromAxisAngle(this.ax, s.angle)
-          this.p.set(s.x, s.y, s.z)
-          const k = s.size * shardScale(s.t)
-          this.s.set(k * 0.7, k * 1.6, k * 0.7)
-          this.m4.compose(this.p, this.q, this.s)
-        }
-        this.shardMesh.setMatrixAt(i, this.m4)
+      for (let i = 0; i < this.shards.length; i++) {
+        const s = this.shards.slots[i]
+        this.ax.set(s.ax, s.ay, s.az).normalize()
+        this.q.setFromAxisAngle(this.ax, s.angle)
+        this.p.set(s.x, s.y, s.z)
+        const k = s.size * shardScale(s.t)
+        this.s.set(k * 0.7, k * 1.6, k * 0.7)
+        this.shardMesh.setMatrixAt(i, this.m4.compose(this.p, this.q, this.s))
       }
       this.shardMesh.instanceMatrix.needsUpdate = true
-      this.shardsShown = this.shards.length
+      this.shardMesh.count = this.shards.length
     }
     this.wetMarks.fade(time, wetAlpha)
+    this.frost.fade(time, frostAlpha)
   }
 
-  private shardsShown = 0
 
   private updateRibbon(): void {
     const list = this.samples
