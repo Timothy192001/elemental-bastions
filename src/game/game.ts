@@ -1950,7 +1950,7 @@ export class Game {
       },
       ...stage4.hooks,
     })
-    city.init({ stage: this.motion, reduceMotion: () => this.reduceMotion, idle: () => this.phase === 'menu' && !this.launching, walk: { ...stage4.hooks.walk, begin: (root, points) => (stage4.hooks.walk.begin(root, points), stage5.cityDoor(root)) }, audio: this.audio })
+    city.init({ stage: this.motion, reduceMotion: () => this.reduceMotion, idle: () => this.phase === 'menu' && !this.launching, walk: { ...stage4.hooks.walk, begin: (root, points) => (stage4.hooks.walk.begin(root, points), stage5.cityDoor(root)) }, audio: this.audio, ambience: () => this.audio.output('ambience') })
     // the title screen, online sieges, the defense while away, the guide and the save's copy (Stage 4)
     stage4.init({
       menu: this.menu,

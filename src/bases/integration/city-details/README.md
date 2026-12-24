@@ -18,6 +18,7 @@ Buildings are cosmetic and cost no resources. They persist locally by faction un
 | `living-city.ts` | Wall watch, stall keepers, forge sparks and embers, battlement flags, chimney and brazier smoke |
 | `faction-architecture.ts` | Walk-specific faction palettes, roof profiles and fittings batched on the street prop atlas |
 | `construction.ts`, `build-hud.ts` | Plot locations, local save validation, projected buttons and construction controls |
+| `map.ts` | Pure: the base as its map, signposts and sounds see it, in either view (`city-expansion/city-navigation`, `city-expansion/city-audio`) |
 | `sky.ts` | Sky, hills and environment reflections |
 | `in-game.ts` | HUD, renderer, hero, walker and station prompts |
 
@@ -33,7 +34,15 @@ The upper wards form the distant skyline. The courtyard, stations and outer quar
 
 The War Gate's carved archway (`city-expansion/faction-emblem-banners-3d`) stands on both walls, the night lights (`city-expansion/night-lighting-plus`) work in every view. `prepareDefense()` makes the yard for Defend the first time it is asked for: no castle wall, no citizens, open ground and the gate road outside.
 
+## Map and sound
+
+The dial at the top right (M) opens the map. A place, a spot or a signpost sets a waypoint; then **Run there** walks the hero and **Travel** puts them there. The map is drawn from what the walker really collides with, and again when the view changes or a plot is built on. Signposts keep off the plots, the avenue and the lanes of the townsfolk. The city's own sound plays on the game's Ambience bus and follows the hero's place and the view's market.
+
+In Defend the dial, the map and the signposts are away; they are laid out again on the way down from the walls.
+
 ## Checks
+
+`map.test.ts` holds the map to both views of all four factions.
 
 Run `node --experimental-strip-types src/bases/integration/city-details/construction.test.ts` for all four factions. The existing layout and route checks are in `city-details.test.ts`; `living-city.test.ts` covers the watch, flags, smoke, sparks, paving and tints.
 
