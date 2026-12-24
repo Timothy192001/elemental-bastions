@@ -106,7 +106,10 @@ const FRAG = /* glsl */ `
         float eat = tail * tail * 0.72 * min(1.0, vForm.y - 0.4) + spent * 1.15 + (heat < -0.5 ? 0.12 : 0.0);
         a = smoothstep(0.0, 0.3, vFace * 0.95 + (n - 0.5) * 1.25 + (n2 - 0.5) * 0.35 - eat);
         a *= heat < -0.5 ? 0.72 : 1.0;
-        k = 0.46 + heat * 0.36 + (n - 0.5) * 0.75 + (n2 - 0.5) * 0.4 + vFace * 0.2 - tail * 0.34 - spent * 0.55;
+        // Thin incandescent shell, torn open toward the tail.
+        float shell = (1.0 - smoothstep(0.0, 0.22, abs(vFace - 0.29))) * smoothstep(0.34, 0.7, n2);
+        a = max(a, shell * (1.0 - tail) * (1.0 - spent));
+        k = shell * 0.54 + 0.46 + heat * 0.36 + (n - 0.5) * 0.75 + (n2 - 0.5) * 0.4 + vFace * 0.2 - tail * 0.34 - spent * 0.55;
       } else {
         // a ball of wind: soft bands of torn mist wound round it, clearest where it faces you, thick at its rim
         vec2 st = ebStreak(vec2(vUv.y * 0.85 + vUv.x - t * 1.3, 0.0), vec2(vUv.y * 0.35, seed));
@@ -131,6 +134,8 @@ const FRAG = /* glsl */ `
         float edge = smoothstep(0.09, 0.0, abs(d - 0.06 - (ebNoise(vec2(vUv.x * 0.5 + seed, t * 0.6)).r - 0.5) * 0.05));
         vec2 st = ebStreak(vec2(vUv.x * 0.24 - t * 0.6 + seed, 0.0), vec2(d * 0.7, seed));
         float body = smoothstep(0.0, 0.1, d) * pow(clamp(1.0 - d, 0.0, 1.0), 1.5);
+        float wake = 1.0 - smoothstep(0.0, 0.046, abs(d - 0.27 + 0.085 * sin(vUv.x * 12.0 - t * 8.0)));
+        edge += wake * st.x * 0.72;
         k = clamp(edge * 0.9 + st.y * body, 0.0, 1.0);
         a = tip * (edge * 0.7 + st.x * body * 0.62) * (1.0 - spent);
       }
@@ -185,7 +190,9 @@ const FRAG = /* glsl */ `
         vec2 st = ebStreak(vec2(q, 0.0), vec2(vUv.y * 0.55, seed));
         float cloud = ebNoise(vec2(vUv.x, vUv.y * 0.3 + seed - t * 0.2)).r;
         float ends = smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.45 + 0.35 * cloud, 1.0, vUv.y));
-        k = st.y;
+        float vortex = 1.0 - smoothstep(0.0, 0.14, abs(sin(6.283185 * (q + cloud * 0.12))));
+        st.x = max(st.x, vortex * 0.67);
+        k = max(st.y, vortex);
         // thickest where you look along its side, thin at the very outline: a body of air, not a painted pipe
         float side = smoothstep(0.0, 0.3, vFace) * (0.45 + 0.75 * (1.0 - vFace));
         a = (st.x * 0.72 + 0.05) * side * ends * (1.0 - spent) * (gl_FrontFacing ? 1.0 : 0.5);

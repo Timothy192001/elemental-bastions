@@ -9,6 +9,8 @@ import { surfaceAt } from './terrain.ts'
 export interface DecalOptions {
   /** Adds light (crater glow) instead of darkening. */
   glow?: boolean
+  /** A frozen splash with radial crystal growth. */
+  frost?: boolean
   /** Look plan Step 59: a second, additive layer over the same decals that shines like a wet surface (the sun's
    *  glint and a sheen of sky at a low angle). The uniforms are shared, set once a frame by their owner. */
   shine?: { sun: { value: THREE.Vector3 }; sunCol: { value: THREE.Color }; sky: { value: THREE.Color }; glint: number; sheen: number }
@@ -66,7 +68,7 @@ export class GroundDecals {
       transparent: true,
       depthWrite: false,
       fog: !glow,
-      blending: glow ? THREE.AdditiveBlending : THREE.CustomBlending,
+      blending: opts.frost ? THREE.NormalBlending : glow ? THREE.AdditiveBlending : THREE.CustomBlending,
       blendEquation: THREE.AddEquation,
       blendSrc: THREE.ZeroFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -83,11 +85,24 @@ export class GroundDecals {
         .replace('#include <common>', '#include <common>\nvarying float vDecA;\nvarying float vDecK;')
         .replace(
           '#include <map_fragment>',
-          glow
+          opts.frost
+            ? `vec2 frostP = vMapUv * 2.0 - 1.0;
+          float radius = length(frostP);
+          float angle = atan(frostP.y, frostP.x + 1e-6);
+          float vein = abs(sin(angle * 9.0 + 0.28 * sin(radius * 37.0)));
+          float branch = 1.0 - smoothstep(0.02, 0.12 + min(fwidth(vein), 0.2), vein);
+          float ice = texture2D(map, vec2(vMapUv.x * 0.5, vMapUv.y)).a;
+          float front = min(0.9, 0.15 + (1.0 - vDecA) * 14.0) - radius + ice * 0.09;
+          float rim = 1.0 - smoothstep(0.0, 0.045, abs(front));
+          diffuseColor.rgb = mix(vec3(0.075, 0.36, 0.56), vec3(0.75, 1.15, 1.45), max(branch, rim));
+          diffuseColor.a = vDecA * ${strength} * smoothstep(-0.04, 0.0, front) * min(1.0, ice * 0.65 + branch * 0.68 + rim);`
+            : glow
             ? `float shape = texture2D(map, vec2(vMapUv.x * 0.5 + vDecK * 0.5, vMapUv.y)).a;
           float hot = shape * shape;
           diffuseColor.rgb *= hot * vDecA * ${strength};
-          diffuseColor.rgb += vec3(1.0, 0.75, 0.35) * hot * hot * vDecA;`
+          diffuseColor.rgb += vec3(1.0, 0.75, 0.35) * hot * hot * vDecA;
+          float seam = 1.0 - smoothstep(0.0, 0.08, abs(shape - 0.55));
+          diffuseColor.rgb += vec3(1.1, 0.23, 0.025) * seam * vDecA * vDecA;`
             : `float shape = texture2D(map, vec2(vMapUv.x * 0.5 + vDecK * 0.5, vMapUv.y)).a;
           diffuseColor.a *= shape * vDecA * ${strength};`,
         )
@@ -97,6 +112,7 @@ export class GroundDecals {
     this.m.makeScale(0, 0, 0)
     for (let i = 0; i < max; i++) this.mesh.setMatrixAt(i, this.m)
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    this.mesh.count = 0
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = glow ? 2 : 1
     scene.add(this.mesh)
@@ -136,6 +152,7 @@ vShN = normalize(mat3(shM) * vec3(0.0, 1.0, 0.0));`)
       shineMat.customProgramCacheKey = () => opts.key + '-shine'
       const shine = new THREE.InstancedMesh(geo, shineMat, max)
       shine.instanceMatrix = this.mesh.instanceMatrix
+      shine.count = 0
       shine.frustumCulled = false
       shine.renderOrder = 2
       scene.add(shine)
@@ -192,12 +209,16 @@ vShN = normalize(mat3(shM) * vec3(0.0, 1.0, 0.0));`)
     }
     this.alpha.needsUpdate = true
     this.live = live
+    this.mesh.count = live ? this.max : 0
+    if (this.shineMesh) this.shineMesh.count = this.mesh.count
     return live
   }
 
   clear(): void {
     this.birth.fill(-1000)
     this.live = 0
+    this.mesh.count = 0
+    if (this.shineMesh) this.shineMesh.count = 0
     this.fresh = false
     this.alpha.array.fill(0)
     this.alpha.needsUpdate = true

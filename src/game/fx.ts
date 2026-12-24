@@ -259,6 +259,7 @@ const SPIN_OF = new Float32Array(32)
   set(MODE_CRYSTAL_CHIP, TILE.chip, 10)
   set(MODE_FLAME, TILE.flame, 0)
   set(MODE_FIRE_EMBER, TILE.streak)
+  set(MODE_EMBER_FALL, TILE.ember)
   set(MODE_SPARK, TILE.streak)
   set(MODE_HIT_SPARK, TILE.streak)
   set(MODE_AIR_STREAK, TILE.streak)
@@ -428,12 +429,17 @@ export class FxBus {
           float ang = aMisc.y;
           bool streak = tile > ${TILE.streak}.5 - 1.0 && tile < ${TILE.streak}.5;
           bool flame = (tile > ${TILE.flame}.5 - 1.0 && tile < ${TILE.flame}.5) || (tile > ${TILE.flameB}.5 - 1.0 && tile < ${TILE.flameC}.5);
-          if (streak || flame) {
+          bool ember = tile == ${TILE.ember}.0;
+          if (streak || flame || ember) {
             // where the particle moves on screen
             vec4 ahead = projectionMatrix * (modelViewMatrix * vec4(position + aVel * 0.06, 1.0));
             vec2 d = (ahead.xy / ahead.w - gl_Position.xy / gl_Position.w) * vec2(uAspect, 1.0);
             float len = length(d);
-            if (streak) {
+            if (ember) {
+              // Glowing coal at the front, a confined trail behind it.
+              ang = len > 1e-5 ? atan(d.y, d.x) : 0.0;
+              px *= 1.0 + clamp(len * 12.0, 0.0, 0.9);
+            } else if (streak) {
               // a streak lies along its motion, longer the faster it goes
               ang = len > 1e-5 ? atan(d.y, d.x) : 0.0;
               px *= 1.0 + clamp(len * 18.0, 0.0, 2.2);
@@ -448,7 +454,7 @@ export class FxBus {
           }
           vRot = vec2(cos(ang), sin(ang));
           // a flame also hides what is behind it (see the blending below), so a stream of them stays orange, not white
-          vGain = flame ? 1.0 : 0.0;
+          vGain = flame ? 1.0 : ember ? -1.0 : 0.0;
           gl_PointSize = clamp(px, 2.0, uMaxPt);
         }
       `,
@@ -467,6 +473,10 @@ export class FxBus {
           vec2 c = vec2(gl_PointCoord.x - 0.5, 0.5 - gl_PointCoord.y);
           vec2 q = vec2(c.x * vRot.x + c.y * vRot.y, -c.x * vRot.y + c.y * vRot.x) + 0.5;
           if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) discard;
+          if (vGain < -0.5) {
+            q.y = (q.y - 0.5) * 1.55 + 0.5;
+            q.x = q.x < 0.58 ? 0.5 + (q.x - 0.58) * 0.51 : q.x - 0.08;
+          }
           vec2 uv = (vTile + clamp(q, 0.02, 0.98)) / vec2(${COLS}.0, ${ROWS}.0);
           vec4 tex = texture2D(uMap, uv);
           // Step 57: fade where this pixel of the sprite meets its ground (no hard line where a puff cuts the ground)
@@ -481,6 +491,11 @@ export class FxBus {
           #else
             // glows: the bright core runs a little hotter towards white
             vec3 col = vColor * tex.rgb + vec3(0.12) * tex.r * tex.r * vColor.r;
+            if (vGain < -0.5) {
+              float hot = smoothstep(0.22, 0.55, q.x);
+              gl_FragColor = vec4((col + vec3(0.68, 0.31, 0.045) * hot) * a * hot, 0.0);
+              return;
+            }
             // light is only added; a flame is laid over what is behind it, or on a sunlit meadow it is a pale smear
             // (hot down its middle, a shade further gone at its edges)
             vec3 burn = mix(vColor * vec3(1.05, 0.5, 0.16), vColor * vec3(1.35, 1.2, 0.95), smoothstep(0.62, 1.0, tex.r));

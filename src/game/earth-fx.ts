@@ -69,9 +69,11 @@ export function share(n: number, tier: EarthTier): number {
 }
 
 /** Where spike `i` of `n` stands round the caster: angle (radians) and distance (m). `jitter` 0..1. */
-export function spikeSpot(i: number, n: number, radius: number, jitter: number): { angle: number; dist: number } {
+export function spikeSpot(i: number, n: number, radius: number, jitter: number, out = { angle: 0, dist: 0 }): { angle: number; dist: number } {
   const angle = (i / n) * Math.PI * 2 + (jitter - 0.5) * (Math.PI / n)
-  return { angle, dist: radius * (0.85 + 0.3 * jitter) }
+  out.angle = angle
+  out.dist = radius * (0.85 + 0.3 * jitter)
+  return out
 }
 
 /**
@@ -122,9 +124,12 @@ export function chunkScale(t: number, life: number = EARTH.chunk.life): number {
 }
 
 /** A bounce: the new upward speed and the kept share of sideways speed, or a rest when it is slow. */
-export function bounce(vy: number): { vy: number; keep: number; rest: boolean } {
+export function bounce(vy: number, out = { vy: 0, keep: 0, rest: false }): { vy: number; keep: number; rest: boolean } {
   const up = Math.abs(vy) * EARTH.chunk.bounce
-  return { vy: up < 0.6 ? 0 : up, keep: EARTH.chunk.friction, rest: up < 0.6 }
+  out.vy = up < 0.6 ? 0 : up
+  out.keep = EARTH.chunk.friction
+  out.rest = up < 0.6
+  return out
 }
 
 /** A crack's or crater's darkness at `age` s: full until `full`, then fading to nothing at `life`. */

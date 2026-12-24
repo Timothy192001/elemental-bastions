@@ -3,6 +3,7 @@
 // Everything that changes with the hour or the faction is one flat `AtmosphereLook`, so blending from
 // any look to any other (even in the middle of another blend) is one function. Colours are linear RGB.
 // Directions are the game's: azimuth 0 looks along +z, 90 along +x.
+import { FACTION_SKIES } from '../../../game/faction-sky.ts'
 import type { FactionId } from '../../core/index.ts'
 
 export type TimeOfDay = 'dawn' | 'goldenHour' | 'midday' | 'twilight' | 'night'
@@ -38,6 +39,8 @@ export interface AtmosphereLook {
   lampColor: Rgb
   smokeColor: Rgb
   smoke: number
+  /** Weight of the faction sky as the hour changes. */
+  signature: number
   /** What drifts in the air. */
   moteColor: Rgb
   motes: number
@@ -67,7 +70,7 @@ export function linear(hex: number): Rgb {
 /** The part of a look that belongs to the hour. */
 export type TimeLook = Omit<
   AtmosphereLook,
-  'fireColor' | 'lampColor' | 'smokeColor' | 'moteColor' | 'moteGlow' | 'moteSize' | 'moteRise' | 'wind'
+  'signature' | 'fireColor' | 'lampColor' | 'smokeColor' | 'moteColor' | 'moteGlow' | 'moteSize' | 'moteRise' | 'wind'
 >
 
 export const TIME_LOOKS: Readonly<Record<TimeOfDay, Readonly<TimeLook>>> = {
@@ -237,12 +240,12 @@ export const FACTION_THEMES: Readonly<Record<FactionId, Readonly<ThemeConfig>>> 
     moteGlow: 0.4, moteSize: 0.06, moteRise: 0.08, wind: 1.7,
     stone: 0xcac4b2, metal: 0x7d8284,
   },
-  // Cool water light, low mist off the canals, a fine lit spray.
+  // Cold glints on the canals, moonlit mist and snow.
   tide: {
-    sun: 0xf2f0e6, rim: 0xffc9a0, sky: 0x9cc8ea, fog: 0x9fc0d2, tint: 0.28,
+    sun: 0xbadeff, rim: 0x81deff, sky: 0x9cc8ea, fog: 0x9fc0d2, tint: 0.28,
     sunK: 0.95, rimK: 0.9, fogK: 1.18, moteK: 0.8, mistK: 2, smokeK: 0.85, shaftK: 0.95,
     fire: 0xff9c4c, lamp: 0xa8e6ff, smoke: 0xa3abb0, mote: 0xcdeeff,
-    moteGlow: 0.5, moteSize: 0.042, moteRise: 0.03, wind: 0.45,
+    moteGlow: 0.5, moteSize: 0.051, moteRise: 0, wind: 0.45,
     stone: 0xc3d0d4, metal: 0x647782,
   },
 }
@@ -265,7 +268,10 @@ function tinted(c: Readonly<Rgb>, hex: number, k: number): Rgb {
 export function atmosphereLook(faction: FactionId, time: TimeOfDay, change?: Partial<ThemeConfig>): AtmosphereLook {
   const base = TIME_LOOKS[time]
   const t = themeFor(faction, change)
+  const sky = FACTION_SKIES[faction]
+  const signature = +(time === 'goldenHour')
   return {
+    signature,
     ...base,
     sunColor: tinted(base.sunColor, t.sun, base.moon ? t.tint * 0.3 : t.tint),
     sunIntensity: base.sunIntensity * t.sunK,
@@ -275,6 +281,17 @@ export function atmosphereLook(faction: FactionId, time: TimeOfDay, change?: Par
     hemiGround: [...base.hemiGround],
     fogColor: tinted(base.fogColor, t.fog, t.tint * 1.4),
     fogDensity: base.fogDensity * t.fogK,
+    // The default hour shares its key and bounce with the faction's battlefield.
+    // CityWorld also scales the environment by courtyard albedo and night exposure.
+    ...(signature ? {
+      sunElevation: sky.sunElevation, sunAzimuth: sky.sunAzimuth,
+      sunColor: tinted(linear(sky.sunColor), t.sun, 0.12),
+      sunIntensity: sky.sunIntensity * t.sunK,
+      rimColor: linear(t.rim),
+      hemiSky: linear(sky.hemiSky), hemiGround: linear(sky.hemiGround),
+      hemiIntensity: sky.hemiIntensity,
+      fogColor: linear(sky.fogColor), exposure: sky.exposure, envIntensity: sky.envIntensity,
+    } : {}),
     fireColor: linear(t.fire),
     lampColor: linear(t.lamp),
     smokeColor: linear(t.smoke),

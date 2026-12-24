@@ -170,6 +170,7 @@ export function createCityAtmosphere(scene: THREE.Scene, options: CityAtmosphere
       oz: Math.cos(f.yaw) * LIGHT_OUT[f.kind],
     }))
     fixtures = wantFixtures ? buildFixtures(root, places.fires, faction, themeFor(faction, theme), seed, shadows, q.texture) : null
+    air.uClimate.value.set(+(faction === 'flame'), +(faction === 'tide'), +(faction === 'gale'))
     effects = [makeFlames(places, air), makeSmoke(places, air, q.puffs, seed), makeMotes(air, q.motes, seed), makeShafts(places, air, q.shafts, seed)]
     root.add(...effects)
     // after the new ones are in, so three.js keeps the programs they share

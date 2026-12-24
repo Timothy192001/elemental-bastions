@@ -4,6 +4,15 @@
 // Each line is the trail of a moving head; these rules move the heads and fade the trails.
 // `air-visuals.ts` draws every line as one camera-facing ribbon mesh.
 
+type Point = [number, number, number]
+
+function writePoint(out: Point, x: number, y: number, z: number): Point {
+  out[0] = x
+  out[1] = y
+  out[2] = z
+  return out
+}
+
 export const WIND_LINES = {
   /** most lines alive at once per quality tier */
   max: { low: 10, medium: 24, high: 40 } as Record<'low' | 'medium' | 'high', number>,
@@ -49,8 +58,8 @@ export function lineTaper(u: number): number {
 export function coilPoint(
   cx: number, cy: number, cz: number,
   dx: number, dy: number, dz: number,
-  r: number, phase: number, t: number,
-): [number, number, number] {
+  r: number, phase: number, t: number, out: Point = [0, 0, 0],
+): Point {
   // two axes across the travel
   let ux = 0, uy = 1, uz = 0
   if (Math.abs(dy) > 0.95) { ux = 1; uy = 0 }
@@ -61,7 +70,7 @@ export function coilPoint(
   const bx = ay * dz - az * dy, by = az * dx - ax * dz, bz = ax * dy - ay * dx
   const ang = (phase + t * WIND_LINES.shot.spin) * Math.PI * 2
   const c = Math.cos(ang) * r, s = Math.sin(ang) * r
-  return [cx + ax * c + bx * s, cy + ay * c + by * s, cz + az * c + bz * s]
+  return writePoint(out, cx + ax * c + bx * s, cy + ay * c + by * s, cz + az * c + bz * s)
 }
 
 /**
@@ -69,26 +78,26 @@ export function coilPoint(
  * strength `k`. It starts near the middle, eases out to the gust's reach while curling to one side and
  * rising a little, so the ring reads as air pushed outward and turning over.
  */
-export function gustPoint(x: number, y: number, z: number, i: number, n: number, t: number, k = 1): [number, number, number] {
+export function gustPoint(x: number, y: number, z: number, i: number, n: number, t: number, k = 1, out: Point = [0, 0, 0]): Point {
   const G = WIND_LINES.gust
   const s = Math.max(0, Math.min(1, t / G.time))
   const e = 1 - Math.pow(1 - s, 3)
   const r = G.r0 + (G.reach * Math.min(1.5, k) - G.r0) * e
   const a = ((i + 0.5) / n) * Math.PI * 2 + G.curl * e
-  return [x + Math.sin(a) * r, y + G.rise * e * (0.6 + 0.4 * ((i * 7) % 3) / 2), z + Math.cos(a) * r]
+  return writePoint(out, x + Math.sin(a) * r, y + G.rise * e * (0.6 + 0.4 * ((i * 7) % 3) / 2), z + Math.cos(a) * r)
 }
 
 /**
  * A current under a glider: head `i` turning about a line `under` m beneath the body (x, y, z), which flies along the
  * ground direction (dx, dz). Neighbours turn against each other, as the air does behind two wings, one pair to each side.
  */
-export function wingSwirl(x: number, y: number, z: number, dx: number, dz: number, i: number, t: number): [number, number, number] {
+export function wingSwirl(x: number, y: number, z: number, dx: number, dz: number, i: number, t: number, out: Point = [0, 0, 0]): Point {
   const W = WIND_LINES.wing
   const side = i % 2 ? -1 : 1
   const a = (Math.floor(i / 2) / Math.ceil(W.swirls / 2) + t * W.spin) * Math.PI * 2
   const across = side * (W.radius + Math.cos(a) * W.radius)
   // (left of the way it flies is (dz, -dx))
-  return [x + dz * across, y - W.under + Math.sin(a) * W.radius * 0.7, z - dx * across]
+  return writePoint(out, x + dz * across, y - W.under + Math.sin(a) * W.radius * 0.7, z - dx * across)
 }
 
 /** How strong a glider's streams are at `speed` m/s (0..1): a breath under it when it hangs still. */

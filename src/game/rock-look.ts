@@ -130,12 +130,15 @@ export function spikeSoil(h: number): number {
  * A thrown chunk's proportions from two rolls 0..1: a third are flakes (flat), a third shards (long), a
  * third lumps; the volume stays about the same, so its size still reads as its size.
  */
-export function chunkShape(kind: number, roll: number): { sx: number; sy: number; sz: number } {
+export function chunkShape(kind: number, roll: number, out = { sx: 1, sy: 1, sz: 1 }): { sx: number; sy: number; sz: number } {
   const v = 0.15 + roll * 0.25
   let sx = 1, sy = 1, sz = 1
   if (kind < 1 / 3) { sy = 1 - v * 1.6; sx = 1 + v * 0.5; sz = 1 + v }
   else if (kind < 2 / 3) { sz = 1 + v * 2; sx = 1 - v * 0.6; sy = 1 - v * 0.5 }
   else { sx = 1 + v * 0.3; sy = 1 - v * 0.2; sz = 1 - v * 0.2 }
   const k = Math.cbrt(sx * sy * sz)
-  return { sx: sx / k, sy: sy / k, sz: sz / k }
+  out.sx = sx / k
+  out.sy = sy / k
+  out.sz = sz / k
+  return out
 }

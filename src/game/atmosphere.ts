@@ -68,7 +68,11 @@ THREE.ShaderChunk.fog_pars_fragment = /* glsl */ `
 THREE.ShaderChunk.fog_fragment = /* glsl */ `
 #ifdef USE_FOG
   #ifdef FOG_EXP2
-    float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+    // A clear foreground and denser low air between the city and the ridges.
+    // Use radial distance so the horizon stays put as the camera pans.
+    float bank = exp(-0.095 * max(0.0, vFogWorld.y + cameraPosition.y));
+    float optical = fogDensity * max(0.0, distance(vFogWorld, cameraPosition) - 9.0) * (0.8 + 0.48 * bank);
+    float fogFactor = 1.0 - exp(-optical * optical);
     gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
   #else
     vec3 fogRel = vFogWorld - cameraPosition;

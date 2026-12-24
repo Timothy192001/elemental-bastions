@@ -202,6 +202,8 @@ import { DUEL_CAM, liftOver, makeDuelCam, outOfPosts, punchIn, stepDuelCam, turn
 import { CAMERA, CORE_CAM, LOCK_CAM, RECENTER, coreCamSpot, wantsCoreCam, cameraFloor, lockSwing, lookAhead, makeCamFeel, recenterYaw, stepCamFeel, type CamAssist } from './camera.ts'
 import { DEFAULT_TIME, SKIES, bounceColor, sunDirection, type TimeOfDay } from './sky.ts'
 import './atmosphere.ts'
+import { battlefieldSky } from './faction-sky.ts'
+import { skyUniforms, skyMaterial, setSky } from './sky-dome.ts'
 import { setCinematic } from './cinematic.ts'
 import { runFacing } from './body-physics.ts'
 import { BOWL, footGround, heightAt, inDeepLake, inMoat, surfaceAt } from './terrain.ts'
@@ -1397,8 +1399,7 @@ export class Game {
   private sun!: THREE.DirectionalLight
   private post!: PostFX
   private sky!: THREE.Mesh
-  private skyUniforms!: Record<'uSun' | 'uHorizon' | 'uMid' | 'uZenith' | 'uGlow' | 'uCloudLit' | 'uCloudShade' | 'uGround', { value: THREE.Vector3 }> &
-    Record<'uTime' | 'uCover' | 'uHaze' | 'uCloudEdge' | 'uCloudAlpha' | 'uCloudLift', { value: number }>
+  private readonly skyUniforms = skyUniforms()
   private skyMat!: THREE.ShaderMaterial
   private hemi!: THREE.HemisphereLight
   private ambient!: THREE.AmbientLight
@@ -1598,92 +1599,7 @@ export class Game {
     this.scene.add(this.sun)
     this.scene.add(this.sun.target)
 
-    const coarseSky = window.matchMedia('(pointer: coarse)').matches
-    const v3 = () => ({ value: new THREE.Vector3() })
-    this.skyUniforms = {
-      uSun: { value: this.sunDir.clone() },
-      uTime: { value: 0 },
-      uHorizon: v3(),
-      uMid: v3(),
-      uZenith: v3(),
-      uGlow: v3(),
-      uCloudLit: v3(),
-      uCloudShade: v3(),
-      uCover: { value: 0.45 },
-      uHaze: { value: 0.25 },
-      uGround: v3(),
-      // cloud shape (sky.ts cloudEdge / cloudAlpha / cloudLift): the defaults are every sky's old look
-      uCloudEdge: { value: 0.3 },
-      uCloudAlpha: { value: 0.8 },
-      uCloudLift: { value: 0 },
-    }
-    const skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      uniforms: this.skyUniforms,
-      defines: { OCT: coarseSky ? 2 : 3 },
-      vertexShader: `varying vec3 vP; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vP = position; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      // Colours come from the time of day (sky.ts) as display values, then are turned linear so
-      // three's output step (tone mapping + sRGB) treats the sky like everything else.
-      // ENV: the copy used for reflections also darkens below the horizon (the ground).
-      fragmentShader: `
-        uniform vec3 uSun;
-        uniform float uTime;
-        uniform vec3 uGround; uniform vec3 uHorizon; uniform vec3 uMid; uniform vec3 uZenith; uniform vec3 uGlow;
-        uniform vec3 uCloudLit; uniform vec3 uCloudShade;
-        uniform float uCover; uniform float uHaze;
-        uniform float uCloudEdge; uniform float uCloudAlpha; uniform float uCloudLift;
-        varying vec3 vP;
-        float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-        float noise(vec2 p){
-          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-        }
-        float fbm(vec2 p){
-          float a = 0.5; float s = 0.0;
-          for (int i = 0; i < OCT; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; }
-          return s;
-        }
-        void main(){
-          vec3 d = normalize(vP);
-          vec3 sunD = normalize(uSun);
-          float h = d.y;
-          float sd = max(dot(d, sunD), 0.0);
-          // toward the sun the horizon band is warmer and deeper; away from it, cooler
-          float toward = 0.5 + 0.5 * dot(normalize(vec2(d.x, d.z) + 1e-5), normalize(vec2(sunD.x, sunD.z) + 1e-5));
-          vec3 horizon = mix(mix(uHorizon, uMid, 0.35), uHorizon, toward);
-          vec3 col = mix(horizon, uMid, smoothstep(-0.02, 0.28 + 0.12 * toward, h));
-          col = mix(col, uZenith, smoothstep(0.22, 0.95, h));
-          // the glow around a low sun, wide and soft, then the bright halo
-          col += uGlow * pow(sd, 6.0) * 0.12;
-          col += uGlow * pow(sd, 350.0) * 0.9;
-          if (h > 0.02) {
-            vec2 uv = d.xz / (h + 0.22) * 1.5 + vec2(uTime * 0.006, uTime * 0.002);
-            float c = fbm(uv);
-            #if OCT == 2
-            // two noise layers (phones) sum lower than three: a sky may ask for the missing layer's mean back
-            c += uCloudLift;
-            #endif
-            float lo = mix(0.72, 0.3, uCover);
-            float cover = smoothstep(lo, lo + uCloudEdge, c) * smoothstep(0.02, 0.22, h);
-            // clouds: soft, lit warm on the side facing the sun, cool and grey away from it
-            float lit = clamp(smoothstep(0.4, 0.85, c) * 0.5 + pow(sd, 3.0) * 0.8 + toward * 0.2, 0.0, 1.0);
-            vec3 cloud = mix(uCloudShade, uCloudLit, lit);
-            col = mix(col, cloud, cover * uCloudAlpha);
-          }
-          // low mist on the horizon
-          col = mix(col, mix(uHorizon, vec3(0.92), 0.4), uHaze * smoothstep(0.16, 0.0, abs(h)));
-          // the sun's disc, hidden behind a full overcast (rain)
-          col = mix(col, vec3(1.0, 0.95, 0.85), smoothstep(0.9993, 0.9998, sd) * (1.0 - smoothstep(0.85, 0.96, uCover)));
-          #ifdef ENV
-          // look plan Step 8: below the horizon the light map is the warm ground bounce (sky.ts bounceColor)
-          col = mix(col, uGround, smoothstep(0.0, -0.12, h));
-          #endif
-          gl_FragColor = vec4(pow(col, vec3(2.2)) * 1.12, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    })
+    const skyMat = skyMaterial(this.skyUniforms)
     this.skyMat = skyMat
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(360, 20, 12), skyMat)
     this.scene.add(this.sky)
@@ -2249,8 +2165,7 @@ export class Game {
     this.wfx.update(time, this.camera.position)
     // marks age with the match clock (stops in hit-stop and menus)
     this.updateTracks(this.matchTime)
-    this.sky.position.x = this.camera.position.x
-    this.sky.position.z = this.camera.position.z
+    this.sky.position.copy(this.camera.position)
     this.skyUniforms.uTime.value = time
     this.followSun()
     {
@@ -2291,23 +2206,16 @@ export class Game {
   // then the sky-made environment map is rebuilt so armour and water reflect the new sky.
   private applyTimeOfDay(id: TimeOfDay): void {
     // rain greys the chosen sky (weather.ts)
-    const look = weatherLook(SKIES[id], this.weather)
+    const map = currentMap()
+    const { faction, look: sky } = battlefieldSky(map.id, this.element, id, map.look?.time)
+    const look = weatherLook(sky, this.weather)
+    setSky(this.skyUniforms, faction, look)
+    this.wfx?.setClimate(faction, look)
     this.timeOfDay = id
     const [dx, dy, dz] = sunDirection(look)
     this.sunDir.set(dx, dy, dz)
     CITY_NIGHT.value = look.lampsOn ? 1 : windowGlow(dy)
     this.skyUniforms.uSun.value.copy(this.sunDir)
-    this.skyUniforms.uHorizon.value.fromArray(look.horizon)
-    this.skyUniforms.uMid.value.fromArray(look.mid)
-    this.skyUniforms.uZenith.value.fromArray(look.zenith)
-    this.skyUniforms.uGlow.value.fromArray(look.glow)
-    this.skyUniforms.uCloudLit.value.fromArray(look.cloudLit)
-    this.skyUniforms.uCloudShade.value.fromArray(look.cloudShade)
-    this.skyUniforms.uCover.value = look.cloudCover
-    this.skyUniforms.uHaze.value = look.haze
-    this.skyUniforms.uCloudEdge.value = look.cloudEdge ?? 0.3
-    this.skyUniforms.uCloudAlpha.value = look.cloudAlpha ?? 0.8
-    this.skyUniforms.uCloudLift.value = look.cloudLift ?? 0
     // (armour and steel mirror the arena's own ground under the horizon, not one brown for all of them)
     this.skyUniforms.uGround.value.fromArray(hueToward(bounceColor(look), this.arenaGround(), BOUNCE_LIGHT.mirror))
     this.sun.color.setHex(look.sunColor)
@@ -2329,7 +2237,7 @@ export class Game {
     ;(this.scene.background as THREE.Color).setHex(look.fogColor)
     this.baseExposure = look.exposure
     // look plan Step 24: the fighters' rim light follows the time of day
-    RIM.color.value.setRGB(...(RIM.tod[id] ?? RIM.tod.gold))
+    RIM.color.value.setRGB(...(sky === SKIES[id] ? RIM.tod[id] : sky.glow))
     // look plan Step 11: the colour grade follows the time of day and the weather (uniforms only)
     this.post?.setGrade(gradeFor(id, this.weather, currentMap().look?.grade))
     this.eyeExposure = 0
