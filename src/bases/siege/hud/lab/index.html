@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Siege HUD lab</title>
+<style>
+#lab-back{position:fixed;inset:0;background:linear-gradient(#8fc4f2 0,#d9eefb 40%,#eef7fb 46%,#a79b84 47%,#8c8069 62%,#6e6450 100%)}
+/* the siege map takes the radar's place; the other bars of the duel are not in a siege */
+#hud .ebm-minimap,#ebd-hud{display:none!important}
+</style></head>
+<body data-state="play"><div id="lab-back"></div><canvas id="view"></canvas>
+<!-- the page's own stick, pad and move buttons -->
+<script type="module" src="/tools/bend-hud-lab/lab.ts"></script>
+<script type="module" src="./lab.ts"></script></body></html>
