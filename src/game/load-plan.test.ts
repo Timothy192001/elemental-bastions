@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { BOOT_ORDER, LOAD, LOAD_TIPS, MATCH_ORDER, SHOWCASE, SHOWCASE_LENGTH, barShare, captainsFor, openingShot, pickTip, settleWaited, settled, stageShare } from './load-plan.ts'
+import { BOOT_ORDER, LOAD, LOAD_TIPS, MATCH_ORDER, barShare, captainsFor, pickTip, settleWaited, settled, stageShare } from './load-plan.ts'
 
 // the stages run up the bar in order, from near 0 to 1
 for (const [plan, order] of [[LOAD.boot, BOOT_ORDER], [LOAD.match, MATCH_ORDER]] as const) {
@@ -52,15 +52,15 @@ assert.equal(pickTip(0.9999), LOAD_TIPS[LOAD_TIPS.length - 1])
 assert.equal(pickTip(1), LOAD_TIPS[LOAD_TIPS.length - 1])
 for (const t of LOAD_TIPS) assert.ok(t.length > 10 && t.length < 120)
 
-// the film: the page's own copy of the times, its pictures and captions agree with the plan
+// Both compositions are available at first paint, with one live progress bar for the four crests.
 const { readFileSync } = (await import('node:fs' as string)) as { readFileSync(path: URL): Uint8Array }
 const page = new TextDecoder().decode(readFileSync(new URL('../../index.html', import.meta.url)))
-assert.deepEqual(JSON.parse(/var AT = (\[[^\]]*\])/.exec(page)![1]), [...SHOWCASE.map((s) => s.at), SHOWCASE_LENGTH])
-assert.deepEqual([...page.matchAll(/class="ebl-still"[^>]*src="\.\/loading\/(\w+)\.webp"/g)].map((m) => m[1]), SHOWCASE.map((s) => s.id))
-assert.equal([...page.matchAll(/<p style="--c: /g)].length, SHOWCASE.length)
-for (const s of SHOWCASE) readFileSync(new URL(`../../public/loading/${s.id}.webp`, import.meta.url))
-// it opens on the player's own element
-for (const el of ['earth', 'water', 'fire', 'air']) assert.equal(SHOWCASE.find((s) => s.at === openingShot(el))!.el, el)
-assert.equal(openingShot('nobody'), 0)
+const boot = page.slice(page.indexOf('<div id="boot"'), page.indexOf('<div id="menu"'))
+assert.equal(boot.match(/role="progressbar"/g)?.length, 1)
+assert.deepEqual([...boot.matchAll(/data-crest="(\w+)"/g)].map((m) => m[1]), ['Flame', 'Tide', 'Stone', 'Gale'])
+for (const asset of ['clash', 'clash-tall']) {
+  assert.ok(boot.includes(`./loading/${asset}.webp`))
+  readFileSync(new URL(`../../public/loading/${asset}.webp`, import.meta.url))
+}
 
 console.log('load-plan tests passed')

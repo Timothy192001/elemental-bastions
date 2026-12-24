@@ -2,6 +2,7 @@
 // screens. `game.ts` calls `city.init` once, `city.update` each frame and `city.close` when a match starts; while it is
 // open the game draws nothing, for the device has one picture to make.
 import * as THREE from 'three'
+import { baseLoad } from '../../../game/loading-screen.ts'
 import type { MotionStage } from '../../../game/motion-stage.ts'
 import { getSettings } from '../../../game/settings.ts'
 import { TIMES_OF_DAY, type TimeOfDay } from '../../city-details/lighting-atmosphere/index.ts'
@@ -80,6 +81,7 @@ class Walk {
   private busy = false
   private padStart = false
   private gone = false
+  private stopLoading?: () => void
 
   constructor(faction: FactionId, time: TimeOfDay, quality: CityQuality) {
     this.faction = faction
@@ -101,8 +103,8 @@ class Walk {
         <button data-do="build" aria-pressed="false">Build</button>
         <button type="button" data-do="time" aria-label="Time of day"></button><button type="button" data-do="base">Base menu</button></div>
       <p class="ebct-hint">${phone() ? 'Left thumb walks, right thumb looks. Walk up to a building to go in.' : 'W A S D to walk, Shift to run, drag to look. E at a building to go in.'}</p>
-      <div class="ebct-veil" role="status"><b></b><i></i><p>Lighting the braziers</p></div>`
-    for (const h of root.querySelectorAll('h2, .ebct-veil b')) h.textContent = this.world.plan.name
+      <div class="ebct-veil ebl"></div>`
+    root.querySelector('h2')!.textContent = this.world.plan.name
     const canvas = root.querySelector('canvas')!
     // (throws where there is no picture to be had: nothing is on the page yet)
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -132,12 +134,12 @@ class Walk {
 
   private async build(): Promise<void> {
     const veil = this.root.querySelector<HTMLElement>('.ebct-veil')!
-    const line = veil.querySelector('p')!
+    const load = baseLoad(veil, this.world.plan.name)
+    this.stopLoading = load.stop
     try {
       const hero = createBaseHero(this.faction, null, { stage: host?.stage })
       const whole = await this.world.build((done, what) => {
-        veil.style.setProperty('--done', String(done * 0.85))
-        line.textContent = what
+        load.update(done * 0.85, what)
         return new Promise((go) => setTimeout(go, 16))
       })
       if (!whole) return
@@ -147,7 +149,7 @@ class Walk {
         onInteract: (zoneId) => this.enter(zoneId),
       })
       this.world.onColliders = () => walker.setColliders(this.world.colliders())
-      line.textContent = 'Your hero is getting dressed'
+      load.update(0.87, 'Equipping your hero')
       const got = await hero
       if (this.gone) return void got?.dispose()
       this.hero = got
@@ -156,12 +158,13 @@ class Walk {
       this.walker = walker
       this.builder = new BuildHud(this.root, this.world, walker)
       this.step(1 / 60, false)
-      veil.style.setProperty('--done', '0.95')
-      line.textContent = 'Opening the gates'
+      load.update(0.95, 'Opening the gates')
       await this.renderer.compileAsync(this.world.scene, this.camera)
       if (this.gone) return
       this.ready = true
       this.controls.enable(true)
+      load.update(1, 'Ready')
+      load.stop()
       veil.classList.add('gone')
       const cityPoints = guidePoints(this.world.plan.layout)
       const campPoints = [
@@ -174,7 +177,7 @@ class Walk {
       console.error('city', e)
       if (this.gone) return
       this.failed = String(e)
-      line.textContent = 'The city could not be built here. Leave, and try again.'
+      load.fail()
     }
   }
 
@@ -309,6 +312,7 @@ class Walk {
   dispose(): void {
     if (this.gone) return
     this.gone = true
+    this.stopLoading?.()
     if (this.ready) host?.walk?.end()
     window.removeEventListener('keydown', this.key, true)
     window.removeEventListener('resize', this.fit)

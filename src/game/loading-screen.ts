@@ -1,7 +1,4 @@
-// The loading screen (Tim 16 Dec, see load-plan.ts): `#boot` in index.html, shown from the page's first byte and
-// again for every match start. This file only moves the bar and the lines, and opens the screen onto what is under it;
-// the showcase film and its captions run by themselves (the script beside them in index.html).
-import { BOOT_ORDER, LOAD, MATCH_ORDER, barShare, openingShot, pickTip, stageShare, type BootStage, type MatchStage } from './load-plan.ts'
+import { BOOT_ORDER, LOAD, LOAD_TIPS, MATCH_ORDER, barShare, pickTip, stageShare, type BootStage, type MatchStage } from './load-plan.ts'
 
 let shown = 0
 let up = true // the page opens with the screen up
@@ -14,29 +11,65 @@ function part(sel: string): HTMLElement | null {
   return root()?.querySelector<HTMLElement>(sel) ?? null
 }
 
-/** The film: running while the screen is up, paused while it is not. `from`: where it opens (s). */
-function film(on: boolean, from?: number): void {
-  const v = part('.ebl-film') as HTMLVideoElement | null
-  if (!v || !v.src) return
-  if (!on) return v.pause()
-  if (from !== undefined && v.readyState > 0) v.currentTime = from
-  void v.play().catch(() => {})
+function rotateTips(el: HTMLElement): () => void {
+  const tip = el.querySelector<HTMLElement>('.ebl-tip')!
+  const first = pickTip(Math.random())
+  let index = LOAD_TIPS.indexOf(first)
+  tip.textContent = first
+  const timer = window.setInterval(() => {
+    index = (index + 1) % LOAD_TIPS.length
+    tip.textContent = LOAD_TIPS[index]
+  }, 5500)
+  return () => clearInterval(timer)
 }
 
-function setBar(share: number, jump = false): void {
-  shown = jump ? share : barShare(shown, share)
-  const bar = part('.ebl-bar i')
-  if (!bar) return
+let stopTips: (() => void) | undefined
+
+function paintBar(el: HTMLElement, share: number, jump = false): void {
+  const track = el.querySelector<HTMLElement>('.ebl-bar')!
+  const bar = track.querySelector('i')!
   if (jump) bar.style.transition = 'none'
-  bar.style.transform = `scaleX(${Math.max(0.02, shown).toFixed(3)})`
+  bar.style.transform = `scaleX(${Math.max(0.02, share).toFixed(3)})`
   if (jump) {
     void bar.offsetWidth
     bar.style.transition = ''
   }
-  const pct = Math.round(Math.max(0.02, shown) * 100)
-  const text = part('.ebl-pct')
-  if (text) text.textContent = `${pct}%`
-  part('.ebl-bar')?.setAttribute('aria-valuenow', String(pct))
+  const pct = Math.round(Math.max(0.02, share) * 100)
+  el.querySelector<HTMLElement>('.ebl-pct')!.textContent = `${pct}%`
+  track.setAttribute('aria-valuenow', String(pct))
+  track.querySelectorAll('.ebl-crest').forEach((crest, i, all) => {
+    crest.classList.toggle('lit', share >= i / (all.length - 1))
+  })
+}
+
+function setBar(share: number, jump = false): void {
+  const next = jump ? share : barShare(shown, share)
+  if (!jump && shown === next) return
+  shown = next
+  const el = root()
+  if (el) paintBar(el, shown, jump)
+}
+
+/** Base construction has its own lifetime, including leaving before the gates open. */
+export function baseLoad(veil: HTMLElement, name: string) {
+  const boot = root()!
+  veil.append(...Array.from(boot.children, (child) => child.cloneNode(true)))
+  veil.querySelector('.ebl-kicker')!.textContent = 'Military Outpost'
+  veil.querySelector('.ebl-name')!.textContent = name
+  const step = veil.querySelector('.ebl-step')!
+  paintBar(veil, 0)
+  const stop = rotateTips(veil)
+  return {
+    update(share: number, line: string) {
+      paintBar(veil, share)
+      step.textContent = line + '…'
+    },
+    fail() {
+      stop()
+      step.textContent = 'Could not build the city. Leave and try again.'
+    },
+    stop,
+  }
 }
 
 function setStep(text: string): void {
@@ -71,30 +104,30 @@ const frames = (n: number) =>
     requestAnimationFrame(f)
   })
 
-/** Raise the screen for a match on `map` (`mode` above it), on a shot of the player's `element`; resolves once it covers the page (drawn twice). */
+/** Raise the screen for a match on `map` (`mode` above it), with the player's faction. Resolves once it covers the page (drawn twice). */
 export async function showMatchLoad(map: string, mode: string, element: string): Promise<void> {
   const el = root()
   if (!el) return
   up = true
   const kicker = part('.ebl-kicker')
   const name = part('.ebl-name')
-  const tip = part('.ebl-tip')
-  if (kicker) kicker.textContent = mode
+  const faction: Record<string, string> = { fire: 'Flame', earth: 'Stone', water: 'Tide', air: 'Gale' }
+  if (kicker) kicker.textContent = faction[element] ? `${mode} · ${faction[element]}` : mode
   if (name) name.textContent = map
-  if (tip) tip.textContent = pickTip(Math.random())
+  bootTip()
   setBar(0, true)
   matchStage('field')
   el.hidden = false
   void el.offsetWidth
   el.classList.remove('ebl-out', 'ebl-fly')
-  film(true, openingShot(element))
   await frames(2)
 }
 
 /** The tip line on the first load (the script has arrived by now). */
 export function bootTip(): void {
-  const tip = part('.ebl-tip')
-  if (tip && !tip.textContent) tip.textContent = pickTip(Math.random())
+  stopTips?.()
+  const el = root()
+  if (el) stopTips = rotateTips(el)
 }
 
 /** The first load's title goes over into the menu's: each word from where it stands to its place in the heading. */
@@ -144,15 +177,13 @@ export function liftLoad(fly = true): Promise<void> {
   const el = root()
   if (!el || !up) return Promise.resolve()
   up = false
+  stopTips?.()
   setBar(1)
   if (fly) flyTitle(el)
   el.classList.add('ebl-out')
   return new Promise((res) =>
     setTimeout(() => {
-      if (!up) {
-        el.hidden = true
-        film(false)
-      }
+      if (!up) el.hidden = true
       res()
     }, LOAD.fade * 1000 + 50),
   )
