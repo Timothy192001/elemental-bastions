@@ -1,0 +1,245 @@
+/* The loading veil inherits the same single-colour stamps as the progress bar. */
+.ebl .ebl-crest svg { width: 92%; }
+#menu .ebmn-signs svg { width: clamp(25px, 3.1vw, 42px); }
+#menu .ebmn-signs button[aria-pressed=true] svg,
+.ebfp-root .ebfp-card[aria-checked=true] svg {
+  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--e, var(--c)) 46%, transparent));
+}
+.ebfp-body .ebfp-cards .ebfp-card {
+  border-radius: 4px 15px;
+  background:
+    linear-gradient(90deg, transparent, var(--c), transparent) top / 100% 2px no-repeat,
+    radial-gradient(140% 52% at 50% 34%, color-mix(in srgb, var(--c) 18%, transparent), transparent),
+    var(--hud-glass);
+  box-shadow: inset 0 0 0 4px #070b1170, inset 0 0 0 5px #edba672b, 0 8px 20px #0004;
+}
+.ebfp-body .ebfp-cards .ebfp-card[aria-checked=true] {
+  box-shadow: inset 0 0 0 1px var(--c), inset 0 0 36px color-mix(in srgb, var(--c) 24%, transparent);
+}
+.ebfp-card svg[aria-hidden] { opacity: .94; }
+
+/* Carved surrounds and an unbroken focus outline on the button itself. */
+#menu :is(.ebhub-mode, .choice, .ebmn-games button) {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid #93704b;
+  border-radius: 4px 11px;
+  background: var(--hud-brush), linear-gradient(120deg, #252933, #090c13 66%);
+  box-shadow: var(--hud-rim);
+  color: var(--hud-ivory);
+  text-shadow: 0 1px 3px #000, 0 0 8px #080910;
+  --edge: var(--m, var(--c, #efbf72));
+}
+#menu :is(.ebhub-mode, .choice, .ebmn-games button)::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid #ffda8b29;
+  border-radius: 2px 8px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, #ffdc99a8, transparent) top / 86% 1px no-repeat;
+}
+.eb-art-scene {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 46%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent, black 32%);
+}
+#menu :is(.ebhub-mode, .choice, .ebmn-games button):is(:focus-visible, :hover, [aria-checked=true]) {
+  border-color: var(--edge);
+  box-shadow: inset 3px 0 var(--edge), inset 0 0 21px color-mix(in srgb, var(--edge) 24%, transparent),
+    0 0 13px color-mix(in srgb, var(--edge) 20%, transparent);
+}
+#menu button:is(:hover, :focus-visible, [aria-checked=true]) .eb-art-scene { filter: brightness(1.18); }
+@media (prefers-reduced-motion: no-preference) {
+  .eb-art-scene { transition: filter .2s, scale .32s ease-out; transform-origin: 65% 50%; }
+  #menu button:is(:hover, :focus-visible) .eb-art-scene { scale: 1.045; }
+}
+#menu :is(.ebhub-mode small, .choice .en) {
+  font: 700 10px/1.25 system-ui, sans-serif;
+  letter-spacing: .11em;
+  color: color-mix(in srgb, var(--edge) 78%, white);
+}
+#menu .ebhub-mode { padding: 5px 39% 5px 16px; gap: 2px; }
+#menu .ebhub-mode b { font-size: clamp(17px, 2.65vh, 21px); text-wrap: balance; }
+#menu .ebhub-mode span { font-size: 12px; line-height: 1.23; color: #ede3d0; }
+#menu .ebhub-mode[aria-checked=true] small::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 7px 1px 1px;
+  rotate: 45deg;
+  background: var(--m);
+  box-shadow: 0 0 7px var(--m);
+}
+#menu .ebmn-games button { padding: 5px 31% 5px 12px; }
+#menu .ebmn-games .eb-art-scene { width: 38%; }
+#menu #choices .choice { padding: 78px 11px 11px; align-content: start; }
+#choices .choice .mark { display: none; }
+#choices .choice strong { font-size: 19px; }
+#choices .choice em { font-size: 12px; line-height: 1.3; }
+#choices .choice .eb-art-scene {
+  width: 100%;
+  height: 79px;
+  mask-image: linear-gradient(black 78%, transparent);
+}
+#menu:not(.ebq-open) .panel, #end .sheet { touch-action: pan-y; }
+
+@media (min-width: 701px) and (max-height: 610px) {
+  #menu .ebhub-mode span { display: none; }
+}
+@media (max-width: 700px) and (min-height: 501px) and (max-height: 690px) {
+  #menu:not(.ebmn-on) .ebhub { grid-template-rows: auto auto minmax(0, 1fr) auto minmax(255px, 46%); }
+}
+@media (max-width: 700px), (max-height: 500px) {
+  #menu .ebhub-mode { padding: 4px 8px; align-content: end; gap: 1px; }
+  #menu .ebhub-mode .eb-art-scene {
+    width: 100%; height: 100%;
+    mask-image: linear-gradient(#000 24%, #0007 60%, #0001);
+  }
+  #menu .ebhub-mode b { font-size: 15px; }
+  #menu .ebhub-mode small {
+    justify-self: start;
+    padding: 2px 4px;
+    background: #0a0d14dc;
+    letter-spacing: .045em;
+    font-size: 10px;
+  }
+  #menu .ebhub-modes { grid-auto-rows: minmax(66px, 1fr); overflow-y: auto; touch-action: pan-y; }
+  #menu .ebmn-signs svg { width: 26px; }
+}
+@media (max-width: 700px), (max-height: 760px) {
+  #menu .ebmn-games button { padding: 4px; }
+  #menu .ebmn-games .eb-art-scene { width: 100%; mask-image: linear-gradient(#0009, #0002); }
+}
+@media (max-width: 520px) {
+  #menu #choices .choice { padding: 12px 37% 12px 12px; min-height: 96px; }
+  #choices .choice .eb-art-scene { height: 100%; width: 44%; mask-image: linear-gradient(90deg, transparent, #000 34%); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #menu #choices .choice { padding: 36px 9px 8px; }
+  #choices .choice .eb-art-scene { height: 50px; mask-image: linear-gradient(black 54%, transparent); }
+  #choices .choice strong { font-size: 16px; }
+}
+
+/* Keep the miniature in the existing structure row, including on short touch screens. */
+.ebct-root .ebct-builder .ebct-row:has(select) {
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  gap: 4px 10px;
+  padding: 5px 8px 5px 2px;
+  border-block: 1px solid #f1bf744d;
+  background: radial-gradient(ellipse at 14% 45%, #c4863938, transparent 55%), #05080e88;
+  color: #ffdfaa;
+  font-weight: 600;
+}
+.ebct-root .ebct-builder .ebct-row select { width: 100%; min-width: 0; padding-inline: 6px; }
+.ebct-root .ebct-builder .ebct-row:has(select[hidden]) span { grid-row: span 2; }
+.eb-art-model {
+  position: relative;
+  grid-row: span 2;
+  pointer-events: none;
+  background: radial-gradient(closest-side, #fff4c16b, transparent);
+}
+.eb-art-model svg { width: 100%; display: block; max-height: 84px; }
+.eb-art-model::after {
+  content: attr(data-tier);
+  position: absolute;
+  right: -3px;
+  bottom: 0;
+  color: #37220f;
+  background: var(--hud-bronze);
+  border: 1px solid #fff2c7;
+  border-radius: 2px 6px;
+  box-shadow: 0 2px 4px #000b;
+  min-width: 19px;
+  text-align: center;
+  font: bold 13px/18px Georgia, serif;
+}
+.ebct-root .ebct-builder .ebct-plots button {
+  min-width: 0;
+  padding: 1px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  font-size: 12px;
+}
+.ebct-plots button svg { width: 25px; height: 22px; pointer-events: none; }
+.ebct-root .ebct-builder small { display: block; font-size: 12px; line-height: 1.3; color: #e7d9c2; }
+.ebct-root .ebct-builder {
+  max-height: calc(100% - 92px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+}
+@media (max-width: 675px) {
+  .ebct-root .ebct-builder { max-height: calc(100% - 142px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+}
+@media (max-height: 460px) {
+  .ebct-root .ebct-builder .ebct-row:has(select) { padding-block: 1px; gap: 1px 6px; grid-template-columns: 21% minmax(0, 1fr); }
+  .eb-art-model svg { max-height: 48px; }
+  .ebct-plots button svg { height: 16px; }
+}
+
+/* Result colours follow the actual outcome independently of the player's faction. */
+#end[data-result=win] { --result: #ffcf72; }
+#end[data-result=lose] { --result: #ff7454; }
+#end[data-result] .sheet {
+  border-radius: 6px;
+  border-color: #bd935a;
+  background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--result) 20%, transparent), transparent 54%),
+    var(--hud-brush), var(--hud-glass);
+  box-shadow: inset 0 0 0 4px #080b10, inset 0 0 0 5px #deac654d, 0 16px 60px #0009;
+}
+#end .sheet::before { background: linear-gradient(90deg, transparent, var(--result), transparent); box-shadow: none; height: 2px; }
+.eb-art-corner { position: absolute; top: 8px; left: 8px; width: clamp(30px, 6vw, 56px); color: #dfb678; pointer-events: none; }
+.eb-art-corner + .eb-art-corner { left: auto; right: 8px; transform: scaleX(-1); }
+.eb-art-banner {
+  display: block;
+  margin: -6px auto 4px;
+  width: min(92%, 445px);
+  color: var(--result);
+  filter: drop-shadow(0 3px 4px #0009);
+  pointer-events: none;
+}
+#end[data-result=win] .eb-art-break, #end[data-result=lose] .eb-art-crown { display: none; }
+#end .sheet #endkicker {
+  float: none;
+  display: block;
+  margin: 0 0 4px;
+  padding: 0;
+  text-align: center;
+  background: none;
+  border: none;
+  color: var(--result);
+  letter-spacing: .24em;
+}
+#end #endtitle {
+  color: var(--result);
+  text-align: center;
+  text-wrap: balance;
+  text-shadow: 0 2px 4px #000, 0 0 22px color-mix(in srgb, var(--result) 38%, transparent);
+}
+#end #endbody { text-align: center; max-width: 54ch; margin-inline: auto; text-wrap: balance; }
+#end #endstats { border-color: #d6ae7047; background: #04080d70; }
+#end #endstats .stat { border-radius: 3px 8px; background: var(--hud-glass); box-shadow: var(--hud-rim); }
+@media (max-height: 560px) {
+  .eb-art-banner { height: 32px; margin: 0 auto; }
+}
+#ebf-count.eb-art-wave span, #hud #hint.eb-art-wave {
+  background: linear-gradient(90deg, transparent, #090c14ef 18% 82%, transparent);
+  border-block: 1px solid;
+  border-image: linear-gradient(90deg, transparent, #ffd98b, transparent) 1;
+  padding: .12em 1em;
+  color: #ffde97;
+  text-shadow: 0 2px 6px #000, 0 0 18px #ff9c3c80;
+}
+#ebf-count.eb-art-wave span { font-size: min(10vh, 10vw, 84px); }
+#hud #hint.eb-art-wave { padding-block: .55em; }
+
