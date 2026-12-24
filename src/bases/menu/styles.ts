@@ -45,8 +45,13 @@ const CSS = `
 .ebmn h1{font-size:clamp(24px,3.7vw,35px)}
 .ebmn-acts button{min-height:40px;font-size:14px}
 .ebmn-classic h2{margin:2px 0 4px}
+.ebmn-signs{margin-right:calc(max(12px,env(safe-area-inset-right)) + 106px - max(4vw,env(safe-area-inset-right)))}/* 8 px clear of the gear */
 .ebmn-signs button{min-height:35px}
 .ebmn-acts button.main{min-height:50px}
+}
+@media (max-height:500px) and (max-width:780px){
+.ebmn-signs{gap:2px}
+.ebmn-signs button{flex-direction:column;gap:0;font-size:11px}
 }
 @media (max-width:700px) and (min-height:501px){
 .ebmn{align-items:stretch;justify-content:center;padding:max(64px,calc(env(safe-area-inset-top) + 56px)) max(16px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}

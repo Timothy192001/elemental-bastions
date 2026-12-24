@@ -55,13 +55,13 @@ const CSS = `
 @media(max-width:675px){
   .ebct-top{flex-wrap:wrap;justify-content:center;padding:max(6px,env(safe-area-inset-top)) 6px 12px}
   .ebct-top>button{flex:1}
-  .ebct-views{flex:3}
-  .ebct-views button{flex:1 0 auto}
+  .ebct-views{flex:1 1 calc(100% - 92px)} /* 80 px and a gap are left for Build; labels go to two lines before anything overlaps */
+  .ebct-views button{flex:1 1 auto}
   .ebct-builder{width:min(352px,calc(100vw - 32px))}
   .ebct-builder :is(button,select){min-height:44px}
   .ebct-plots button{padding:0 5px}
   .ebct-views{order:2}
-  .ebct-top [data-do=build]{order:3}
+  .ebct-top [data-do=build]{order:3;flex:1 0 80px}
   .ebct-top::before{content:"";order:1;flex-basis:100%;height:0}
   .ebct-root .ebgd-root .ebgd-hint{top:calc(max(6px,env(safe-area-inset-top)) + 110px)}
   .ebct-root{--ebnv-top:116px}
