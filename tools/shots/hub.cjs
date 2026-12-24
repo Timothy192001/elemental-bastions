@@ -40,6 +40,7 @@ const say = (ok, what, more = '') => {
   await page.addInitScript(([el, part]) => {
     if (localStorage.getItem('eb_tutorial_seen')) return
     localStorage.setItem('eb_tutorial_seen', '1')
+    localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}')
     localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low', version: 2 }))
     localStorage.setItem('eb_hub', JSON.stringify({ mode: 'arena1', way: 'ai', el }))
     if (part !== 'menu') localStorage.setItem('eb_shop_v1', JSON.stringify({ coins: 700, shards: 30 }))

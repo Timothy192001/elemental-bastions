@@ -424,11 +424,12 @@ function ensureStyles(): void {
     }
     .ebs-settings-actions {
       display: flex;
+      flex-wrap: wrap;
       justify-content: flex-end;
       gap: 10px;
       margin-top: 12px;
     }
-    .ebs-character { margin-right: auto; }
+    .ebs-reset { margin-left: auto; }
     .ebs-action-primary {
       border-color: var(--ebs-accent, #e2b84a);
       background: color-mix(in srgb, var(--ebs-accent, #e2b84a) 20%, #14110e);
@@ -633,6 +634,12 @@ export function onSettingsChange(fn: (s: Settings) => void): () => void {
 let openDesigner: (() => void) | null = null
 export function setDesignerOpener(open: (() => void) | null): void {
   openDesigner = open
+}
+
+/** The Faction Picker's button in the panel, the same way. */
+let openFaction: (() => void) | null = null
+export function setFactionOpener(open: (() => void) | null): void {
+  openFaction = open
 }
 
 export function openSettings(opts: { accent: string; onClose?: () => void; tab?: SettingsTab }): void {
@@ -909,7 +916,7 @@ export function openSettings(opts: { accent: string; onClose?: () => void; tab?:
   actions.className = 'ebs-settings-actions'
 
   const reset = document.createElement('button')
-  reset.className = 'ebs-action'
+  reset.className = 'ebs-action ebs-reset'
   reset.type = 'button'
   reset.textContent = 'Reset to defaults'
   reset.addEventListener('click', () => {
@@ -934,6 +941,17 @@ export function openSettings(opts: { accent: string; onClose?: () => void; tab?:
       openDesigner?.()
     })
     actions.append(character)
+  }
+  if (openFaction) {
+    const faction = document.createElement('button')
+    faction.className = 'ebs-action ebs-faction'
+    faction.type = 'button'
+    faction.textContent = 'Faction'
+    faction.addEventListener('click', () => {
+      closeSettings(opts.onClose)
+      openFaction?.()
+    })
+    actions.append(faction)
   }
   actions.append(reset, done)
   panel.append(title, tabs, ...pages, actions)

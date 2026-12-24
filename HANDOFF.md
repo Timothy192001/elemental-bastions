@@ -2,7 +2,9 @@
 
 This repo is a clean baseline of the source that is live on Netlify, plus the next AI-team answers (not yet merged) under `ai-team/`. It is for Claude Code on Timothy’s Mac. Jarvis will deploy when Timothy says a batch is ready.
 
-> **Latest (23 Dec 2026, cloud session): steady frames and thumbs on phones**, on the branch `claude/stoic-bell-8qpt8x`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-steady-phones-2`.
+> **Latest (23 Dec 2026, cloud session): Elemental Bases, Stage 1 Wave 1** (faction core, stats, picker and save), on the branch `claude/eb-stage1-wave1-integration`, in a pull request to `main` (see the newest log entry). `public/sw.js` `VERSION` is `bastions-2026-12-23-steady-phones-3`.
+>
+> **Before that (23 Dec 2026, cloud session): steady frames and thumbs on phones**, on the branch `claude/stoic-bell-8qpt8x`, in a pull request to `main` (see the newest log entries). `public/sw.js` `VERSION` is `bastions-2026-12-23-steady-phones-2`.
 >
 > **Before that (23 Dec 2026, cloud session): fighters that stand in their arena**: boot-shaped contact shadows joined to the sun's own, light off the ground they stand on, small kicks of dust and dirt from the feet, robes in the grass's wind, a deeper breath at rest, on the branch `claude/sleepy-meitner-0n42i8`, in a pull request to `main` (CLAUDE.md: `contact-shadow.ts`, `arena-light.ts`, `foot-kick.ts`). `public/sw.js` `VERSION` is `bastions-2026-12-23-on-the-ground-2`.
 >
@@ -64,6 +66,9 @@ The game today is still “break the three rival cores.” The work from here is
 
 ## Progress log (newest first)
 
+- **2026-12-23 — Elemental Bases, Stage 1 Wave 1 (branch `claude/eb-stage1-wave1-integration`).** PRs 53, 54, 55 and 58 brought together under `src/bases/`; shared types only in `core/`, the picker's bars from the stat table.
+  - **First launch** opens on the Faction Picker (also for players who already have an account: nobody has a faction yet); Settings has a **Faction** button to change it. The choice is stored and changes nothing else yet: no mode, side, stat or control.
+  - `package.json` had `pretest` twice, so the first of them did not run (`hit-reactions.test.ts`, then the hub's and shop's `test:menu`); all run now. Check: `tools/shots/faction.cjs`.
 - **2026-12-23 — Steady frames and thumbs on phones (branch `claude/stoic-bell-8qpt8x`; renderer scaling, touch and HUD only).** No models, outfits, loading screen or combat timing.
   - **Frame budget** (`frame-budget.ts`, `perf.ts`): in Auto on a touch device, particles thin out within a tenth of a second of slow frames (never under 40%, the rest a little bigger); if frames stay slow for about a second the picture gets a tenth coarser, then the sun's shadows are drawn every second frame, then the picture again, down to 70%. Light, shadows, bloom and materials stay. It climbs back when frames are good, keeps what it learned for the next match, and gives the pixels back where they were not the trouble (iOS Low Power Mode, a slow processor). Low comes only after all that. No step compiles a shader.
   - **Buttons:** Block changed places with the second move, so the parry is beside Dodge and a third nearer to Punch; Jump is a little bigger. The Harmonist's element buttons no longer lie over the second move on small phones; the Surge and Storm words sit inside their buttons.

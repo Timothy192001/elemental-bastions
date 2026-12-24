@@ -57,6 +57,7 @@ const gap = (a, b) => {
   page.on('pageerror', (e) => errors.push(e.message))
   await page.addInitScript(() => {
     localStorage.setItem('eb_tutorial_seen', '1')
+    localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}') // (else the Faction Picker asks first)
     localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low', showFps: true }))
   })
   await page.goto(`http://127.0.0.1:${server.address().port}/`)

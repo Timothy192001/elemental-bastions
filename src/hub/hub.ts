@@ -95,8 +95,8 @@ let show: Showcase | null = null
 /** Is the hub on the screen with a picture of its own? Then the game has nothing to draw. */
 export const hubUp = (): boolean => up() && !!show?.ok
 const up = (): boolean => !!menu && document.body.dataset.state === 'menu' && !menu.hidden && menu.classList.contains('ebhub-on') && !menu.classList.contains('ebq-open')
-/** Something lies over it that draws by itself (the character designer, an online duel). */
-const covered = (): boolean => !!document.querySelector('#ebcd-overlay, .ebi')
+/** Something lies over it that draws by itself (the character designer, an online duel), or that hides all of it (the Faction Picker). */
+const covered = (): boolean => !!document.querySelector('#ebcd-overlay, .ebi, .ebfp-root:not([hidden])')
 /** (the pause menu and others wait in the page unseen) */
 const dialogOpen = (): boolean => [...document.querySelectorAll('[aria-modal="true"]')].some((d) => d.getClientRects().length > 0)
 

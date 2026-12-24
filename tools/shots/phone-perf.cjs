@@ -27,6 +27,7 @@ const BIG = { earth: ['seismic-slam', 'splitstone', 'mountain-spikes', 'slab-sho
   page.on('pageerror', (e) => errors.push(e.message))
   await page.addInitScript((q) => {
     localStorage.setItem('eb_tutorial_seen', '1')
+    localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}') // (else the Faction Picker asks first)
     localStorage.setItem('eb_settings', JSON.stringify({ quality: q }))
   }, env.QUALITY || 'auto')
   await page.goto(`http://127.0.0.1:${server.address().port}/`)

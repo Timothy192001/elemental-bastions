@@ -13,7 +13,7 @@ const OWN = { earth: ['Earth', 'Stone', 'Signature'], water: ['Water', 'Ice', 'S
   for (const [i, el] of [env.A || 'earth', env.B || 'water'].entries()) {
     const p = await (await b.newContext({ viewport: i ? { width: 844, height: 390 } : { width: 1280, height: 800 }, hasTouch: !!i, isMobile: !!i })).newPage()
     p.on('pageerror', (e) => say('no page error', false, e.message))
-    await p.addInitScript(() => { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low' })) })
+    await p.addInitScript(() => { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}'); localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low' })) })
     p.on('websocket', (w) => w.on('framereceived', (f) => { try { for (const e of JSON.parse(f.payload).ev || []) (p.seen ??= []).push(e) } catch {} }))
     pages.push({ p, el })
   }

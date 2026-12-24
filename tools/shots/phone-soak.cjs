@@ -17,6 +17,7 @@ const LIST = (env.MATCHES || 'trial2:tide-meadow:earth:water,trial:drowned-field
   page.on('pageerror', (e) => errors.push(e.message))
   await page.addInitScript((q) => {
     localStorage.setItem('eb_tutorial_seen', '1')
+    localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}') // (else the Faction Picker asks first)
     localStorage.setItem('eb_settings', JSON.stringify({ quality: q }))
     // what is uploaded and not given back, straight from WebGL (three.js's own count misses bone textures' owners)
     const P = WebGL2RenderingContext.prototype

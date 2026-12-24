@@ -9,7 +9,7 @@ const { chromium } = require('playwright')
     p.on('pageerror', (e) => errors.push(e.message))
     p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
     await p.addInitScript(() => {
-      localStorage.setItem('eb_tutorial_seen', '1')
+      localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}')
       localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low' }))
       localStorage.setItem('eb_account', JSON.stringify({ version: 1, id: 'eb-test0000abcd', name: 'Kenji', crest: 'water', created: '2026-12-09', xp: 700, matches: 6, wins: 4, kills: 51 }))
     })

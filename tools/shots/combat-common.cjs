@@ -36,7 +36,7 @@ async function startMatch({ map = 'bastions', mode = 'siege', element = 'earth',
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console ' + m.text().slice(0, 200)) })
   await page.addInitScript(([q, m, mo, sk, du]) => {
     try {
-      localStorage.setItem('eb_tutorial_seen', '1')
+      localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}')
       localStorage.setItem('eb_settings', JSON.stringify({ quality: q }))
       const setup = { map: m, mode: mo, teams: 'ffa' }
       if (sk) setup.difficulty = sk

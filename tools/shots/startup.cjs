@@ -9,7 +9,7 @@ const teams = process.argv[3] || 'ffa'
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   await p.addInitScript(([army, teams]) => {
-    localStorage.setItem('eb_tutorial_seen', '1')
+    localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}')
     localStorage.setItem('eb_settings', JSON.stringify({ quality: 'medium' }))
     localStorage.setItem('eb_match', JSON.stringify({ mode: 'siege', teams, army }))
     window.__long = []

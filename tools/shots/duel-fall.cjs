@@ -23,7 +23,7 @@ const server = http.createServer((req, res) => {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.addInitScript(([map, mode, foe]) => {
-    localStorage.setItem('eb_tutorial_seen', '1')
+    localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}')
     localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low' }))
     localStorage.setItem('eb_match', JSON.stringify({ map, mode, teams: 'ffa', duel: { foe, rounds: 3, standoff: false, dojo: null } }))
   }, [map, mode, process.env.FOE || 'fire'])

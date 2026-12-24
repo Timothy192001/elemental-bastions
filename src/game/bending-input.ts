@@ -367,7 +367,7 @@ function touchScreen(): boolean {
 
 /** Whether a menu or card has the keys now (the pause menu, settings, help, the account). */
 function cardOpen(): boolean {
-  return document.body.classList.contains('ebf-paused') || !!document.querySelector('#ebs-settings-overlay, #ebt-tutorial, #eba-overlay, #ebcd-overlay')
+  return document.body.classList.contains('ebf-paused') || !!document.querySelector('#ebs-settings-overlay, #ebt-tutorial, #eba-overlay, #ebcd-overlay, .ebfp-root:not([hidden])')
 }
 
 export class BendInput {

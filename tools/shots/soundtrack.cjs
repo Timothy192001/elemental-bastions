@@ -24,7 +24,7 @@ const say = (ok, what, more = '') => { if (!ok) bad++; console.log(`${ok ? 'PASS
   const page = await (await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 })).newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await page.addInitScript(() => { localStorage.setItem('eb_tutorial_seen', '1'); if (!localStorage.getItem('eb_settings')) localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low' })) })
+  await page.addInitScript(() => { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}'); if (!localStorage.getItem('eb_settings')) localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low' })) })
   const B = (f, a) => page.evaluate(f, a)
   const music = () => B(() => { const m = window.__bastions.musicInfo(); return { ...m.soundtrack, score: Object.values(m.played).reduce((a, b) => a + b, 0) } })
   const total = (m) => Object.values(m.played).reduce((a, b) => a + b, 0)

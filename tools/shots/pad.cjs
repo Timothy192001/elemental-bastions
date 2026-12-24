@@ -7,7 +7,7 @@ const label = process.argv[2] || 'x'
   const p = await b.newPage({ viewport: { width: 1280, height: 800 } })
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
-  await p.addInitScript(() => { localStorage.setItem('eb_tutorial_seen', '1') })
+  await p.addInitScript(() => { localStorage.setItem('eb_tutorial_seen', '1'); localStorage.setItem('elemental-bases-save-v1', '{"faction":"stone"}') })
   await p.goto(`http://127.0.0.1:${process.env.PORT || 47321}/`)
   await p.waitForFunction(() => window.__bastions)
   const frames = (n) => p.evaluate((n) => new Promise((r) => { let i = 0; const f = () => (++i >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f) }), n)
