@@ -96,6 +96,7 @@ import { loadBasesSave } from '../bases/factions/save/index.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
 import { progression } from '../progression/index.ts'
 import { getDesign, isPlain, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
+import { city } from '../bases/integration/city-details/index.ts'
 import { stage2, type FightEnd } from '../bases/integration/stage2/index.ts'
 import { Stage3, gateStance, madeUp, siegeMap, siegeOf, type Stage3Start } from '../bases/integration/stage3/index.ts'
 import { toElement, type FactionId } from '../bases/core/index.ts'
@@ -1980,6 +1981,7 @@ export class Game {
         return this.launch(side, setup)
       },
     })
+    city.init({ stage: this.motion, reduceMotion: () => this.reduceMotion, idle: () => this.phase === 'menu' && !this.launching })
     const strip = el<HTMLElement>('corestrip')
     for (const id of ORDER) {
       const def = ELEMENTS[id]
@@ -2075,6 +2077,13 @@ export class Game {
     }
     // the character designer covers the screen and draws by itself: the device has one picture to make, not two
     // (the controller still walks its buttons)
+    if (city.isOpen) {
+      // the walkable city draws by itself too; the controller walks its buttons only while a building's screen is open
+      city.update((now - this.last) / 1000)
+      this.last = now
+      if (stage2.isOpen) this.input.sample()
+      return
+    }
     if (designerOpen() || hubUp()) {
       this.last = now
       this.input.sample()
@@ -2474,6 +2483,7 @@ export class Game {
     if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
     closeFactionPicker() // (only a test hook gets here with it up)
     stage2.close()
+    city.close()
     const fromBase = stage2.started(this.baseEnd('left'))
     this.element = id
     this.setup = normalizeSetup(setup, id)
@@ -2841,7 +2851,7 @@ export class Game {
 
   /** Is a settings panel or help card open over the match? (The world holds still under it.) */
   private overlayOpen(): boolean {
-    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen() || factionPickerOpen() || stage2.isOpen
+    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen() || factionPickerOpen() || stage2.isOpen || city.isOpen
   }
 
   // ---------------- the character designer (character-designer.ts, gear.ts) ----------------
@@ -15581,6 +15591,7 @@ export class Game {
   private async launch(id: ElementId, setup: unknown): Promise<void> {
     if (this.launching || this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
     this.launching = true
+    city.close()
     const t0 = performance.now()
     const stages: Record<string, number> = {}
     const mark = (k: string) => (stages[k] = +((performance.now() - t0) / 1000).toFixed(2))
@@ -17372,6 +17383,15 @@ export class Game {
         /** Elemental Bases: the faction in the save, and whether the Faction Picker is up. */
         factionInfo: () => ({ faction: loadBasesSave().faction, open: factionPickerOpen() }),
         /** Elemental Bases: open the base ('base'), or one building's screen (army, blacksmith, arena, war-gate), close it, and all it holds. */
+        openCity: (faction?: Parameters<typeof city.open>[0], o?: Parameters<typeof city.open>[1]) => city.open(faction, o),
+        closeCity: () => city.close(),
+        cityInfo: () => city.info(),
+        cityView: city.view,
+        cityWarp: city.warp,
+        cityTime: city.time,
+        cityRun: city.run,
+        cityHold: city.hold,
+        cityPoints: city.points,
         openBase: (place?: string) => stage2.open(place),
         closeBase: () => stage2.close(),
         baseInfo: () => stage2.info(),
