@@ -44,7 +44,7 @@ the gaps work themselves out, and a run that is too long throws.
 ## Before this goes in the game
 
 - **Drawing cost.** `composeCityScene` merges a whole city into a few meshes with no levels of detail. Only level 1 keeps
-  within its `CITY_LIMITS`; at `low` density levels 2-5 are about 120k, 235k, 430k and 675k triangles, against 45k. The
+  within its `CITY_LIMITS`; at `low` density levels 2-5 are about 115k, 230k, 425k and 670k triangles, against 45k. The
   bigger levels need distance culling or simpler far buildings first. The data and the preview cost nothing.
 - **Garrison** is this module's own number. It is not `troopCapacity` in `economy/upgrades`, and nothing reads it yet.
 - Level 1 has the starter base's walls, but its buildings stand on spots of their own, not on `starterBaseLayout`'s seeded ones.
