@@ -1,0 +1,68 @@
+// The trading screen in a real page, through its lab (npm run dev first): PASS / FAIL. env: PORT=47321
+const { chromium } = require('playwright')
+;(async () => {
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true })
+  page.setDefaultTimeout(60000)
+  let bad = 0
+  const ok = (name, k) => { if (!k) bad++; console.log(k ? 'PASS' : 'FAIL', name) }
+  page.on('pageerror', (e) => ok(`no errors: ${e.message}`, false))
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 47321}/src/bases/city-expansion/marketplace/lab/?faction=stone&nobody&low`)
+  await page.waitForFunction(() => window.lab)
+  const T = 1700000000000
+  await page.evaluate((t) => { window.lab.setClock(t); window.lab.hold(true) }, T)
+  const on = () => page.evaluate(() => window.lab.market.ui.isOpen)
+  const purse = () => page.evaluate(() => window.lab.wallet)
+  const say = () => page.textContent('.ebmk-say')
+  const tab = (name) => page.click(`.ebmk-tabs button:has-text("${name}")`)
+
+  ok('an unknown place opens nothing', !(await page.evaluate(() => window.lab.market.interact('forge'))) && !(await on()))
+  ok('the walker\'s place opens its merchant', await page.evaluate(() => window.lab.market.interact('market-alchemist')) && (await page.textContent('.ebmk-title h2')) === 'Alchemist')
+  ok('the keyboard is inside', await page.evaluate(() => !!document.activeElement.closest('.ebmk-root')))
+  const before = await purse()
+  await page.click('.ebmk-do')
+  const after = await purse()
+  ok('a vial costs gold and gives essence', after.gold < before.gold && after.essence === before.essence + 10)
+  await page.click('.ebmk-most')
+  await page.click('.ebmk-do')
+  ok('the most that can be had is had', (await page.textContent('.ebmk-ware[aria-pressed=true]')).match(/sold out|0 left/i) && await page.isDisabled('.ebmk-do'))
+
+  await tab('Banner Weaver')
+  const shards = (await purse()).shards, gold = (await purse()).gold
+  await page.click('.ebmk-do')
+  ok('a banner costs Shards only', (await purse()).shards === shards - 6 && (await purse()).gold === gold && (await page.evaluate(() => window.lab.state.banners.length)) === 1)
+  const hung = () => page.evaluate(() => window.lab.state.hung)
+  const was = await hung()
+  await page.click('.ebmk-do')
+  ok('its button hangs it over the gate, or takes it down', (await hung()) !== was)
+
+  await tab('Trade Post')
+  await page.click('.ebmk-ware:has-text("Timber")')
+  await page.click('.ebmk-do')
+  await page.click('.ebmk-ways button:has-text("Sell")')
+  const g = (await purse()).gold
+  await page.click('.ebmk-do')
+  ok('what was bought can be sold', (await purse()).gold > g && !(await page.evaluate(() => window.lab.state.pack.timber)))
+
+  await tab('Your pack')
+  ok('the last trades are listed', (await page.locator('.ebmk-ledger tr').count()) >= 5)
+  await page.focus('.ebmk-tabs [aria-selected=true]')
+  await page.keyboard.press('ArrowRight')
+  ok('arrows go round the tabs', (await page.textContent('.ebmk-title h2')) === 'Quartermaster')
+  for (let i = 0; i < 30; i++) await page.keyboard.press('Tab')
+  ok('Tab stays inside', await page.evaluate(() => !!document.activeElement.closest('.ebmk-root')))
+
+  const cycle = await page.evaluate(() => window.lab.state.cycle)
+  await page.evaluate((t) => { window.lab.setClock(t); for (let i = 0; i < 40; i++) window.lab.market.update(1 / 30) }, T + 6 * 3600e3)
+  ok('it restocks while open', await page.evaluate(() => /Restock in/.test(document.querySelector('.ebmk-title p').textContent)) && !!(await say()) && (await page.locator('.ebmk-ware').count()) >= 4)
+  await page.click('.ebmk-do')
+  ok('and trades on the new shelves', (await page.evaluate(() => window.lab.state.cycle)) > cycle)
+  await page.keyboard.press('Escape')
+  ok('Escape leaves', !(await on()))
+  ok('and keys go back to the game', await page.evaluate(() => { let got = 0; const f = () => { got++ }; addEventListener('keydown', f); dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' })); removeEventListener('keydown', f); return got === 1 }))
+  await page.evaluate(() => { window.lab.market.openMerchant('broker'); window.lab.market.dispose() })
+  ok('nothing is left when the market goes', (await page.locator('.ebmk-root').count()) === 0 && (await page.evaluate(() => window.lab.info().surfaces)) === 0)
+  await browser.close()
+  console.log(bad ? `${bad} FAILED` : 'all passed')
+  process.exit(bad ? 1 : 0)
+})()
