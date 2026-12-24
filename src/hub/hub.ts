@@ -68,7 +68,8 @@ const CSS = `
 .ebhub{grid-template-columns:minmax(0,1fr) minmax(330px,43%);gap:4px 12px;padding-top:max(8px,env(safe-area-inset-top));padding-bottom:max(8px,env(safe-area-inset-bottom))}
 .ebhub-head .kicker{display:none}.ebhub-head h1{font-size:24px}
 .ebhub-stage{margin:-40px 0 -4px}
-.ebhub-els{position:absolute;left:max(22px,env(safe-area-inset-left));bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px);flex-direction:column}.ebhub-els button{padding:6px 9px;text-align:left}
+.ebhub-foot{position:relative}
+.ebhub-els{position:absolute;left:0;bottom:calc(100% + 6px);display:grid;grid-template-columns:1fr 1fr}.ebhub-els button{padding:6px 9px;text-align:left}
 .ebhub-foot>button{flex:1;padding:6px 9px;font-size:13px}
 .ebhub-side{gap:5px}
 .ebhub-modes{grid-template-columns:1fr 1fr;gap:6px}

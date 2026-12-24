@@ -101,6 +101,8 @@ import { stage2, type FightEnd } from '../bases/integration/stage2/index.ts'
 import { Stage3, gateStance, madeUp, siegeMap, siegeOf, type Stage3Start } from '../bases/integration/stage3/index.ts'
 import { stage4 } from '../bases/integration/stage4/index.ts'
 import { stage5 } from '../bases/integration/stage5/index.ts'
+import { features } from '../features/registry.ts'
+import type { FeatureContext } from '../features/types.ts'
 import { toElement, type FactionId } from '../bases/core/index.ts'
 import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
 import { gearInfo, wearGear } from './gear.ts'
@@ -1856,6 +1858,7 @@ export class Game {
     document.body.dataset.state = 'menu'
     addSettingsButton()
     addHelpButton()
+    features.mount(this.featureContext())
     // Tim 16 Dec (loading screen): the field's shaders compile in the background before its first frame; that
     // frame used to compile them all at once and froze the page for seconds (12.6 s of a boot here)
     void this.compileQuiet()
@@ -2062,6 +2065,7 @@ export class Game {
     stage2.update((now - this.last) / 1000)
     stage4.update((now - this.last) / 1000)
     stage5.update((now - this.last) / 1000)
+    features.update((now - this.last) / 1000)
     // test hook filmLook: frames are stepped and drawn one by one by the capture (trailer.cjs) instead
     if (this.filmHold) {
       this.last = now
@@ -16529,6 +16533,31 @@ export class Game {
       if (!hud.parentElement) document.body.append(hud)
     } else if (hud.parentElement) {
       hud.remove()
+    }
+  }
+
+  /** What the feature plugins (src/features) see of the game. */
+  private featureContext(): FeatureContext {
+    const self = this
+    return {
+      scene: this.scene,
+      camera: this.camera,
+      renderer: this.renderer,
+      hud: this.hud,
+      get phase() { return self.phase },
+      get mode() { return city.isOpen ? 'city' : stage5.isOpen ? 'visit' : stage2.isOpen ? 'base' : self.phase === 'menu' ? 'menu' : self.mode.id },
+      get element() { return self.element },
+      get paused() { return self.paused },
+      player() {
+        const p = self.player()
+        return p ? { x: p.x, y: p.mv.y, z: p.z, yaw: p.yaw, hp: p.hp, maxHp: p.maxHp } : null
+      },
+      hook<T>(name: string, ...args: unknown[]): T {
+        const hooks = (window as unknown as { __bastions: Record<string, unknown> }).__bastions
+        const f = hooks[name]
+        if (typeof f !== 'function') throw new Error(`no hook ${name}`)
+        return f.apply(hooks, args) as T
+      },
     }
   }
 
