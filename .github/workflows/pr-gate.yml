@@ -1,0 +1,47 @@
+name: PR gate
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - name: Build
+        id: build
+        run: npm run build
+      - run: npm test
+        timeout-minutes: 15
+
+      - name: Install Playwright
+        id: playwright
+        if: always() && !cancelled() && steps.build.outcome == 'success'
+        timeout-minutes: 5
+        run: npm install --no-save --no-package-lock playwright@1 && npx playwright install --with-deps chromium
+
+      - name: Capture visual QA
+        if: always() && !cancelled() && steps.playwright.outcome == 'success'
+        timeout-minutes: 15
+        continue-on-error: true
+        run: node tools/visual-critic/capture.mjs --out visual-critic-out
+
+      - name: Upload visual QA
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-critic-out
+          path: visual-critic-out
+          if-no-files-found: warn
