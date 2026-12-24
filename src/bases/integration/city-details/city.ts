@@ -1,19 +1,22 @@
-// The city in three.js: the ten modules built one after the other on the plan (plan.ts), updated and freed together.
+// Both views share the courtyard, outer quarter, lighting, sky, hero and controls.
 import * as THREE from 'three'
 import { createCityLandmarksSystem, type CityLandmarks } from '../../city-details/banners-emblems-water/index.ts'
 import { composeCityScene, type CityScene } from '../../city-details/district-composer/index.ts'
 import { createCityFloraSystem, type CityFloraSystem } from '../../city-details/flora-foliage/index.ts'
-import { createCityGroundLayout, type CityGround } from '../../city-details/ground-cobbles-paths/index.ts'
 import { createCityAtmosphere, fixtureCircles, type CityAtmosphere, type TimeOfDay } from '../../city-details/lighting-atmosphere/index.ts'
 import { createLivingCitizensSystem, type LivingCitizensSystem } from '../../city-details/living-citizens/index.ts'
 import { createDistrict, disposeBuildingAssets, type BuildingDistrict } from '../../city-details/modular-buildings/index.ts'
 import { StreetPropCluster, StreetPropLibrary, propColliders } from '../../city-details/street-props/index.ts'
-import { createCityThemeKit, disposeThemeKit } from '../../city-details/theme-kits/index.ts'
+import { createCityThemeKit, disposeThemeKit, type CityThemeKit } from '../../city-details/theme-kits/index.ts'
 import { buildCityPerimeter, disposeFortressMaterials, perimeterFromLayout, walkerBoxes, type CityPerimeter } from '../../city-details/walls-gates-towers/index.ts'
 import type { FactionId } from '../../core/index.ts'
-import type { BaseCollider, PolyCollider } from '../../walker/index.ts'
+import { buildShapes, pushOut, WALKER, type BaseCollider, type PolyCollider } from '../../walker/index.ts'
+import { zoneOf, type Point } from '../../layout/index.ts'
+import { courtyard } from './courtyard.ts'
+import { construct, drillAndForge, highCity, market, Mason } from './architecture.ts'
+import { plots, settlementStore, spawn, footprint, type Building } from './construction.ts'
 import { buildYardPieces } from './pieces.ts'
-import { CITY_QUALITY, OUTER, outerQuarter, planCityDetails, type CityPlanFull, type CityQuality } from './plan.ts'
+import { CITY_QUALITY, outpostLots, outpostWaypoints, outerQuarter, planCityDetails, type CityPlanFull, type CityQuality } from './plan.ts'
 import { CitySky } from './sky.ts'
 
 export interface CityWorldOptions {
@@ -42,26 +45,39 @@ const wide = (area: readonly { x: number; z: number }[]): boolean => {
   return Math.hypot(b.x - a.x, b.z - a.z) * Math.hypot(c.x - b.x, c.z - b.z) > 16
 }
 
+export type BaseView = 'outpost' | 'city'
+
+interface District {
+  root: THREE.Group
+  walls: CityPerimeter
+  houses: BuildingDistrict
+  props: StreetPropCluster
+  citizens: LivingCitizensSystem
+  landmarks: CityLandmarks
+  solids: BaseCollider[]
+}
+
 export class CityWorld {
   readonly scene = new THREE.Scene()
   readonly plan: CityPlanFull
   readonly quality: CityQuality
-  /** Told when the gate has opened or shut: the walls' solids are others then. */
+  /** The same walker receives a fresh footprint list on a build, a view change or a gate transition. */
   onColliders: (() => void) | null = null
   private readonly o: CityWorldOptions
   private sky!: CitySky
-  private ground!: CityGround
-  private walls!: CityPerimeter
-  private houses!: BuildingDistrict
+  private kit!: CityThemeKit
   private library!: StreetPropLibrary
-  private props!: StreetPropCluster
   private flora!: CityFloraSystem
   private air!: CityAtmosphere
-  private landmarks!: CityLandmarks
-  private citizens!: LivingCitizensSystem
+  private readonly districts = {} as Record<BaseView, District>
+  private current: BaseView = 'outpost'
+  private readonly built = new Map<number, ReturnType<typeof construct>>()
+  readonly settlement: ReturnType<typeof settlementStore>
+  get view(): BaseView { return this.current }
+  private get active() { return this.districts[this.current] }
   private outer!: CityScene
   private readonly undo: (() => void)[] = []
-  private still: BaseCollider[] = []
+  private readonly still: BaseCollider[] = []
   private time = 0
   private gate = 0
   private night = -1
@@ -71,6 +87,7 @@ export class CityWorld {
   constructor(o: CityWorldOptions) {
     this.o = o
     this.quality = o.quality
+    this.settlement = settlementStore(o.faction)
     this.plan = planCityDetails(o.faction, o.seed)
   }
 
@@ -78,76 +95,66 @@ export class CityWorld {
   async build(rest: (done: number, what: string) => Promise<void>): Promise<boolean> {
     const { faction, seed, quality, time } = this.o
     const q = CITY_QUALITY[quality]
-    const { layout, heightAt } = this.plan
+    const { layout } = this.plan
     const { scene, undo } = this
     const keep = <T>(made: T, object: THREE.Object3D | null, off: () => void): T => {
       if (object) scene.add(object)
       undo.push(off)
       return made
     }
+    let floor: ReturnType<typeof courtyard>
     const steps: [string, () => void | Promise<void>][] = [
       // first, for it settles how many lights there are and which fog
       ['Lighting the braziers', () => {
         const air = (this.air = createCityAtmosphere(scene, { faction, seed, quality, time, shadows: q.shadows, places: this.plan.places }))
         undo.push(() => air.dispose())
+        const sun = air.root.getObjectByName('city-sun')
+        if (q.shadows && sun instanceof THREE.DirectionalLight) sun.shadow.mapSize.setScalar(2048)
         const sky = new CitySky(faction, seed)
         this.sky = keep(sky, sky.group, () => sky.dispose())
       }],
       ['Cutting the stone', async () => {
-        const kit = createCityThemeKit({ faction, seed, textureSize: q.kit })
+        const kit = this.kit = createCityThemeKit({ faction, seed, textureSize: q.kit })
         undo.push(() => disposeThemeKit(kit))
-        await kit.warm(['masonry', 'timber', 'paver', 'metal', 'cloth'])
+        await kit.warm()
         if (this.gone) return
         const yards = buildYardPieces(layout, kit, q.shadows)
         keep(yards, yards, () => {
           for (const m of yards.children) (m as THREE.Mesh).geometry.dispose()
         })
       }],
-      ['Paving the streets', () => {
-        const ground = (this.ground = createCityGroundLayout(faction, seed, { layout, quality, shadows: q.shadows }))
-        keep(ground, ground.group, () => ground.dispose())
-      }],
-      ['Raising the walls', () => {
-        const walls = (this.walls = buildCityPerimeter(perimeterFromLayout(layout, { detail: quality === 'low' ? 'lite' : 'full', textureSize: q.walls })))
-        walls.setPortcullis(0) // (raised)
-        walls.setOpen(0)
-        keep(walls, walls.group, () => {
-          walls.dispose()
+      ['Packing the courtyard', () => {
+        floor = courtyard(layout, this.kit)
+        keep(floor, floor.root, floor.dispose)
+        const yard = new Mason()
+        drillAndForge(yard, zoneOf(layout, 'training-ground').centre, this.plan.places.fires.find((p) => p.kind === 'hearth')!)
+        const pieces = yard.finish(this.kit, q.shadows)
+        this.still.push(...pieces.solids)
+        keep(pieces, pieces.root, pieces.dispose)
+        this.library = new StreetPropLibrary({ theme: faction, seed, textureSize: q.props })
+        undo.push(() => {
+          this.library.dispose()
           disposeFortressMaterials()
-        })
-      }],
-      ['Building the houses', () => {
-        const houses = (this.houses = createDistrict({ faction, seed, lots: this.plan.lots, ranges: q.ranges }))
-        keep(houses, houses, () => {
-          houses.dispose()
           disposeBuildingAssets()
         })
       }],
-      ['Setting out the market', () => {
-        const library = (this.library = new StreetPropLibrary({ theme: faction, seed, textureSize: q.props }))
-        const props = (this.props = new StreetPropCluster({ library, placements: this.plan.props, shadows: q.shadows }))
-        keep(props, props.group, () => {
-          props.dispose()
-          library.dispose()
-        })
+      ['Raising the garrison', () => {
+        this.districts.outpost = this.makeDistrict('outpost')
+        this.settlement.buildings.forEach((b, i) => { if (b) this.replace(i, b) })
+      }],
+      ['Raising the citadel', () => {
+        this.districts.city = this.makeDistrict('city')
+        this.districts.city.root.add(floor.plaza)
       }],
       ['Planting the trees', () => {
-        const flora = (this.flora = createCityFloraSystem({ faction, seed, detail: quality, site: this.plan.site, groundAt: heightAt, shadows: q.shadows }))
-        keep(flora, flora.group, () => flora.dispose())
-      }],
-      ['Hanging the banners', () => {
-        const landmarks = (this.landmarks = createCityLandmarksSystem({ faction, seed, detail: quality }, { layout, placements: this.plan.landmarks }))
-        keep(landmarks, landmarks.object, () => landmarks.dispose())
+        const flora = this.flora = createCityFloraSystem({ faction, seed, detail: quality, site: this.plan.site, groundAt: this.plan.heightAt, shadows: q.shadows })
+        this.districts.city.root.add(flora.group)
+        this.districts.city.solids.push(...flora.colliders.map((c) => circle(c.x, c.z, c.r, c.kind === 'tree' ? 1.2 : 0.8)))
+        undo.push(() => flora.dispose())
       }],
       ['Opening the outer quarter', () => {
         const outer = (this.outer = composeCityScene(outerQuarter(faction, seed, quality)))
         keep(outer, outer.group, () => outer.dispose())
-      }],
-      ['Waking the townsfolk', () => {
-        const citizens = (this.citizens = createLivingCitizensSystem({
-          faction, seed, maxCount: q.people, waypoints: this.plan.waypoints, quality: quality === 'low' ? 'low' : 'high', groundAt: heightAt, castShadow: q.shadows,
-        }))
-        keep(citizens, citizens.group, () => citizens.dispose())
       }],
     ]
     for (const [i, [what, make]] of steps.entries()) {
@@ -156,26 +163,141 @@ export class CityWorld {
       await make()
       if (this.gone) return false
     }
-    this.still = [
-      ...this.ground.solids.map((s) => poly(s.area, s.height)),
-      ...this.houses.buildings.flatMap((b) => b.solids.map((s) => poly(s.area, Math.max(s.height, wide(s.area) ? 8 : 0)))),
-      ...propColliders(this.plan.props),
-      ...this.landmarks.colliders,
-      ...fixtureCircles(this.plan.places).map((c) => circle(c.x, c.z, c.r, 2)),
-      ...this.flora.colliders.map((c) => circle(c.x, c.z, c.r, c.kind === 'tree' ? 1.2 : 0.8)),
+    this.still.push(
+      ...fixtureCircles(this.plan.places).map((c) => c.id === 'forge-hearth' ? footprint(c, 1.6, 2.14, 5.7) : circle(c.x, c.z, c.r, 2)),
       ...layout.solids.filter((s) => s.id.startsWith('rail') || s.id.startsWith('dummy')).map((s) => poly(s.area, s.height)),
       ...this.outer.colliders.filter((c) => c.minY < 2.4).map((c): BaseCollider => ({ kind: 'box', minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ, height: c.maxY })),
-    ]
+    )
     await rest(1, 'Opening the gates')
     return !this.gone
   }
 
-  /** What stops a walker now. */
-  colliders(): BaseCollider[] {
-    return [...this.still, ...walkerBoxes(this.walls.colliders)]
+  private makeDistrict(view: BaseView): District {
+    const giant = view === 'city'
+    const { faction, seed, quality } = this.o
+    const { layout, landmarks: flags } = this.plan
+    const q = CITY_QUALITY[quality]
+    const root = new THREE.Group()
+    root.name = view
+    root.visible = !giant
+    this.scene.add(root)
+    const walls = buildCityPerimeter(perimeterFromLayout(layout, {
+      height: giant ? 9 : 5, watchtowers: giant ? 3 : 1, stairs: false,
+      damageTier: giant ? 'fortified' : 'intact', textureSize: q.walls,
+      detail: quality === 'low' || !giant ? 'lite' : 'full',
+    }))
+    this.undo.push(() => walls.dispose())
+    walls.setPortcullis(0)
+    walls.setOpen(0)
+    const houses = createDistrict({ faction, seed, lots: giant ? this.plan.lots : outpostLots(this.plan), ranges: q.ranges })
+    this.undo.push(() => houses.dispose())
+    const mason = new Mason()
+    if (giant) highCity(mason)
+    const placements = giant ? this.plan.props : [
+      ...market(mason, Math.sign(zoneOf(layout, 'marketplace').centre.x)),
+      ...this.plan.props.filter((p) => ['anvil', 'quench-trough', 'weapon-rack', 'armor-rack', 'bench'].includes(p.kind) && p.z < 17),
+    ]
+    // The upper wards are outside the walls. Casting from these distant roofs would shade the entire plaza.
+    const architecture = mason.finish(this.kit, !giant && q.shadows)
+    this.undo.push(architecture.dispose)
+    const props = new StreetPropCluster({ library: this.library, placements, near: quality === 'low' ? 11 : 20, shadows: q.shadows })
+    this.undo.push(() => props.dispose())
+    const yard = zoneOf(layout, 'training-ground').centre
+    const war = [
+      ...flags.war.filter((p) => giant || Math.abs(p.z) > 15),
+      { x: yard.x, z: yard.z + 7.5 },
+      { x: yard.x - Math.sign(yard.x) * 6, z: yard.z + 7.5 },
+    ]
+    const landmarks = createCityLandmarksSystem({ faction, seed, detail: quality }, {
+      layout,
+      placements: giant ? {
+        ...flags, war,
+        // Keep the sightline from the gate to the keep open. Leave the swags over the market.
+        buntings: flags.buntings.filter((s) => s.posts),
+        pennants: flags.pennants.filter((s) => s.z < 0 || s.z > 22),
+      } : { war, centerpiece: null, guardians: [], pennants: [], buntings: [] },
+    })
+    this.undo.push(() => landmarks.dispose())
+    const citizens = createLivingCitizensSystem({
+      faction, seed, maxCount: giant ? q.people : 9, waypoints: giant ? this.plan.waypoints : outpostWaypoints(this.plan),
+      quality: quality === 'low' ? 'low' : 'high', castShadow: q.shadows,
+    })
+    this.undo.push(() => citizens.dispose())
+    root.add(walls.group, houses, props.group, architecture.root, landmarks.object, citizens.group)
+    // Elevated supplies already sit on a solid platform.
+    const solids = [
+      ...architecture.solids, ...propColliders(placements.filter((p) => !p.y)), ...landmarks.colliders,
+      ...houses.buildings.flatMap((b) => b.solids.map((s) => poly(s.area, Math.max(s.height, wide(s.area) ? 8 : 0)))),
+    ]
+    return { root, walls, houses, props, citizens, landmarks, solids }
   }
 
-  groundAt = (x: number, z: number): number => (z > OUTER.z - OUTER.halfDepth ? 0 : this.plan.heightAt(x, z))
+  switchView(next: BaseView, player: Point): void {
+    if (next === this.current) return
+    this.active.root.visible = false
+    this.current = next
+    this.active.root.visible = true
+    this.active.walls.setOpen(this.gate * this.gate * (3 - 2 * this.gate))
+    const at = this.clearSpot(player)
+    player.x = at.x
+    player.z = at.z
+    this.onColliders?.()
+  }
+
+  /** A new wall can cover the player's old position. At compound corners the normal
+   *  slide solver can alternate between two solids, so search outward for clear ground. */
+  private clearSpot(player: Point): Point {
+    const shapes = buildShapes(this.colliders())
+    const { x, z } = player
+    const direct = pushOut(shapes, x, z, WALKER.radius)
+    if (direct.free) return direct
+    const inward = Math.atan2(-x, -z)
+    for (let r = 0.5; r <= 12; r += 0.5) {
+      for (let i = 0; i < 32; i++) {
+        const a = inward + i * Math.PI / 16
+        const px = x + r * Math.sin(a), pz = z + r * Math.cos(a)
+        const at = pushOut(shapes, px, pz, WALKER.radius + 0.1)
+        if (at.free && at.x === px && at.z === pz) return at
+      }
+    }
+    return spawn
+  }
+
+  private replace(index: number, b: Building | null, player?: Point): boolean {
+    const next = b && construct(plots[index], b, this.kit, this.library)
+    if (next && player) {
+      const shapes = buildShapes(next.solids)
+      const occupied = (p: Point, radius: number) => {
+        const at = pushOut(shapes, p.x, p.z, radius)
+        return at.x !== p.x || at.z !== p.z
+      }
+      if (occupied(player, WALKER.radius) || this.people().some((p) => occupied(p, p.radius))) {
+        next.dispose()
+        return false
+      }
+    }
+    this.built.get(index)?.dispose()
+    this.built.delete(index)
+    if (next) {
+      this.built.set(index, next)
+      this.districts.outpost.root.add(next.root)
+    }
+    this.settlement.buildings[index] = b
+    this.onColliders?.()
+    return true
+  }
+
+  place(index: number, b: Building | null, player: Point): string {
+    if (this.current !== 'outpost' || !plots[index]) return 'Select an outpost plot.'
+    if (!this.replace(index, b, player)) return 'Clear the plot before building.'
+    if (!this.settlement.save()) return 'Local storage unavailable. Changes last for this visit.'
+    return b ? (b.level === 1 ? 'Built' : 'Upgraded') : 'Plot cleared'
+  }
+
+  colliders(): BaseCollider[] {
+    const built = this.current === 'outpost' ? [...this.built.values()].flatMap((b) => b.solids) : []
+    return [...this.still, ...this.active.solids, ...built, ...walkerBoxes(this.active.walls.colliders)]
+  }
 
   setTime(time: TimeOfDay, seconds = 4): void {
     this.air.setTimeOfDay(time, seconds)
@@ -199,40 +321,51 @@ export class CityWorld {
     const night = Math.round(Math.min(1, look.lamps) * 20) / 20
     if (night !== this.night) {
       this.night = night
-      this.houses.setNight(night)
+      for (const district of Object.values(this.districts)) district.houses.setNight(night)
       this.library.setGlow(0.5 + night)
     }
+    const { walls, houses, citizens, landmarks, props } = this.active
     // the War Gate opens for whoever comes near it, from either side
     const want = Math.hypot(player.x, player.z - 41.5) < GATE.near ? 1 : 0
     if (want !== this.gate) {
+      const wasOpen = this.gateOpen
       const step = dt / GATE.seconds
       this.gate = want > this.gate ? Math.min(1, this.gate + step) : Math.max(0, this.gate - step)
       // (nobody is shut in the arch)
-      this.walls.setOpen(this.gate * this.gate * (3 - 2 * this.gate))
-      this.onColliders?.()
+      walls.setOpen(this.gate * this.gate * (3 - 2 * this.gate))
+      if (wasOpen !== this.gateOpen) this.onColliders?.()
     }
-    this.ground.update(dt)
-    this.walls.update(this.time)
-    this.houses.update(eye)
-    this.props.update(this.time, camera)
-    this.flora.update(dt, look.wind * 0.6)
-    this.landmarks.update(dt)
-    this.citizens.update(dt, player)
+    walls.update(this.time)
+    houses.update(eye)
+    props.update(this.time, camera)
+    if (this.current === 'city') this.flora.update(dt, look.wind * 0.6)
+    landmarks.update(dt)
+    citizens.update(dt, player)
     this.outer.update(dt)
   }
 
-  info(): { gate: number; citizens: number; colliders: number } {
-    return { gate: this.gate, citizens: this.citizens?.citizens.length ?? 0, colliders: this.still.length }
+  private get gateOpen() {
+    // A closed gate is one solid. An open gate has a solid at each side.
+    let leaves = 0
+    for (const c of this.active.walls.colliders) if (c.kind === 'door' && c.solid) leaves++
+    return leaves === 2
+  }
+
+  info() {
+    return { view: this.current, gate: this.gate, citizens: this.active?.citizens.citizens.length ?? 0,
+      colliders: this.active ? this.colliders().length : 0, plots: this.settlement.buildings }
   }
 
   /** Circles of the people about: they move, so the walker steps round them by itself. */
   people(): ReturnType<LivingCitizensSystem['colliders']> {
-    return this.citizens.colliders()
+    return this.active.citizens.colliders()
   }
 
   dispose(): void {
     if (this.gone) return
     this.gone = true
+    for (const b of this.built.values()) b.dispose()
+    this.built.clear()
     for (const off of this.undo.reverse()) off()
     this.undo.length = 0
     this.scene.environment = null
