@@ -83,7 +83,7 @@ export class Finishes {
     const materials = new Set(cap.lod.parts().map(({ mesh }) => mesh.material))
     for (const m of materials) {
       if (!(m instanceof THREE.MeshStandardMaterial)) continue
-      if (m.name === 'skin') {
+      if (m.name === 'skin' && !m.userData.heroSkin) {
         m.metalness = 0
         m.roughness = 0.87
         m.roughnessMap = null

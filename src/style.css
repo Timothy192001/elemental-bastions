@@ -873,3 +873,192 @@ body.eb-siege #ebf-call { top: 25%; font-size: clamp(16px, 3.2vh, 24px); }
 /* on a phone: between the squad cards and the clock; the start card would lie over the squads */
 body.eb-siege.eb-phone #ebx-brief { display: none !important; }
 body.eb-siege.eb-phone.ebe-open #ebf-call { left: calc(258px + env(safe-area-inset-left)); width: calc(100% - 510px - env(safe-area-inset-left) - env(safe-area-inset-right)); top: calc(48px + env(safe-area-inset-top)); padding: 0; font-size: 15px; line-height: 1.25; }
+
+/* Bastion metalwork. Keep the bevels inside the existing controls and hit areas. */
+:root {
+  --hud-edge: #b9935f;
+  --hud-ivory: #fff2d7;
+  --hud-glass: linear-gradient(155deg, #2a3039ef, #11141bf2 46%, #080b10ed);
+  --hud-brush: repeating-linear-gradient(175deg, #fff1bd08 0 1px, transparent 1px 4px);
+  --hud-bronze: var(--hud-brush), linear-gradient(#ffe8b0, #e6bb75 48%, #c8934e 51%, #efc681);
+  --hud-rim: inset 0 1px #fff3ca38, inset 0 -2px #0007, inset 0 0 0 3px #07090d55,
+    0 2px 6px #03050877;
+}
+#hud #vitals, #hud #ebb-target, #ebe-hud :is(.ebe-group:not(.lit), .ebe-stam),
+#hud .chip, body.eb-phone[data-state='play'] #hud #ebx-brief.show {
+  background: var(--hud-glass);
+  border-radius: 5px 12px;
+  border-color: #bd996c96;
+  color: var(--hud-ivory);
+  box-shadow: var(--hud-rim);
+}
+#hud .chip.mine { border-color: #ffe092; box-shadow: inset 0 0 0 1px #ffe092; }
+#hud .chip.ally { border-color: #fff; }
+#hud #vitals {
+  border-left: 3px solid var(--hud-edge);
+  font-family: system-ui, sans-serif;
+  text-shadow: 0 1px 2px #000;
+}
+#hud #vitals .vigor span { font-weight: 700; color: var(--hud-ivory); }
+#hud #hptext { font-style: normal; font-weight: 750; color: #fff; }
+#hud :is(#vitals .bar, .ebd-hp, .ebb-hp), #ebe-hud .ebe-stam div {
+  border-radius: 2px;
+  background: #07090e;
+  box-shadow: 0 0 0 1px #dfbb773d, inset 0 1px 3px #000;
+}
+#hud #vitals .vigor .bar { height: 10px; }
+#hud #vitals .art .bar { height: 6px; }
+#hud .vigor:not(.ebh-low-hp) #hpfill { background: linear-gradient(#ffac82, #ee6548 34%, #b72e28 76%, #ea613b); }
+#hud #artfill { background: linear-gradient(#fff7ba, #ffc14d 46%, #ca8125); }
+#hud :is(#hpfill, #artfill, #flightfill, .ebd-hp i), #ebe-hud .ebe-stam i {
+  box-shadow: inset 0 1px #ffffff61, inset 0 -2px #100a0929;
+}
+#hud :is(.vigor .bar, .ebd-hp)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), #17080c6b calc(25% - 1px) 25%);
+}
+#hud .ebd-name { color: #fff5e2; text-shadow: 0 1px 3px #000, 0 0 6px #000; }
+#hud .ebd-hp { border-color: color-mix(in srgb, var(--ebd-c) 48%, #ffe2a9); }
+#hud .ebd-hp i { background: linear-gradient(#ffffff4a, transparent 45%, #06091252), var(--ebd-c); }
+#hud .ebd-time, #hud #clock {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: #ffe9b9;
+  text-shadow: 0 2px 3px #000, 0 0 9px #000;
+}
+
+/* The buttons use the move family's existing colour. Leave denial, held,
+   combo prompts and low stamina in control of their own state feedback. */
+#ebe-hud .ebe-stam { box-shadow: var(--hud-rim), 0 0 0 1px #c5ac7f80; }
+#ebe-hud .ebe-stam:not(.low) i { background: linear-gradient(#e1ffac, #9cd860 44%, #4b9e62); }
+#ebe-hud .ebe-stam span, #ebe-hud .ebe-head { font-weight: 750; }
+#ebe-hud .ebe-head { border-radius: 2px 7px; background: #14171d; }
+#ebe-hud .ebe-group:not(.lit) { border-color: color-mix(in srgb, var(--c) 60%, #252124); }
+#ebe-hud .ebe-cell:not(.on, .no) .ebe-ic,
+#ebe-touch button.ebe-mv:not(.on, .down, .no, .next) {
+  background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--c) 25%, transparent), transparent 80%), var(--hud-glass);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 65%, #302a25), var(--hud-rim);
+}
+#ebe-hud .ebe-set:hover, #ebe-hud .ebe-set:focus-visible {
+  border-color: var(--c);
+  background: #ffe09b17;
+}
+:is(#ebe-hud, #ebe-touch) .ebe-ring path:last-child {
+  stroke-linecap: round;
+  stroke: color-mix(in srgb, var(--c) 75%, white);
+}
+:is(#ebe-hud, #ebe-touch) .cool .ebe-sec { font-variant-numeric: tabular-nums; text-shadow: 0 2px 2px #000, 0 0 6px #000; }
+:is(#ebe-hud, #ebe-touch) .ebe-name { text-shadow: 0 1px 3px #000; font-weight: 650; }
+#ebe-hud kbd { background: var(--hud-bronze); border-radius: 3px; color: #22170c; }
+body:not(.eb-bend) #pad button, #hud #mute, body[data-state='play'] :is(.ebs-settings-button, .ebt-help, .ebf-pause-btn) {
+  color: var(--hud-ivory);
+  background: var(--hud-glass);
+  border-color: var(--hud-edge);
+  box-shadow: var(--hud-rim);
+}
+body:not(.eb-bend) #pad button.sig { border-color: #a5e3ff; box-shadow: inset 0 0 12px #65caff66, var(--hud-rim); }
+body:not(.eb-bend) #pad button:active { background: #65421b; }
+#touch #pad :is(#btn-attack, #btn-jump) { box-shadow: var(--hud-rim), inset 0 0 16px #d9903736; }
+
+/* Frost only the modal surfaces, away from the live combat controls. */
+#ebf-pause .ebf-sheet, #ebs-settings-panel, #end .sheet,
+.ebs4-sheet .ebs4-card, .ebct-root .ebct-builder, #menu.ebq-open .panel {
+  --trim: var(--accent, var(--ebs-accent, var(--c, var(--hud-edge))));
+  border: 1px solid color-mix(in srgb, var(--trim) 58%, #af8954);
+  border-radius: 6px 18px;
+  background:
+    linear-gradient(90deg, transparent, var(--trim), transparent) top center / 85% 2px no-repeat,
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--trim) 13%, transparent), transparent 52%),
+    var(--hud-glass);
+  box-shadow: inset 0 0 0 4px #090b1066, inset 0 0 0 5px #ffcf791f, 0 18px 54px #0009;
+  backdrop-filter: blur(12px);
+}
+#ebf-pause-title, #ebs-settings-title, #endtitle, .ebct-root .ebct-row strong {
+  letter-spacing: .035em;
+  color: var(--hud-ivory);
+  text-shadow: 0 2px 4px #0008;
+}
+#ebf-pause .ebf-actions button, .ebct-root .ebct-top button,
+.ebct-root .ebct-builder :is(button, select), .ebst-root .ebst-tabs button,
+.ebsg-root button.ebsg-order, .ebgd-play .ebgd-orders button:not([data-look=next], [data-look=doing], [data-look=done]) {
+  border: 1px solid #b89666a6;
+  border-radius: 4px 9px;
+  background: var(--hud-brush), var(--hud-glass);
+  color: var(--hud-ivory);
+  font-weight: 650;
+  box-shadow: var(--hud-rim);
+}
+#ebf-pause .ebf-actions .ebf-primary, .ebct-root .ebct-top button[aria-pressed=true],
+.ebct-root .ebct-builder :is(button[aria-pressed=true], [data-do=place]),
+.ebst-root .ebst-tabs button[aria-selected=true], .ebsg-root button.ebsg-order[aria-expanded=true] {
+  color: #251808;
+  background: var(--hud-bronze);
+  border-color: #ffdea0;
+  box-shadow: inset 0 1px #fff4d0, inset 0 -2px #683c17a3, 0 2px 7px #0008;
+}
+@media (hover: hover) {
+  :is(.ebct-root, .ebst-root, .ebsg-root, #ebf-pause, #end, #ebs-settings-panel, .ebq-setup) button:enabled:not([aria-disabled=true]):hover {
+    border-color: #ffe2a2;
+    filter: brightness(1.18);
+  }
+}
+:is(.ebct-root, .ebst-root, .ebsg-root, #ebf-pause, #end, #ebs-settings-panel, .ebq-setup) button:enabled:not([aria-disabled=true]):active {
+  filter: brightness(.9);
+  box-shadow: inset 0 2px 6px #080705aa;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.ebct-root, .ebst-root, .ebsg-root, #ebf-pause, #end, #ebs-settings-panel, .ebq-setup) button {
+    transition: filter .14s, border-color .14s;
+  }
+}
+body .ebst-root {
+  background: radial-gradient(ellipse at 20% 0%, color-mix(in srgb, var(--c) 18%, transparent), transparent 65%), #0b0f15;
+}
+.ebst-root .ebst-card:not(.on) {
+  border-radius: 4px 12px;
+  background: var(--hud-glass);
+  box-shadow: var(--hud-rim), inset 0 0 0 1px #c9a57555;
+}
+body .ebst-root button.ebst-place {
+  background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--c) 18%, transparent), transparent 75%), var(--hud-glass);
+  box-shadow: var(--hud-rim);
+}
+.ebsg-root button.ebsg-order {
+  border-color: #ffc979;
+  color: #ffdc94;
+  background: var(--hud-brush), linear-gradient(#564027, #231d19);
+}
+.ebsg-root .ebsg-order[aria-expanded=true] :is(small, kbd) { color: inherit; }
+.ebsg-root .ebsg-ring::before { background: var(--hud-glass); box-shadow: inset 0 0 0 1px var(--hud-edge), var(--hud-rim); }
+.ebsg-root .ebsg-ring button:not(.ebsg-hot), .ebsg-root .ebsg-status { background: var(--hud-glass); box-shadow: var(--hud-rim); }
+
+/* Portrait has no gap between the stick and the ability arc. Use a row
+   above PHONE_REACH, scaled with the same units as the buttons. */
+@media (max-width: 600px) and (orientation: portrait) {
+  body.ebe-ontouch #ebe-hud .ebe-base {
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: calc(max(4px, env(safe-area-inset-bottom)) + 264 * var(--ebe-u, 1px));
+  }
+  body.ebe-ontouch #ebe-hud .ebe-els { max-width: 100%; }
+  body.ebe-ontouch #ebe-hud .ebe-stam div { width: 35vw; }
+  body.eb-phone #hud #vitals { zoom: 1; width: min(30vw, calc(50vw - 78px)); padding-inline: 5px; }
+  body.eb-phone #hud #vitals .art .bar { height: 4px; }
+  body.eb-phone #hud #ebd-hud { width: 94vw; top: calc(max(6px, env(safe-area-inset-top)) + 46px); }
+  body.eb-phone.eb-duel #hud .ebm-minimap { top: calc(max(6px, env(safe-area-inset-top)) + 104px); }
+  body.eb-phone.ebe-ontouch #hud #mute {
+    left: auto; right: max(10px, env(safe-area-inset-right));
+    top: calc(max(10px, env(safe-area-inset-top)) + 138px);
+  }
+  body.eb-phone.eb-duel.ebe-ontouch #hud #mute { top: calc(max(10px, env(safe-area-inset-top)) + 240px); }
+  body.eb-phone.eb-bend[data-state='play'] #hud #ebx-brief.show {
+    top: calc(max(6px, env(safe-area-inset-top)) + 116px);
+    max-width: calc(100vw - 166px);
+  }
+  body.eb-phone .ebsg-root .ebsg-status { top: calc(var(--safe-t) + 98px); right: var(--safe-r); }
+  body.eb-phone .ebsg-root .ebsg-left { top: calc(var(--safe-t) + 72px); }
+  body.eb-phone:has(.ebsg-root:not([hidden])) #hud #mute { top: calc(max(10px, env(safe-area-inset-top)) + 188px); }
+  body.eb-phone .ebsg-root .ebsg-squads { max-width: calc(100vw - 160px); }
+}
