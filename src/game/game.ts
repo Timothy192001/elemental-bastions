@@ -96,6 +96,7 @@ import { loadBasesSave } from '../bases/factions/save/index.ts'
 import { makeAccountCard, recordMatch } from './account-panel.ts'
 import { progression } from '../progression/index.ts'
 import { getDesign, isPlain, normalizeDesign, plainDesign, setDesign, type OutfitTier } from './character-design.ts'
+import { baseHubInfo, baseHubOpen, closeBaseHub, openBase } from '../bases/hub/index.ts'
 import { designerInfo, designerOpen, makeDesignerCard, openDesigner } from './character-designer.ts'
 import { gearInfo, wearGear } from './gear.ts'
 import { hubInfo, hubUp, mountHub } from '../hub/hub.ts'
@@ -2451,6 +2452,7 @@ export class Game {
   start(id: ElementId, setup: unknown = this.setup): void {
     if (this.phase === 'play' || this.phase === 'intro' || this.phase === 'ending') return
     closeFactionPicker() // (only a test hook gets here with it up)
+    closeBaseHub()
     this.element = id
     this.setup = normalizeSetup(setup, id)
     saveMatchSetup(this.setup)
@@ -2803,7 +2805,7 @@ export class Game {
 
   /** Is a settings panel or help card open over the match? (The world holds still under it.) */
   private overlayOpen(): boolean {
-    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen() || factionPickerOpen()
+    return !!document.getElementById('ebs-settings-overlay') || !!document.getElementById('ebt-tutorial') || !!document.getElementById('eba-overlay') || designerOpen() || factionPickerOpen() || baseHubOpen()
   }
 
   // ---------------- the character designer (character-designer.ts, gear.ts) ----------------
@@ -17201,6 +17203,10 @@ export class Game {
         openDesigner: () => self.design(),
         /** Elemental Bases: the faction in the save, and whether the Faction Picker is up. */
         factionInfo: () => ({ faction: loadBasesSave().faction, open: factionPickerOpen() }),
+        /** Elemental Bases: open a building's screen (army, blacksmith, arena, war-gate), close it, and what it holds. */
+        openBase: (place: string) => openBase(place, { reduceMotion: self.reduceMotion }),
+        closeBase: closeBaseHub,
+        baseInfo: baseHubInfo,
         /** The main menu (src/hub): is it up, does it draw, its fighter */
         hubInfo,
         setDesign(id: ElementId, d: unknown) {
