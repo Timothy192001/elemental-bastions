@@ -53,11 +53,11 @@ export const MOVE = {
   // A body has weight: the push is strongest off the mark and eases into the top speed, a brake bites at once and lets
   // go softly (times the rates above: at a standstill, at full speed; they come out at the same times). A turn of up to
   // `carve` radians is run as an arc at (nearly) full speed, a sharper one is a plant: down, round and off again.
-  pushOff: [1.35, 0.68],
-  brakeOff: [0.72, 1.32],
+  pushOff: [1.27, 0.74],
+  brakeOff: [0.76, 1.28],
   carve: 1.95,
   carveFrom: 1.2, // m/s: slower than this there is no arc to run
-  carveScrub: 0.14, // speed given up in the middle of a right-angle turn
+  carveScrub: 0.15, // speed given up in the middle of a right-angle turn
   // Look plan Step 46: air steering is 60% of the ground's (groundAccel 30)
   airAccel: 18,
   // Step 46.1: a short hang at the top of a jump: gravity times hangG while the rise or fall is slower than hangV
@@ -465,7 +465,7 @@ function groundVel(s: MoveState, wx: number, wz: number, dt: number): void {
     if (a > 0.02 && a < MOVE.carve) {
       // an arc: the way turns as hard as the feet can push sideways, the speed is kept but for a little
       const to = off - Math.sign(off) * Math.min(a, (down / cur) * dt)
-      const scrub = 1 - MOVE.carveScrub * Math.min(1, a / (Math.PI / 2))
+      const scrub = 1 - MOVE.carveScrub * Math.sin(Math.min(Math.PI / 2, a)) ** 2
       const v = approach(cur, want * scrub, (want * scrub > cur ? up : down * 0.6) * dt)
       const w = Math.atan2(wx, wz) - to
       s.vx = Math.sin(w) * v

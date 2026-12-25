@@ -12,7 +12,7 @@ const emberVortex = /* glsl */ `
     vec2 fleck = curl * 11.0;
     float spark = step(0.78, hashCell(floor(fleck))) *
                   (1.0 - smoothstep(0.04, 0.22, length(fract(fleck) - 0.5)));
-    return vec4(mix(uColor, uHighlight, smoothstep(0.54, 1.32, fire + spark)), fire + spark);
+    return vec4(mix(uColor, uHighlight, smoothstep(0.54, 1.32, fire + spark)) * (1.0 + 0.9 * spark + 0.32 * fire), fire + spark);
   }
 `
 

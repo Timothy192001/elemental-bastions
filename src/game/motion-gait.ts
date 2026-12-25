@@ -23,7 +23,7 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
   const hip = BONE.pelvis * 3
   const pitch = Math.atan2(P[neck + 2] - P[hip + 2], P[neck + 1] - P[hip + 1])
   // Straighten at the belt without pitching the legs or sending the eyes up.
-  const lift = strideLift(pitch)
+  const lift = strideLift(pitch) - (calm ? 0 : 0.017 * ramp(speed, 1.8, 7) * Math.max(0, forward))
   turnBone(p, BONE.pelvis, 1, 0, 0, -lift)
   turnBone(p, BONE.thighL, 1, 0, 0, lift)
   turnBone(p, BONE.thighR, 1, 0, 0, lift)
@@ -49,11 +49,11 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
     }
   }
   // Follow the opposite knee on Trial 2's actual blended stride, including phase changes
-  // on push-off. Leave the walking swing and sideways guard to their clips.
-  const run = gaitWeight(speed) * ramp(forward, 0.25, 0.9)
+  // on push-off. Preserve the sideways guard.
+  const run = (calm ? gaitWeight(speed) : ramp(speed, 0.45, 1.9)) * ramp(forward, 0.25, 0.9)
   if (run < 0.001) return
   const relax = calm ? 0.36 - 0.18 * ramp(speed, 3.9, 5.15) : 0
-  strideArms(arms, (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg, relax)
+  strideArms(arms, (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg, relax, calm ? 1 : ramp(speed, 1.45, 3.65))
   placeJoints(joints, p, rest, FINGER_START)
   aim(p, BONE.armL, BONE.foreL, 0, run)
   aim(p, BONE.foreL, BONE.handL, 3, run)
@@ -65,14 +65,14 @@ const arms = new Float64Array(12)
 
 /** Unit directions for the upper and lower arms, left then right. Both animation
  * paths measure the right knee's lead over the left in leg lengths. */
-export function strideArms(out: Float64Array, lead: number, relax = 0): void {
-  const swing = 0.72 * Math.tanh(lead / 0.68)
+export function strideArms(out: Float64Array, lead: number, relax = 0, drive = 1): void {
+  const swing = (0.32 + 0.4 * drive) * lead / Math.hypot(lead, 0.55)
   for (let i = 0; i < 12; i += 6) {
     const side = i === 0 ? 1 : -1
     // Drive the elbow back past the ribs, closing it as the hand comes forward.
-    const a = swing * side - 0.33
+    const a = swing * side - 0.09 - 0.24 * drive
     direction(out, i, 0.16 * side, a)
-    direction(out, i + 3, -0.19 * side, a + Math.PI / 2 - relax + swing * side * 0.21)
+    direction(out, i + 3, (0.08 - 0.27 * drive) * side, a + 0.32 + (Math.PI / 2 - 0.32) * drive - relax + swing * side * 0.19)
   }
 }
 
