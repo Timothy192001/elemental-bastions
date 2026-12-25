@@ -272,6 +272,11 @@ const view = (player: ElementId, broken: ElementId[] = [], s: MatchSetup = setup
   assert(big.cap >= 24 && big.pool > siege.bots.pool && big.start > siege.bots.start)
   assert(big.rivalEvery < siege.bots.rivalEvery && big.rivalEvery >= 0.7)
   equal(scaledBots(MODES.conquest, 5).pool, MODES.conquest.bots.pool, 'Conquest troops stay unlimited')
+  // a duel has no soldiers: 0 of them, not NaN
+  for (const mode of Object.values(MODES)) {
+    const k = armyScale(armyCaps(mode, normalizeSetup({ mode: mode.id }, 'earth'), 'earth'), mode)
+    assert(Number.isFinite(k) && Object.values(scaledBots(mode, k)).every(Number.isFinite), `${mode.id}: every number of its army is one`)
+  }
 }
 
 // ---- Two-sided maps and Last Stand (8.8 / 9.2) ----
