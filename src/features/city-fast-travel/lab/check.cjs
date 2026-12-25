@@ -11,7 +11,7 @@ const faction = env.FACTION || 'stone'
 const name = `${faction}-${width}x${height}`
 const part = (p) => !env.PART || env.PART === p
 // (.ebcu-open, Decorate, is left out: on an upright phone it lies on Stations, with or without fast travel)
-const PARTS = '.ebft-open,.ebct-top button,.ebcs-open,.ebcs-near,.ebcx-strip,.ebcx-whole,.ebcx-disc,.ebnv-goal,.ebgd-hint,.ebwk-prompt,.ebct-hint:not(.gone),.ebtt-card,.ebcs-say'
+const PARTS = '.ebft-open,.ebem-open,.ebct-top button,.ebcs-open,.ebcs-near,.ebcx-strip,.ebcx-whole,.ebcx-disc,.ebnv-goal,.ebgd-hint,.ebwk-prompt,.ebct-hint:not(.gone),.ebtt-card,.ebcs-say'
 const STOPS = ['war-gate', 'blacksmith', 'marketplace', 'training', 'ramparts']
 let bad = 0
 const errors = []
