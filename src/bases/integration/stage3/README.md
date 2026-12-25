@@ -9,6 +9,7 @@ and trophies. This folder is the only place that joins the modules of `src/bases
 | `match.ts` | `SiegeMatch` (pure): every module's rules on one clock; `MATCH` holds the numbers that belong to no module |
 | `ground.ts` | the field and the base in one frame (base's middle at 0, attackers from -z, their left is +x); `siegeMap` |
 | `troops.ts`, `champion.ts` | the soldiers' numbers per role and tier; the computer's hero |
+| `followers.ts` | `joinSieges`: soldiers a feature brings along who are only seen (`src/features/large-attack-armies/`) |
 | `hud-view.ts` | the match as the HUD shows it, and the objective line |
 | `siege-world.ts` | walls, gate, towers, field, town, traps, barrier, shots (Three) |
 | `simulate.ts` | whole sieges without a screen, the computer on both sides |
