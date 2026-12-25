@@ -55,7 +55,7 @@ function turn(out: M3, a: M3, pitch: number, yaw: number, roll: number): void {
 }
 
 function mul(out: M3, a: M3, r0: number, r1: number, r2: number, r3: number, r4: number, r5: number, r6: number, r7: number, r8: number): void {
-  const [a0, a1, a2, a3, a4, a5, a6, a7, a8] = a
+  const a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3], a4 = a[4], a5 = a[5], a6 = a[6], a7 = a[7], a8 = a[8]
   out[0] = a0 * r0 + a3 * r1 + a6 * r2
   out[1] = a1 * r0 + a4 * r1 + a7 * r2
   out[2] = a2 * r0 + a5 * r1 + a8 * r2
@@ -69,18 +69,26 @@ function mul(out: M3, a: M3, r0: number, r1: number, r2: number, r3: number, r4:
 
 type V3 = [number, number, number]
 const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-const unit = (a: V3): V3 => {
-  const l = Math.hypot(a[0], a[1], a[2]) || 1
-  return [a[0] / l, a[1] / l, a[2] / l]
+// Dozens of people are solved every frame: whatever makes a place or a direction writes it into a list handed to it.
+const v3 = (): V3 => [0, 0, 0]
+const cross = (out: V3, a: V3, b: V3): V3 => {
+  const x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0]
+  return set(out, x, y, z)
 }
+const set = (out: V3, x: number, y: number, z: number): V3 => {
+  out[0] = x
+  out[1] = y
+  out[2] = z
+  return out
+}
+const unit = (out: V3, x: number, y: number, z: number): V3 => {
+  const l = Math.sqrt(x * x + y * y + z * z) || 1
+  return set(out, x / l, y / l, z / l)
+}
+const T = { t: v3(), w: v3(), axis: v3(), reach: v3(), fingers: v3(), pole: v3(), dir: v3(), out: v3(), hinge: v3(), x: v3(), y: v3(), z: v3() }
 const setAxes = (m: M3, x: V3, y: V3, z: V3): void => {
   m[0] = x[0]; m[1] = x[1]; m[2] = x[2]; m[3] = y[0]; m[4] = y[1]; m[5] = y[2]; m[6] = z[0]; m[7] = z[1]; m[8] = z[2]
 }
-const at = (m: M3, x: number, y: number, z: number): V3 => [
-  m[0] * x + m[3] * y + m[6] * z, m[1] * x + m[4] * y + m[7] * z, m[2] * x + m[5] * y + m[8] * z,
-]
-
 /** Loose cloth, trailing behind what moves it; one per citizen. */
 export interface Cloth {
   front: number
@@ -103,7 +111,7 @@ export class RigSolver {
     const { rot, pos } = this
     const root = IDENTITY
     turn(rot[BONE.pelvis], root, p[P.pPitch], p[P.pYaw], p[P.pRoll])
-    pos[BONE.pelvis] = [p[P.px], JOINT.pelvis[1] + p[P.py], p[P.pz]]
+    set(pos[BONE.pelvis], p[P.px], JOINT.pelvis[1] + p[P.py], p[P.pz])
     this.chain('spine', 'pelvis', p[P.sPitch] * 0.4, p[P.sYaw] * 0.4, p[P.sRoll] * 0.4)
     this.chain('chest', 'spine', p[P.sPitch] * 0.6, p[P.sYaw] * 0.6, p[P.sRoll] * 0.6)
     this.chain('neck', 'chest', p[P.hPitch] * 0.4, p[P.hYaw] * 0.4, p[P.hRoll] * 0.4)
@@ -130,15 +138,15 @@ export class RigSolver {
   }
 
   /** Where a point given at the bone's own joint (rest directions) is now, in the figure's space. */
-  point(bone: BoneName, x: number, y: number, z: number): V3 {
-    const o = this.pos[BONE[bone]], d = at(this.rot[BONE[bone]], x, y, z)
-    return [o[0] + d[0], o[1] + d[1], o[2] + d[2]]
+  point(bone: BoneName, x: number, y: number, z: number, out: V3 = v3()): V3 {
+    const o = this.pos[BONE[bone]], m = this.rot[BONE[bone]]
+    return set(out, o[0] + m[0] * x + m[3] * y + m[6] * z, o[1] + m[1] * x + m[4] * y + m[7] * z, o[2] + m[2] * x + m[5] * y + m[8] * z)
   }
 
   /** The inside angle at an elbow or knee, degrees (180 is dead straight). */
   jointAngle(a: BoneName, b: BoneName, c: BoneName): number {
     const [i, j, k] = [this.pos[BONE[a]], this.pos[BONE[b]], this.pos[BONE[c]]]
-    const u = unit([i[0] - j[0], i[1] - j[1], i[2] - j[2]]), v = unit([k[0] - j[0], k[1] - j[1], k[2] - j[2]])
+    const u = unit(v3(), i[0] - j[0], i[1] - j[1], i[2] - j[2]), v = unit(v3(), k[0] - j[0], k[1] - j[1], k[2] - j[2])
     return (Math.acos(Math.max(-1, Math.min(1, dot(u, v)))) * 180) / Math.PI
   }
 
@@ -149,79 +157,74 @@ export class RigSolver {
 
   private hang(bone: BoneName, parent: BoneName): void {
     const a = JOINT[parent], b = JOINT[bone]
-    this.pos[BONE[bone]] = this.point(parent, b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    this.point(parent, b[0] - a[0], b[1] - a[1], b[2] - a[2], this.pos[BONE[bone]])
   }
 
   private arm(p: Pose, o: number, up: BoneName, lo: BoneName, hand: BoneName, prop: BoneName): void {
     this.hang(up, 'chest')
     const s = this.pos[BONE[up]], c = JOINT.chest
-    const t: V3 = [p[o], p[o + 1], p[o + 2]], f = p[o + ARM.follow]
+    const t = set(T.t, p[o], p[o + 1], p[o + 2]), f = p[o + ARM.follow]
     if (f > 0) {
-      const w = this.point('chest', t[0] - c[0], t[1] - c[1], t[2] - c[2])
+      const w = this.point('chest', t[0] - c[0], t[1] - c[1], t[2] - c[2], T.w)
       for (let i = 0; i < 3; i++) t[i] += (w[i] - t[i]) * f
     }
     const grip = p[o + ARM.grip]
-    const axis = unit([p[o + ARM.ax], p[o + ARM.ay], p[o + ARM.az] + 1e-6])
+    const axis = unit(T.axis, p[o + ARM.ax], p[o + ARM.ay], p[o + ARM.az] + 1e-6)
     // Fingers point the way the arm reaches, square to what is held.
-    const reach = unit([t[0] - s[0], t[1] - s[1], t[2] - s[2]])
+    const reach = unit(T.reach, t[0] - s[0], t[1] - s[1], t[2] - s[2])
     const along = dot(reach, axis)
-    const fingers = unit([reach[0] - axis[0] * along, reach[1] - axis[1] * along, reach[2] - axis[2] * along])
+    const fingers = unit(T.fingers, reach[0] - axis[0] * along, reach[1] - axis[1] * along, reach[2] - axis[2] * along)
     for (let i = 0; i < 3; i++) t[i] -= fingers[i] * GRIP * grip
-    const lower = this.limb(up, lo, s, t, [p[o + ARM.ex], p[o + ARM.ey], p[o + ARM.ez]], UPPER, FORE, 1)
+    this.limb(up, lo, hand, t, set(T.pole, p[o + ARM.ex], p[o + ARM.ey], p[o + ARM.ez]), UPPER, FORE, 1)
     const h = this.rot[BONE[hand]]
     turn(h, this.rot[BONE[lo]], p[o + ARM.wrist], 0, 0)
-    this.pos[BONE[hand]] = lower
     if (grip > 0.001) {
       // The fist closes round the axis, thumb towards its far end.
-      const z = unit([h[6] + (axis[0] - h[6]) * grip, h[7] + (axis[1] - h[7]) * grip, h[8] + (axis[2] - h[8]) * grip])
-      let y: V3 = [h[3] - (fingers[0] + h[3]) * grip, h[4] - (fingers[1] + h[4]) * grip, h[5] - (fingers[2] + h[5]) * grip]
+      const z = unit(T.z, h[6] + (axis[0] - h[6]) * grip, h[7] + (axis[1] - h[7]) * grip, h[8] + (axis[2] - h[8]) * grip)
+      const y = set(T.y, h[3] - (fingers[0] + h[3]) * grip, h[4] - (fingers[1] + h[4]) * grip, h[5] - (fingers[2] + h[5]) * grip)
       const k = dot(y, z)
-      y = unit([y[0] - z[0] * k, y[1] - z[1] * k, y[2] - z[2] * k])
-      setAxes(h, cross(y, z), y, z)
+      unit(y, y[0] - z[0] * k, y[1] - z[1] * k, y[2] - z[2] * k)
+      setAxes(h, cross(T.x, y, z), y, z)
     }
     // What is held stands along the fist, its own front the way the fingers point.
-    const pr = this.rot[BONE[prop]], py: V3 = [h[6], h[7], h[8]], pz: V3 = [-h[3], -h[4], -h[5]]
-    setAxes(pr, cross(py, pz), py, pz)
-    this.pos[BONE[prop]] = this.point(hand, 0, -GRIP, 0)
+    const py = set(T.y, h[6], h[7], h[8]), pz = set(T.z, -h[3], -h[4], -h[5])
+    setAxes(this.rot[BONE[prop]], cross(T.x, py, pz), py, pz)
+    this.point(hand, 0, -GRIP, 0, this.pos[BONE[prop]])
   }
 
   private leg(p: Pose, o: number, up: BoneName, lo: BoneName, foot: BoneName): void {
     this.hang(up, 'pelvis')
     const yaw = p[o + FOOT.yaw]
-    const ankle = this.limb(up, lo, this.pos[BONE[up]], [p[o], p[o + 1], p[o + 2]], [Math.sin(yaw), 0, Math.cos(yaw)], THIGH, SHIN, -1)
+    this.limb(up, lo, foot, set(T.t, p[o], p[o + 1], p[o + 2]), set(T.pole, Math.sin(yaw), 0, Math.cos(yaw)), THIGH, SHIN, -1)
     turn(this.rot[BONE[foot]], IDENTITY, p[o + FOOT.pitch], yaw, 0)
-    this.pos[BONE[foot]] = ankle
   }
 
-  /** Two bones from `s` towards `t`, the joint to the side of `pole`; returns where the end really is. */
-  private limb(up: BoneName, lo: BoneName, s: V3, t: V3, pole: V3, a: number, b: number, side: 1 | -1): V3 {
-    let d = Math.hypot(t[0] - s[0], t[1] - s[1], t[2] - s[2])
-    const dir = unit([t[0] - s[0], t[1] - s[1], t[2] - s[2]])
+  /** Two bones from where `up` hangs towards `t`, the joint to the side of `pole`; `tip` is put where the end really is. */
+  private limb(up: BoneName, lo: BoneName, tip: BoneName, t: V3, pole: V3, a: number, b: number, side: 1 | -1): void {
+    const s = this.pos[BONE[up]], x = t[0] - s[0], y = t[1] - s[1], z = t[2] - s[2]
+    const dir = unit(T.dir, x, y, z)
     // Arms never quite straighten; a standing leg nearly does.
-    d = Math.max(Math.abs(a - b) + 0.09, Math.min((a + b) * (side === 1 ? 0.975 : 0.998), d))
+    const d = Math.max(Math.abs(a - b) + 0.09, Math.min((a + b) * (side === 1 ? 0.975 : 0.998), Math.sqrt(x * x + y * y + z * z)))
     const q = dot(pole, dir)
-    let out = unit([pole[0] - dir[0] * q, pole[1] - dir[1] * q, pole[2] - dir[2] * q])
-    if (!Number.isFinite(out[0])) out = [0, 0, -side]
+    const out = unit(T.out, pole[0] - dir[0] * q, pole[1] - dir[1] * q, pole[2] - dir[2] * q)
+    if (!Number.isFinite(out[0])) set(out, 0, 0, -side)
     const along = (a * a - b * b + d * d) / (2 * d), off = Math.sqrt(Math.max(0, a * a - along * along))
-    const mid: V3 = [s[0] + dir[0] * along + out[0] * off, s[1] + dir[1] * along + out[1] * off, s[2] + dir[2] * along + out[2] * off]
-    const end: V3 = [s[0] + dir[0] * d, s[1] + dir[1] * d, s[2] + dir[2] * d]
-    const hinge = side === 1 ? unit(cross(dir, out)) : unit(cross(out, dir))
-    const bone = (name: BoneName, from: V3, to: V3): void => {
-      const y = unit([from[0] - to[0], from[1] - to[1], from[2] - to[2]])
-      setAxes(this.rot[BONE[name]], hinge, y, cross(hinge, y))
-    }
-    bone(up, s, mid)
-    bone(lo, mid, end)
-    this.pos[BONE[lo]] = mid
-    return end
+    const mid = set(this.pos[BONE[lo]], s[0] + dir[0] * along + out[0] * off, s[1] + dir[1] * along + out[1] * off, s[2] + dir[2] * along + out[2] * off)
+    const end = set(this.pos[BONE[tip]], s[0] + dir[0] * d, s[1] + dir[1] * d, s[2] + dir[2] * d)
+    const hinge = side === 1 ? cross(T.hinge, dir, out) : cross(T.hinge, out, dir)
+    unit(hinge, hinge[0], hinge[1], hinge[2])
+    this.bone(up, hinge, s, mid)
+    this.bone(lo, hinge, mid, end)
+  }
+
+  private bone(name: BoneName, hinge: V3, from: V3, to: V3): void {
+    const y = unit(T.y, from[0] - to[0], from[1] - to[1], from[2] - to[2])
+    setAxes(this.rot[BONE[name]], hinge, y, cross(T.z, hinge, y))
   }
 
   private cloth(p: Pose, c: Cloth, speed: number, dt: number): void {
-    const swing = (leg: BoneName): [number, number] => {
-      const m = this.rot[BONE[leg]]
-      return [Math.atan2(-m[5], m[4]), Math.atan2(-m[3], m[4])]
-    }
-    const [lf, lo] = swing('thighL'), [rf, ro] = swing('thighR')
+    const l = this.rot[BONE.thighL], r = this.rot[BONE.thighR]
+    const lf = Math.atan2(-l[5], l[4]), lo = Math.atan2(-l[3], l[4]), rf = Math.atan2(-r[5], r[4]), ro = Math.atan2(-r[3], r[4])
     const k = 1 - Math.exp(-dt * 14)
     const ease = (now: number, want: number, fast: boolean): number => now + (want - now) * (fast ? Math.max(k, dt > 0 ? 0.6 : 1) : k)
     // A leg pushes its cloth out at once; let go, the cloth falls back softly.

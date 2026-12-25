@@ -41,9 +41,10 @@ export class Combat {
     this.home = home
     this.raid = raid
     this.group.name = 'astra-combat-realism'
-    this.fx = duel || raid ? new Effects(this.group) : null
+    const lit = !(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches)
+    this.fx = duel || raid ? new Effects(this.group,lit) : null
     this.shots = this.fx ? new Shots(this.fx,this.surfaces) : null
-    this.court = duel ? new Court(this.group) : null
+    this.court = duel ? new Court(this.group,lit) : null
     if (raid) {
       raid.group.traverse(this.city)
     } else {

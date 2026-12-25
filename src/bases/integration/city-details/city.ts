@@ -5,6 +5,7 @@ import { FLAT_FLOOR, cityFloor } from './floor.ts'
 import { composeCityScene, type CityScene } from '../../city-details/district-composer/index.ts'
 import { createCityFloraSystem, type CityFloraSystem } from '../../city-details/flora-foliage/index.ts'
 import { createCityAtmosphere, fixtureCircles, type CityAtmosphere, type TimeOfDay } from '../../city-details/lighting-atmosphere/index.ts'
+import { watchPictures } from '../../city-details/living-citizens/view.ts'
 import { createLivingCitizensSystem, type LivingCitizensSystem } from '../../city-details/living-citizens/index.ts'
 import { createDistrict, disposeBuildingAssets, type BuildingDistrict } from '../../city-details/modular-buildings/index.ts'
 import { StreetPropCluster, StreetPropLibrary, propColliders } from '../../city-details/street-props/index.ts'
@@ -148,6 +149,7 @@ export class CityWorld {
     this.style = architectureTheme(o.faction, o.seed)
     this.settlement = settlementStore(o.faction)
     this.plan = planCityDetails(o.faction, o.seed)
+    watchPictures(this.scene)
   }
 
   /** Builds it all, a module at a time: `rest` is awaited between them, so the page can draw how far it is. */

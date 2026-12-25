@@ -183,6 +183,7 @@ import { PLANT_SHARE, WIND_CLOCK } from './wind.ts'
 import { RAIN, normalizeWeather, pickWeather, weatherLook, type Weather } from './weather.ts'
 import { WeatherFX } from './weather-fx.ts'
 import { makeMotion, type MotionPose } from './rig.ts'
+import { frameGate } from './frame-gate.ts'
 import { YAW_EASE, animInterval, easeYaw, wrapAngle, yawRate } from './smooth.ts'
 import { CAPTAIN_BUILDS, COAT, CROWD_LEVEL, RIM, harmonizeCaptain, loadCaptain, makeCaptainState, preloadCaptain, restartCaptain, trialLook, useTrialLook, type Captain } from './captain.ts'
 import { Crowd } from './crowd.ts'
@@ -851,6 +852,15 @@ function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
   if (!node) throw new Error(`Missing #${id}`)
   return node as T
+}
+
+// The HUD is brought up to date every frame. A write makes the page work its styles out anew even when nothing is
+// different (over 4 ms a frame on a phone, with the stylesheets' many `:has()` rules), so only what changed is written.
+function setText(node: HTMLElement, text: string): void {
+  if (node.textContent !== text) node.textContent = text
+}
+function setHidden(node: HTMLElement, hidden: boolean): void {
+  if (node.hidden !== hidden) node.hidden = hidden
 }
 
 /** Step 97 hook `leakInfo`: tagged GPU resources and their labels, dropped on dispose. */
@@ -2069,6 +2079,7 @@ export class Game {
 
   private frame = (now: number): void => {
     requestAnimationFrame(this.frame)
+    if (!frameGate.due(now)) return
     stage2.update((now - this.last) / 1000)
     stage4.update((now - this.last) / 1000)
     stage5.update((now - this.last) / 1000)
@@ -2221,7 +2232,7 @@ export class Game {
     this.camera.updateMatrixWorld()
     this.stepTacticalFrame(raw)
     this.combat.update(raw)
-    this.words.update(raw, this.camera, window.innerWidth, window.innerHeight) // combat-depth 19
+    this.words.update(raw, this.camera, this.sizeW, this.sizeH) // combat-depth 19
     this.hitMarks?.update(raw, this.onPage)
     this.updateRadar()
     this.post.setSun(this.sunDir, this.sun.color)
@@ -15321,8 +15332,8 @@ export class Game {
   private readonly onPage = (x: number, y: number, z: number): { sx: number; sy: number; visible: boolean } => {
     const v = this.projVec.set(x, y, z).project(this.camera)
     const out = this.projOut
-    out.sx = (v.x * 0.5 + 0.5) * window.innerWidth
-    out.sy = (-v.y * 0.5 + 0.5) * window.innerHeight
+    out.sx = (v.x * 0.5 + 0.5) * this.sizeW
+    out.sy = (-v.y * 0.5 + 0.5) * this.sizeH
     out.visible = v.z >= -1 && v.z <= 1
     return out
   }
@@ -16257,21 +16268,21 @@ export class Game {
     } else {
       this.warlordBar?.hide()
     }
-    el('objective').textContent = this.objectiveText()
+    setText(el('objective'), this.objectiveText())
     const secs = Math.floor(this.matchTime)
-    el('clock').textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
+    setText(el('clock'), `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`)
     const hpRatio = player ? clamp(player.hp / player.maxHp, 0, 1) : 0
     el<HTMLElement>('hpfill').style.width = `${hpRatio * 100}%`
-    el('hptext').textContent = player ? `${Math.ceil(Math.max(0, player.hp))}` : '0'
-    el('trait').textContent = this.traitText()
+    setText(el('hptext'), player ? `${Math.ceil(Math.max(0, player.hp))}` : '0')
+    setText(el('trait'), this.traitText())
     // the Art row shows the Art and its cooldown, or the signature move and the energy bar (7.1)
     if (this.slot !== 'art') {
       const art = this.slotB === 'art' ? (this.artMax <= 0 || this.artCd <= 0 ? ' (ready)' : ` (${Math.ceil(this.artCd)}s)`) : ''
       // the two buttons' short names (the full names wrapped onto three lines on a phone)
-      el('artname').textContent = `${this.slotButton(this.slot)} · ${this.slotButton(this.slotB)}${art}`
+      setText(el('artname'), `${this.slotButton(this.slot)} · ${this.slotButton(this.slotB)}${art}`)
       el<HTMLElement>('artfill').style.width = `${(this.energy / SIGNATURE.energy.max) * 100}%`
     } else {
-      el('artname').textContent = ART[this.element].name
+      setText(el('artname'), ART[this.element].name)
       const artReady = this.artMax <= 0 || this.artCd <= 0
       el<HTMLElement>('artfill').style.width = artReady ? '100%' : `${(1 - this.artCd / this.artMax) * 100}%`
     }
@@ -16280,14 +16291,14 @@ export class Game {
       flightFill.style.width = `${(player?.mv.flightMeter ?? 1) * 100}%`
       flightFill.classList.toggle('flying', !!player?.mv.flying)
       const name = document.getElementById('flightname')
-      if (name) name.textContent = FLIGHT_NAME[this.element]
+      if (name) setText(name, FLIGHT_NAME[this.element])
     }
     for (const id of ORDER) {
       const chip = document.querySelector<HTMLElement>(`.chip[data-faction="${id}"]`)
       if (!chip) continue
       // the arena has no cities: one chip, the Heartstone, with the heroes standing
       // Fortress Siege: two chips, your war band's tickets and the Hollow Throne
-      chip.hidden = (!!this.arena && id !== this.element) || (!!this.assault && id !== this.element && id !== this.throneOwner)
+      setHidden(chip, (!!this.arena && id !== this.element) || (!!this.assault && id !== this.element && id !== this.throneOwner))
       const name = chip.querySelector('b')
       const label = this.arena ? 'Heartstone' : this.assault ? (id === this.element ? 'War band' : 'Hollow Throne') : ELEMENTS[id].name
       if (name && name.textContent !== label) name.textContent = label
@@ -16367,7 +16378,7 @@ export class Game {
       })
     }
     const fine = !this.coarse()
-    this.lookmsg.hidden = !(this.phase === 'play' && fine && !this.input.pointerLocked && !this.input.padActive)
+    setHidden(this.lookmsg, !(this.phase === 'play' && fine && !this.input.pointerLocked && !this.input.padActive))
   }
 
   private objectiveText(): string {

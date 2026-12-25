@@ -16,13 +16,20 @@ import { normalizeSkillState, spentPoints } from '../../progression/skills/index
 import { SOLDIERS, TRAINING, newTrainingGround, type SoldierId, type TrainingGround, type TrainingOrder } from '../../training/index.ts'
 
 export const PROFILE_KEY = 'elemental-bases-progress-v1'
-export const PROFILE_VERSION = 1
+/** 2: stone and the army's extra housing. A profile of version 1 has none of either. */
+export const PROFILE_VERSION = 2
+
+/** Room for soldiers beyond the Training Ground's own: wings are built with stone, beds are won in sieges. */
+export const HOUSING = { mostWings: 5, perWing: 4, mostBeds: 10, mostStone: 9999 } as const
 
 type PerFaction<T> = Readonly<Partial<Record<FactionId, T>>>
 
 export interface Profile {
   /** Gold and essence. Its shards stay 0: Cosmetic Shards have one home, the shop's purse. */
   wallet: Wallet
+  /** Quarried and salvaged in fights; it builds barracks wings (src/features/one-player-loop-rewards). */
+  stone: number
+  housing: { readonly wings: number; readonly beds: number }
   levels: Readonly<BuildingLevels>
   /** One hero for all factions; `spent` is always what the skills below cost. */
   mastery: Mastery
@@ -106,6 +113,8 @@ export function normalizeProfile(value: unknown, save: Pick<BasesSave, 'resource
   const at = seconds(v.at)
   return {
     wallet: { ...wallet, shards: 0 },
+    stone: whole(v.stone, HOUSING.mostStone),
+    housing: { wings: whole(record(v.housing).wings, HOUSING.mostWings), beds: whole(record(v.housing).beds, HOUSING.mostBeds) },
     levels,
     mastery: { ...mastery, spent: spentOn(skills) },
     skills,
@@ -140,7 +149,7 @@ export function loadProfile(now: number): Profile {
 /** False if the device would not take it; it then lasts until the page closes. */
 export function saveProfile(p: Profile): boolean {
   try {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify({ version: PROFILE_VERSION, ...p }))
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...p, version: PROFILE_VERSION }))
     unsaved = null
   } catch {
     unsaved = p
@@ -153,6 +162,9 @@ export function saveProfile(p: Profile): boolean {
   })
   return unsaved === null
 }
+
+/** Soldiers the army can hold on top of what the Training Ground's level gives. */
+export const extraRoom = ({ housing }: Pick<Profile, 'housing'>): number => housing.wings * HOUSING.perWing + housing.beds
 
 /** The base's own level, 1-10: the average of its five structures, rounded down. */
 export const baseLevel = (p: Pick<Profile, 'levels'>): number =>

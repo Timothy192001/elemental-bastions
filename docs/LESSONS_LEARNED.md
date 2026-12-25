@@ -31,6 +31,11 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: two `onBeforeCompile` materials with the same function text share one program, and one of them gets the wrong look -> give each its own `customProgramCacheKey`.
 - 2026-12-24: triangles without area, once lit, are white-hot squares under the bloom -> drop them when building geometry (`solidOnly` in `src/game/bending-crag.ts`).
 - 2026-12-25: using low red values to identify hair gave dark skin a hair highlight -> use the material identity for sheen (astra-visual-unity-v5/unity.test.ts).
+- 2026-12-25: `textContent` or `hidden` set anew every frame, even to what it was, works out the styles of the whole page again, for the stylesheets have some 45 `:has()` rules: 4-6 ms a frame on a phone -> write only what changed (`game.ts` `setText`, `setHidden`), and read the window's size from `sizeW` / `sizeH`, never `innerWidth` in a frame (it forces that work at once).
+- 2026-12-25: a feature that adds a light as a fight begins changes every lit material's shader, and each is built again as it is first seen -> on phones a scene keeps the lights it was warmed up with.
+- 2026-12-25: a material with two sides that is `transparent` is drawn twice and looked up twice a draw -> `forceSinglePass: true` on anything with `depthWrite: false`.
+- 2026-12-25: one instanced mesh over a whole field is never out of view, for the camera or the sun -> `splitInstances` (`instance-cells.ts`).
+- 2026-12-25: two profiles taken minutes apart differed by half on the same build -> run the old and the new build side by side (`tools/shots/phone-profile.cjs`, `ROOT`), and trust counts before milliseconds.
 
 ## Bodies in motion
 
@@ -51,4 +56,5 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: two files in `src` that both `declare global { ... lab }` break the typecheck -> set `window.lab` with a cast.
 - 2026-12-24: wrist clearance alone missed the fingers at the sash and high heels lifting the robe -> sample both hands and the bent legs over full strides after arm easing (`src/art/astra-3d/locomotion.test.ts`).
 - 2026-12-25: Check the last writer in each mode. The starter yard uses its own courtyard-earth shader and BaseHero applies CityWalk after the motion graph, so tests of the default floor and graph alone miss both.
+- 2026-12-25: features that wrap `Scene.prototype.onBeforeRender` and let go in another order than they came leave a dead hook, which then wraps itself (stack overflow, no city after a War Gate fight) -> never save your own hook as "what was there before", and test two visits in one page.
 - 2026-12-25: `SiegeMatch.collide` makes about 4 KB of garbage a call, so using it for a whole army each tick fills memory -> keep flat rock numbers of your own (`src/features/large-attack-armies/army.ts`).

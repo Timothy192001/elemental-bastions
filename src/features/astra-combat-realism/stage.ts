@@ -10,7 +10,7 @@ export class Court {
   private readonly bowls: THREE.InstancedMesh<THREE.LatheGeometry, THREE.MeshStandardMaterial>
   private readonly flames: THREE.Vector3[] = []
 
-  constructor(root: THREE.Group) {
+  constructor(root: THREE.Group, lit = true) {
     this.rim.position.set(-4, 5, -7)
     const points = [[.53, -.16],[.53,.14],[.38,.19],[.25,.29],[.17,.97],
       [.29,1.04],[.27,1.12],[.55,1.36],[.58,1.46],[.48,1.46],[.35,1.28],[0,1.24]]
@@ -26,7 +26,8 @@ export class Court {
       bowls.setMatrixAt(i,m.makeTranslation(x,y,z))
       this.flames.push(new THREE.Vector3(x,y+1.56,z))
     }
-    root.add(bowls,this.rim)
+    root.add(bowls)
+    if (lit) root.add(this.rim)
   }
 
   show(fx: Effects) {
