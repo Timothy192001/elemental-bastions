@@ -57,7 +57,7 @@ export function sculptHero(scene: THREE.Group): void {
           // as the separately lined cowls without darkening the piping.
           const inward = -(sx * original!.getX(i) + (y + 12) * original!.getY(i) + z * original!.getZ(i))
           const lining = part !== 'Hood' ? 0 : m !== hood ? 1 : smoothstep(inward, 15, 85)
-          const shade = fold[3] * (1 - 0.23 * lining)
+          const shade = fold[3] * (1 - 0.12 * lining)
           color.setXYZ(i, color.getX(i) * shade, color.getY(i) * shade, color.getZ(i) * shade)
         }
         continue
@@ -82,12 +82,11 @@ export function sculptHero(scene: THREE.Group): void {
       const jaw = spot(51, mouth - 9, 18, 24)
       const chin = spot(0, mouth - 29, 25, 16)
       const ear = smoothstep(x, 65, 82) * bell(y + 18, 41)
-      // Narrow the fissure slightly, lift the outer corner and lower the
-      // inner brow. The lash and eyebrow cards follow the same displacement.
-      const lid = spot(pupil, 0, 14, 6)
-      const dy = -1.3 * brow + lid * (0.032 * (x - pupil) - 0.07 * y)
+      // Open the upper lid and its lashes together, leaving the eyeball seated.
+      const lid = spot(pupil, 1, 15, 6)
+      const dy = -0.45 * brow + lid * (0.032 * (x - pupil) + 2.3 * Math.tanh((y + 2) / 2))
         + 1.2 * spot(23, mouth, 6, 6) - 1.6 * chin
-      const ridge = 2.1 * brow - 0.45 * socket + 1.15 * spot(0, -18, 8, 24)
+      const ridge = 2.4 * brow - 1.6 * socket + 1.85 * spot(0, -18, 8, 24)
       const nose = (longFace ? 1.6 : 0.55) * tip - 0.85 * nostril + 0.8 * spot(15, -43, 5, 7)
       const lips = 1.4 * lip - 1.8 * spot(0, mouth, 19, 2.5) - 1.1 * spot(0, mouth - 13, 15, 5)
       const hollow = spot(44, -53, 14, 19)
@@ -98,7 +97,7 @@ export function sculptHero(scene: THREE.Group): void {
       // the head turns. Continue its taper inside the cloth.
       const collar = raised && part === 'Skin' && y < -90
         ? smoothstep(uv.getY(i), 0.715, 0.735) * smoothstep(z, -35, 2) * (1 - smoothstep(z, 34, 58)) * smoothstep(-y, 105, 147) : 0
-      const dx = 2.6 * jaw + 1.6 * cheek - 0.65 * hollow - 1.5 * ear + 1.4 * neck + collar * x * 0.08
+      const dx = 3.3 * jaw + 2 * cheek - 0.65 * hollow - 1.5 * ear + 1.4 * neck + collar * x * 0.08
       const dz = front * (ridge + nose + lips + 2.25 * chin + 2.1 * cheek - 0.85 * hollow) + 2.8 * neck
       position.setXYZ(i, (sx + Math.sign(sx) * dx) / 1000, position.getY(i) + (front * dy - 32 * collar) / 1000, (z + dz) / 1000)
 
@@ -107,7 +106,8 @@ export function sculptHero(scene: THREE.Group): void {
       if (raised && fighter !== 'air') uv.setY(i, uv.getY(i) - (longFace ? 0.038 : 0.018) * front * smoothstep(y, 22, 58))
       const warm = front * (cheek + tip + lip) + ear
       const cool = jaw + spot(62, 15, 14, 22)
-      const shade = 1 - front * (0.17 * socket + 0.33 * nostril + 0.06 * hollow)
+      const shade = 1 - front * (0.20 * socket + 0.33 * nostril + 0.14 * hollow
+        + 0.12 * jaw + 0.22 * spot(pupil, 6, 18, 4) + 0.12 * spot(9, -18, 5, 18))
       color.setXYZ(i, color.getX(i) * shade * (1 - 0.09 * cool),
         color.getY(i) * shade * (1 - 0.13 * warm), color.getZ(i) * shade * (1 - 0.09 * warm))
     }

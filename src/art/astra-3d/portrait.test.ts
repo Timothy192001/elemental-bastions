@@ -49,18 +49,38 @@ for (const fighter of ['earth', 'stone', 'air', 'water', 'fire']) {
     }
     assert.ok(sculpt > 0.001 && sculpt < 0.006, scene.name + ' restrained sculpt ' + sculpt)
     const body = new MeshBVH(skin.geometry)
+    if (!outfit) {
+      // Check the visible aperture through the lids, not just the eye mesh.
+      const balls = new MeshBVH(eyes.geometry)
+      for (const side of [-1, 1]) {
+        let visible = 0
+        for (let mm = -8; mm <= 8; mm++) {
+          const ray = new THREE.Ray(new THREE.Vector3(side * 0.03, eye + mm / 1000, 0.2), new THREE.Vector3(0, 0, -1))
+          const hit = balls.raycastFirst(ray, THREE.DoubleSide)
+          if (hit && hit.distance < (body.raycastFirst(ray, THREE.DoubleSide)?.distance ?? Infinity)) visible++
+        }
+        assert.ok(visible >= 8, scene.name + ' visible iris and sclera')
+      }
+    }
     for (const m of meshes.filter(m => m.name.startsWith('Hood'))) {
       m.geometry.boundsTree = new MeshBVH(m.geometry)
       assert.ok(!body.intersectsGeometry(m.geometry, new THREE.Matrix4()), scene.name + ' skin intersects ' + m.name)
       const pos = m.geometry.attributes.position
+      const rim = [Infinity, Infinity]
       for (let i = 0; i < pos.count; i++) {
         const x = Math.abs(pos.getX(i)), y = pos.getY(i) - eye, z = pos.getZ(i)
         assert.ok(Number.isFinite(x + y + z))
+        if (z > 0.035 && Math.abs(y + 0.035) < 0.009) {
+          const side = pos.getX(i) < 0 ? 0 : 1
+          rim[side] = Math.min(rim[side], x)
+        }
         if (fighter === 'fire') assert.ok(y < 0, 'lowered hood')
         if (y < -0.085 || y > 0.12 || z < 0) continue
         if (y < 0.025 && z > 0.035) assert.ok(x > 0.056, 'opening clears cheeks and brows')
         if (x < 0.045 && y > 0) assert.ok(y > 0.028 && z < 0.12, 'brim clears forehead without overhang')
       }
+      if (!outfit && m.name === 'HoodTrim' && (fighter === 'earth' || fighter === 'stone'))
+        assert.ok(rim.every(x => x < 0.078), scene.name + ' trim follows both cheeks')
     }
     skin.material.map = new THREE.Texture()
     lightFace(skin.material)
