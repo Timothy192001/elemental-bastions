@@ -163,6 +163,52 @@ test('Switch Set goes through the pages and round, each bender keeps their own, 
   useBendKit('earth')
 })
 
+test('holding a button: down and up from keys, controller and thumb, each once; off, a press is a press', () => {
+  const g = globalThis as unknown as { window: unknown; document: unknown }
+  g.document = { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, body: { classList: { contains: () => false } } }
+  const heard = new Map<string, (e: unknown) => void>()
+  g.window = { addEventListener: (n: string, f: (e: unknown) => void) => heard.set(n, f), removeEventListener() {}, matchMedia: () => ({ matches: false }) }
+  const host = { bending: false, bendPad: null as ((d: readonly boolean[], p: readonly boolean[], m: boolean) => unknown) | null, padActive: false }
+  const b = new BendInput(host as ConstructorParameters<typeof BendInput>[0])
+  useBendKit('earth')
+  b.setActive(true)
+  const id = b.moves[0]
+  b.down(id)
+  b.up(id)
+  assert.deepEqual([b.take().moves, b.takeHolds()], [[id], []], 'without charging a press goes off at once')
+
+  b.charges = true
+  b.down(id)
+  b.up(id)
+  assert.deepEqual(b.take().moves, [])
+  assert.deepEqual(b.takeHolds().map((h) => [h.id, h.down]), [[id, true], [id, false]])
+  assert.equal(b.takeHolds().length, 0, 'told once')
+  // the controller: the shoulder may be let go first, the move goes off with its own button
+  host.bendPad!(pad('rb', 'a'), pad('rb'), false)
+  assert.deepEqual(b.takeHolds().map((h) => [h.id, h.down]), [[id, true]])
+  host.bendPad!(pad('a'), pad('rb', 'a'), false)
+  assert.equal(b.takeHolds().length, 0)
+  host.bendPad!(pad(), pad('a'), false)
+  assert.deepEqual(b.takeHolds().map((h) => [h.id, h.down]), [[id, false]])
+  // the keys
+  const key = (type: 'keydown' | 'keyup', code: string): void => heard.get(type)?.({ code, key: '1', repeat: false, ctrlKey: false, metaKey: false, altKey: false, target: null, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} })
+  key('keydown', 'Digit1')
+  key('keydown', 'Digit1')
+  key('keyup', 'Digit1')
+  key('keyup', 'Digit1')
+  assert.deepEqual(b.takeHolds().map((h) => h.down), [true, true, false])
+  // dodging answers a blow: it never waits
+  host.bendPad!(pad('b'), pad(), false)
+  assert.deepEqual([b.take().moves, b.takeHolds().length], [['dodge'], 0])
+  // a touch the system takes away, and a page that loses the keyboard
+  b.down(id)
+  b.lost()
+  assert.deepEqual(b.takeHolds().map((h) => h.id), [id, null])
+  b.down(id)
+  b.setActive(false)
+  assert.equal(b.takeHolds().length, 0)
+})
+
 /** a controller with these buttons down */
 function pad(...down: (keyof typeof BUTTON)[]): boolean[] {
   const b = Array<boolean>(17).fill(false)

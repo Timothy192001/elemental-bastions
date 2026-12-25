@@ -1,12 +1,13 @@
 // The whole of it behind one object: walls to run on, throws from them, cannons, the garrison and its orders.
 import * as THREE from 'three'
+import { HoldCharge, chargeNow, showCharge, tellThrown } from '../../../game/hold-charge.ts'
 import type { FactionId } from '../../core/index.ts'
 import type { BaseLayout } from '../../layout/index.ts'
 import type { BaseCollider } from '../../walker/index.ts'
 import { AimVisuals } from './aimVisuals.ts'
 import type { Vec3 } from './ballistics.ts'
 import { CannonVisuals } from './cannonVisuals.ts'
-import { type Aim, type AimRay, WALL_ABILITIES, WallCaster, aimFrom } from './elevatedAiming.ts'
+import { type Aim, type AimRay, WALL_ABILITIES, WallCaster, aimFrom, chargedThrow } from './elevatedAiming.ts'
 import { Garrison } from './garrison.ts'
 import { GarrisonVisuals } from './garrisonVisuals.ts'
 import { RampartVisuals } from './rampartVisuals.ts'
@@ -96,6 +97,8 @@ export class WallDefense {
   private readonly marks: AimVisuals
   private player: WallFrame['player'] = null
   private held: 0 | 1 | null = null
+  /** the held throw charges once it is no longer a tap */
+  private readonly charge = new HoldCharge<'0' | '1'>()
   private time = 0
   private gateWait = 0
   private near: WallCannon | null = null
@@ -217,17 +220,29 @@ export class WallDefense {
 
   /** Shows the reticle of a throw; it goes when `letFly` is called. */
   holdThrow(slot: 0 | 1): void {
-    if (this.player && !this.manning) this.held = slot
+    if (!this.player || this.manning) return
+    this.held = slot
+    this.charge.down(slot ? '1' : '0')
+  }
+
+  /** The thrower has planted their feet and a throw charges. */
+  get charging(): boolean {
+    return this.charge.charging
   }
 
   dropThrow(): void {
     this.held = null
+    this.charge.cancel()
+    showCharge(chargeNow.wall, false)
   }
 
   /** Throws where the camera looks. False: still cooling down, or busy. */
   letFly(slot: 0 | 1): boolean {
-    this.held = null
-    return !!this.player && !this.manning && this.caster.start(slot)
+    const level = this.held === slot ? this.charge.level : 0
+    this.dropThrow()
+    if (!this.player || this.manning || !this.caster.start(slot, level)) return false
+    tellThrown(chargeNow.wall, this.faction, level)
+    return true
   }
 
   /** The way the thrower should face now (a yaw), or null. */
@@ -315,20 +330,29 @@ export class WallDefense {
   }
 
   private stepThrow(dt: number, f: WallFrame, foes: readonly WallFoe[]): void {
-    if (!f.player || this.manning) this.caster.cancel()
+    if (!f.player || this.manning) {
+      this.caster.cancel()
+      if (this.held !== null) this.dropThrow()
+    }
+    if (this.held !== null) {
+      // (while the last throw is on its way or this one cools down it is only aimed)
+      this.charge.step(dt, this.caster.casting || this.caster.ready[this.held] > 0 ? 'wait' : 'yes')
+      showCharge(chargeNow.wall, this.charge.charging, this.faction, this.charge.level, this.facing ?? f.player?.yaw ?? 0)
+    }
     const go = this.caster.step(dt)
     const casting = go?.ability ?? this.caster.casting
-    const ability = casting ?? (this.held !== null ? WALL_ABILITIES[this.faction][this.held] : null)
+    const ability = casting ?? (this.held !== null ? chargedThrow(WALL_ABILITIES[this.faction][this.held], this.charge.level) : null)
     this.aim = ability && f.player ? aimFrom(this.space, ability, f.player, f.camera, foes) : null
     const a = this.aim
     if (go && a) {
+      if (go.ability.big) chargeNow.wall.blows++
       for (let i = 0; i < go.throws; i++) {
         // a stream spreads a little, or all of it would be one spot
         const k = go.ability.kind === 'stream' ? 1.6 : 0
         const v = { x: a.v.x + (Math.random() - 0.5) * k, y: a.v.y + (Math.random() - 0.5) * k, z: a.v.z + (Math.random() - 0.5) * k }
-        this.shots.fire({ ...go.ability, source: 'player', look: LOOKS[go.ability.id], size: SIZES[go.ability.id] ?? 0.4 }, a.from, v)
+        this.shots.fire({ ...go.ability, source: 'player', look: LOOKS[go.ability.id], size: (SIZES[go.ability.id] ?? 0.4) * (go.ability.big ?? 1) }, a.from, v)
       }
-      this.o.host.onSound?.('throw', a.from, 0.5)
+      this.o.host.onSound?.('throw', a.from, go.ability.big ? 0.5 + 0.2 * go.ability.big : 0.5)
     }
     const c = this.manning
     if (c) {
@@ -347,7 +371,7 @@ export class WallDefense {
     this.hud.update({
       order: this.order,
       cannon: c ? { state: this.manning ? 'mine' : 'near', name: names.gun, shell: names.shell, load: c.load / c.loadTime } : null,
-      throws: up ? WALL_ABILITIES[this.faction].map((a, i) => ({ name: a.name, wait: this.caster.ready[i as 0 | 1] / a.cooldown, held: this.held === i || this.caster.casting === a })) : null,
+      throws: up ? WALL_ABILITIES[this.faction].map((a, i) => ({ name: a.name, wait: this.caster.ready[i as 0 | 1] / a.cooldown, held: this.held === i || this.caster.slot === i })) : null,
     })
   }
 
@@ -356,7 +380,7 @@ export class WallDefense {
     this.shots.clear()
     this.fx.puffs.clear()
     this.caster.cancel()
-    this.held = null
+    this.dropThrow()
     for (const c of this.cannons.list) {
       c.gunner = null
       c.load = 0
@@ -364,6 +388,7 @@ export class WallDefense {
   }
 
   dispose(): void {
+    this.dropThrow()
     this.hud?.dispose()
     for (const v of [this.walls, this.guns, this.fx, this.marks, this.men]) v?.dispose()
     this.group.removeFromParent()

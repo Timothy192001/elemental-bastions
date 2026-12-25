@@ -5,7 +5,8 @@ import { starterBaseLayout } from '../../layout/index.ts'
 import { type RampartInput, RampartWalker } from './rampartWalker.ts'
 import { RAMPART, RampartSpace, planRamparts } from './rampartWalkway.ts'
 import { flightAt, flightClear, landing } from './ballistics.ts'
-import { AIMING, WALL_ABILITIES, WallCaster, aimFrom, elevationBonus } from './elevatedAiming.ts'
+import { FULL_CHARGE } from '../../../game/hold-charge.ts'
+import { AIMING, WALL_ABILITIES, WallCaster, aimFrom, chargedThrow, elevationBonus } from './elevatedAiming.ts'
 import { SiegeShots, type WallBlow, type WallFoe } from './siegeShots.ts'
 import { CANNON, CANNON_SHELLS, WallCannons, gunnerSpot, layOn, muzzleOf, recoilOf } from './wallCannons.ts'
 import { ORDER_INFO, SOLDIER_ORDERS, orderCall, planOrder } from './soldierOrders.ts'
@@ -150,6 +151,25 @@ function go(w: RampartWalker, points: readonly { x: number; z: number }[], sprin
   for (let i = 0; i < 200; i++) n += caster.step(DT)?.throws ?? 0
   assert.equal(n, WALL_ABILITIES.flame[1].count)
   assert.ok(!caster.start(1) && caster.start(0))
+
+  // held and charged: wider and harder by the element's own share, the reach and the cool-down as they were
+  for (const faction of FACTION_IDS)
+    for (const a of WALL_ABILITIES[faction]) {
+      assert.equal(chargedThrow(a, 0), a, 'a tap is the throw as it is')
+      const half = chargedThrow(a, 0.5)
+      const full = chargedThrow(a, 1)
+      const { size, damage } = FULL_CHARGE[faction]
+      assert.ok(Math.abs(full.radius - a.radius * size) < 1e-9 && Math.abs(full.damage - a.damage * damage) < 1e-9 && full.big === size)
+      assert.ok(half.damage > a.damage && half.damage < full.damage && half.radius > a.radius && half.radius < full.radius)
+      assert.ok(full.range === a.range && full.cooldown === a.cooldown && full.id === a.id)
+      const c = new WallCaster(faction)
+      const slot = WALL_ABILITIES[faction][0] === a ? 0 : 1
+      c.start(slot, 1)
+      assert.equal(c.slot, slot)
+      let out = null
+      for (let i = 0; i < 60 && !out; i++) out = c.step(DT)
+      assert.ok(out && Math.abs(out.ability.damage - full.damage) < 1e-9, 'what leaves the hands is the charged one')
+    }
 }
 
 // ---- cannons ----

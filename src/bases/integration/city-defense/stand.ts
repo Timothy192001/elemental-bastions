@@ -99,7 +99,9 @@ export class CityStand {
     const { walls } = defense
     const still = defense.raid.over
     const input = { ...hands, lookX: hands.lookX + this.lookX, lookY: hands.lookY + this.lookY, jump: this.jump && !still }
-    if (still) input.moveX = input.moveY = 0
+    // (feet planted while a throw charges)
+    if (still || walls.charging) input.moveX = input.moveY = 0
+    if (walls.charging) input.jump = false
     this.lookX = this.lookY = 0
     this.jump = false
     const spot = walls.gunnerSpot

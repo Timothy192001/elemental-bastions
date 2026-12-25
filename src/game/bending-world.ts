@@ -20,6 +20,7 @@ import { SLAM } from './seismic-slam-move.ts'
 import { SIGNATURES, isSignature } from './bending-signature-moves.ts'
 import { castSignature, signCarried, signEnd, signRise, stepSignature } from './bending-signature-world.ts'
 import { WALL_MOVES, isWet, type BendMark, type BendMoveId } from './bending-moves.ts'
+import { HOLD, SHOCK, chargeElement, type Boost } from './hold-charge.ts'
 
 /** What a blow or a happening comes from: a move, or the dive out of the air. */
 export type BendSource = BendMoveId | 'ground-pound'
@@ -108,6 +109,8 @@ export interface BendThing {
   /** where it is bound for (a signature move on its way) */
   tx?: number
   tz?: number
+  /** made by a charged move (hold-charge.ts): its own size is that much already, its blows are scaled as they land */
+  boost?: Boost
 }
 
 export interface BendBody {
@@ -193,6 +196,8 @@ export interface BendFx {
   /** camera shake at the spot, 0..1 */
   shake: number
   n: number
+  /** of a charged move: how many times as big as usual (`size` has it in already) */
+  big?: number
 }
 
 export interface BendWorld {
@@ -207,6 +212,8 @@ export interface BendWorld {
   stops: Record<number, number>
   /** many foes on an open field (every mode but Trial 2; bend-open.ts), or null for a duel in the ring */
   open: BendOpen | null
+  /** the charge behind what is cast or carried on right now, or null (`make`, `strike`, `ring`, `fx` and `hurtCover` read it) */
+  boost: Boost | null
 }
 
 export interface BendOpen {
@@ -278,7 +285,7 @@ export function mulberry(seed: number): () => number {
 }
 
 export function newBendWorld(seed = 1): BendWorld {
-  return { things: [], nextId: 1, time: 0, rnd: mulberry(seed), hits: [], fx: [], stops: {}, open: null }
+  return { things: [], nextId: 1, time: 0, rnd: mulberry(seed), hits: [], fx: [], stops: {}, open: null, boost: null }
 }
 
 export function clearBendWorld(w: BendWorld): void {
@@ -286,7 +293,13 @@ export function clearBendWorld(w: BendWorld): void {
   w.hits.length = 0
   w.fx.length = 0
   w.stops = {}
+  w.boost = null
 }
+
+/** How many times as big things are right now: 1, or what the charge makes of it. */
+export const bigNow = (w: BendWorld): number => w.boost?.size ?? 1
+/** ... and a thing that was made by a charged move. */
+export const bigOf = (t: BendThing): number => t.boost?.size ?? 1
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v)
 
@@ -413,16 +426,17 @@ export function rowSpikes(t: BendThing): Spike[] {
 export function lineSpikes(t: BendThing): Spike[] {
   const rnd = mulberry(t.seed)
   const s = SHAPE.iceline
+  const k0 = bigOf(t) // (bigger blades stand further apart, so there are no more of them)
   const out: Spike[] = []
-  for (let d = 0.35; d < (t.run ?? s.range); d += s.gap) {
+  for (let d = 0.35; d < (t.run ?? s.range); d += s.gap * k0) {
     const big = 0.62 + 0.38 * clamp01(d / 6)
     for (let k = 0; k < 2; k++) {
       const lead = k === 0
       out.push({
-        across: (lead ? (rnd() - 0.5) * 0.3 : (rnd() < 0.5 ? -1 : 1) * (0.28 + rnd() * 0.3)),
+        across: (lead ? (rnd() - 0.5) * 0.3 : (rnd() < 0.5 ? -1 : 1) * (0.28 + rnd() * 0.3)) * k0,
         along: d + (rnd() - 0.5) * 0.3 + (lead ? 0 : 0.3),
-        high: s.high * big * (lead ? 0.85 + rnd() * 0.3 : 0.4 + rnd() * 0.25),
-        r: lead ? 0.17 + rnd() * 0.07 : 0.1 + rnd() * 0.05,
+        high: s.high * big * (lead ? 0.85 + rnd() * 0.3 : 0.4 + rnd() * 0.25) * k0,
+        r: (lead ? 0.17 + rnd() * 0.07 : 0.1 + rnd() * 0.05) * k0,
         leanF: 0.28 + rnd() * 0.3,
         leanL: (rnd() - 0.5) * 0.7,
         turn: rnd() * Math.PI * 2,
@@ -526,8 +540,17 @@ export function rideAt(frame: number, go: number, brake: number, down: number): 
 
 // ---- making things --------------------------------------------------------------------------------------------
 
+/** The biggest a happening of a charged move is drawn (bursts of particles grow with it). */
+const FX_MOST = 4.5
+
 export function fx(w: BendWorld, type: BendFxType, move: BendSource, el: BendEl, by: number, x: number, z: number, y: number, yaw: number, size: number, shake = 0, kind: ThingKind | null = null, n = 0): void {
-  w.fx.push({ type, kind, move, el, by, x, z, y, yaw, size, shake, n })
+  const e: BendFx = { type, kind, move, el, by, x, z, y, yaw, size, shake, n }
+  if (w.boost) {
+    e.big = w.boost.size
+    e.size = Math.min(size * e.big, Math.max(size, FX_MOST))
+    e.shake = Math.min(1, shake * (1 + (e.big - 1) * 0.5))
+  }
+  w.fx.push(e)
 }
 
 export function make(w: BendWorld, kind: ThingKind, move: BendMoveId, el: BendEl, b: BendBody, yaw: number, o: Partial<BendThing> = {}): BendThing {
@@ -536,8 +559,28 @@ export function make(w: BendWorld, kind: ThingKind, move: BendMoveId, el: BendEl
     half: 0.5, deep: 0.5, high: 1, r: 0, phase: 'rise', pt: 0, t: 0, hp: 1, maxHp: 1, len: 0, n: 0,
     seed: Math.floor(w.rnd() * 1e9), power: 1, hit: [], ...o,
   }
+  if (w.boost) grow(t, w.boost)
   w.things.push(t)
   return t
+}
+
+/** What leaves the hands starts further out when it is bigger, or it would swallow whoever throws it. */
+const THROWN = new Set<ThingKind>(['half', 'slab', 'shard', 'bolt', 'tide', 'twister'])
+
+/** A thing of a charged move: as much bigger all round, and lifted so that it does not hang into the ground. */
+function grow(t: BendThing, boost: Boost): void {
+  const k = boost.size
+  const low = t.y - t.high / 2
+  t.boost = boost
+  t.half *= k
+  t.deep *= k
+  t.r *= k
+  if (t.kind !== 'fissure') t.high *= k // (a jump still clears the crack in the ground)
+  if (THROWN.has(t.kind)) {
+    t.x += Math.sin(t.yaw) * t.deep * (1 - 1 / k)
+    t.z += Math.cos(t.yaw) * t.deep * (1 - 1 / k)
+    if (t.kind === 'bolt') t.y = Math.max(t.y, Math.min(low, 0.15) + t.high / 2)
+  } else if (t.kind === 'orb') t.y += t.r * (1 - 1 / k)
 }
 
 export function ahead(b: { x: number; z: number }, yaw: number, d: number, left = 0): { x: number; z: number } {
@@ -572,6 +615,7 @@ function makeRoom(w: BendWorld, by: number, kind: ThingKind, most: number): void
 /** A blow lands on cover: it cracks, and breaks at 0. Returns true when it broke. */
 export function hurtCover(w: BendWorld, t: BendThing, amount: number, shake = 0): boolean {
   if (!isCover(t)) return false
+  amount *= w.boost?.damage ?? 1
   w.stops[t.by] = (w.stops[t.by] ?? 0) + 1
   t.hp -= amount
   if (t.kind === 'face' || t.kind === 'whirl') t.power += amount // Earth Block keeps what it takes (see `push`), and so does a whirl of wind
@@ -605,12 +649,14 @@ interface Blow {
 /** Write down a blow on a fighter (a frozen one takes more from a hard blow, and it breaks the ice). */
 export function strike(w: BendWorld, t: { move: BendSource; kind: ThingKind; el: BendEl; by: number }, to: BendBody, o: Blow, dirX: number, dirZ: number, x: number, y: number, z: number, fromX: number, fromZ: number, shake: number): void {
   const p = SHAPE.prison
-  const shatter = to.frozen && o.damage >= p.breaksAt
+  const damage = o.damage * (w.boost?.damage ?? 1)
+  const push = w.boost?.push ?? 1
+  const shatter = to.frozen && damage >= p.breaksAt
   const len = Math.hypot(dirX, dirZ) || 1
   w.hits.push({
     move: t.move, kind: t.kind, el: t.el, by: t.by, to: to.id,
-    damage: o.damage * (shatter ? p.shatter : 1), knock: o.knock, dirX: dirX / len, dirZ: dirZ / len, launch: o.launch ?? 0,
-    chill: o.chill ?? 0, soak: !!o.soak, shatter, heavy: o.heavy ?? o.damage >= 14, x, y, z, fromX, fromZ, under: o.under,
+    damage: damage * (shatter ? p.shatter : 1), knock: o.knock * push, dirX: dirX / len, dirZ: dirZ / len, launch: (o.launch ?? 0) * push,
+    chill: o.chill ?? 0, soak: !!o.soak, shatter, heavy: o.heavy ?? damage >= 14, x, y, z, fromX, fromZ, under: o.under,
   })
   fx(w, 'hit', t.move, t.el, t.by, x, z, y, Math.atan2(dirX, dirZ), clamp01(o.damage / 30) + 0.35, shake, t.kind)
   if (shatter) meltPrison(w, to.id, true)
@@ -621,6 +667,7 @@ export const canHit = (t: { side: number }, b: BendBody): boolean => b.alive && 
 /** Everyone of the other side within `r` of (x, z) takes the blow, unless cover stands between it and them. */
 export function ring(w: BendWorld, by: BendBody, move: BendSource, kind: ThingKind, el: BendEl, bodies: readonly BendBody[], x: number, z: number, r: number, reachY: number, o: Blow, shake: number, skip: readonly number[] = []): number[] {
   const got: number[] = []
+  r *= bigNow(w)
   for (const b of bodies) {
     if (!canHit(by, b) || skip.includes(b.id) || b.y > reachY) continue
     const d = Math.hypot(b.x - x, b.z - z)
@@ -903,9 +950,10 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
       // cover first: a fist does not reach through a wall
       const c = coverBetween(w, b.x, b.z, at(s.ahead + s.r).x, at(s.ahead + s.r).z, 0.9, 0.2, -1, b.id)
       if (c) hurtCover(w, c.thing, s.breaks, 0.4)
+      const r = s.r * bigNow(w)
       const got: number[] = []
       for (const o of bodies) {
-        if (!canHit(b, o) || o.y > 1.9 || Math.hypot(o.x - p.x, o.z - p.z) > s.r + o.r) continue
+        if (!canHit(b, o) || o.y > 1.9 || Math.hypot(o.x - p.x, o.z - p.z) > r + o.r) continue
         if (coverBetween(w, b.x, b.z, o.x, o.z, 0.9, 0)) continue
         strike(w, { move: id, kind: 'gauntlets', el, by: b.id }, o, { damage: s.damage, knock: s.knock, launch: s.launch }, f.x, f.z, o.x, o.y + (heavy ? 1.4 : 1.1), o.z, b.x, b.z, heavy ? 0.6 : 0.45)
         got.push(o.id)
@@ -1000,7 +1048,7 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
       const c = coverBetween(w, b.x, b.z, end.x, end.z, 0.9, 0.2, -1, b.id)
       if (c) hurtCover(w, c.thing, s.breaks, 0.4)
       for (const o of bodies) {
-        if (!canHit(b, o) || o.y > 2.4 || Math.hypot(o.x - p.x, o.z - p.z) > s.r + o.r || coverBetween(w, b.x, b.z, o.x, o.z, 0.9, 0)) continue
+        if (!canHit(b, o) || o.y > 2.4 || Math.hypot(o.x - p.x, o.z - p.z) > s.r * bigNow(w) + o.r || coverBetween(w, b.x, b.z, o.x, o.z, 0.9, 0)) continue
         strike(w, { move: id, kind: 'gauntlets', el, by: b.id }, o, s, f.x, f.z, o.x, o.y + 1.4, o.z, b.x, b.z, 0.5)
       }
       return
@@ -1023,14 +1071,14 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
       t.pt = 0
       fx(w, 'launch', id, el, b.id, t.x, t.z, 0, yaw, 1.3, 0.45, 'spout')
       for (const o of bodies) {
-        if (!canHit(b, o) || o.y > s.high || Math.hypot(o.x - t.x, o.z - t.z) > s.r + o.r) continue
+        if (!canHit(b, o) || o.y > t.high || Math.hypot(o.x - t.x, o.z - t.z) > t.r + o.r) continue
         // (the big splash of a wave is what it looks like on them)
         strike(w, { move: id, kind: 'tide', el, by: b.id }, o, { damage: s.damage, knock: s.knock, launch: s.launch, soak: true }, f.x, f.z, o.x, o.y + 0.9, o.z, b.x, b.z, 0.3)
       }
       return
     }
     case 'lash':
-      make(w, 'whip', id, el, b, yaw, { y: S.whip.y, r: 0.1, len: S.whip.range })
+      make(w, 'whip', id, el, b, yaw, { y: S.whip.y, r: 0.1, len: S.whip.range, ...(w.boost ? { run: S.whip.range * (1 + (w.boost.size - 1) * 0.6) } : {}) })
       fx(w, 'launch', id, el, b.id, at(0.8).x, at(0.8).z, S.whip.y, yaw, 0.7, 0.1, 'whip')
       return
     case 'freeze': {
@@ -1063,6 +1111,26 @@ export function castMark(w: BendWorld, b: BendBody, id: BendMoveId, mark: BendMa
   }
 }
 
+/**
+ * A charged move goes off: the shock of it runs out round the caster as well, thrown up and back by it whoever stands
+ * close. Stone smashes the ground open, fire breaks out in a ring, water bursts outward, the wind lets go.
+ */
+export function chargeShock(w: BendWorld, b: BendBody, id: BendMoveId, level: number, bodies: readonly BendBody[]): void {
+  if (level < HOLD.shock) return
+  const el = elOf(id)
+  const s = SHOCK[chargeElement(el)]
+  const was = w.boost
+  w.boost = null // (its own numbers say how big it is)
+  const r = s.r * (0.5 + 0.5 * level)
+  if (el === 'earth') {
+    fx(w, 'stomp', 'ground-pound', el, b.id, b.x, b.z, 0, b.yaw, 0.9 + 1.2 * level, 0.35 + 0.5 * level)
+    fx(w, 'slam', 'ground-pound', el, b.id, b.x, b.z, 0, b.yaw, 0.8 + 1.1 * level, 0.3, 'ride')
+  } else if (el === 'water') fx(w, 'splash', 'ground-pound', el, b.id, b.x, b.z, 1, b.yaw, 0.7 + 0.8 * level, 0.25 + 0.35 * level, 'orb')
+  else fx(w, 'slam', 'ground-pound', el, b.id, b.x, b.z, 0, b.yaw, 1 + 1.2 * level, 0.25 + 0.4 * level, 'ringwave')
+  ring(w, b, id, el === 'earth' ? 'ride' : el === 'water' ? 'tide' : 'ringwave', el, bodies, b.x, b.z, r, 1.2, { damage: s.damage * level, knock: s.knock * (0.5 + 0.5 * level), launch: s.launch * level, heavy: level > 0.6, soak: el === 'water' }, 0.3)
+  w.boost = was
+}
+
 /** The frost under them closes: whoever still stands there is held fast. */
 function closeCage(w: BendWorld, b: BendBody, yaw: number, bodies: readonly BendBody[]): void {
   const s = SHAPE.cage
@@ -1072,12 +1140,12 @@ function closeCage(w: BendWorld, b: BendBody, yaw: number, bodies: readonly Bend
   // six short lines of ice run in from all round (for the eye: they hurt nobody)
   for (let i = 0; i < 6; i++) {
     const a = yaw + (i / 6) * Math.PI * 2
-    const p = ahead(spot, a, -2.1)
-    make(w, 'iceline', 'ice-prison', 'water', b, a, { x: p.x, z: p.z, half: 0.4, deep: 0.3, high: 1.1, n: i % 3, run: 1.7, power: 0, hit: bodies.map((o) => o.id) })
+    const p = ahead(spot, a, -2.1 * bigNow(w))
+    make(w, 'iceline', 'ice-prison', 'water', b, a, { x: p.x, z: p.z, half: 0.4, deep: 0.3, high: 1.1, n: i % 3, run: 1.7 * bigNow(w), power: 0, hit: bodies.map((o) => o.id) })
   }
   fx(w, 'launch', 'ice-prison', 'water', b.id, spot.x, spot.z, 0, yaw, 1, 0.3, 'iceline', 2)
   for (const o of bodies) {
-    if (!canHit(b, o) || o.y > 1.1 || Math.hypot(o.x - spot.x, o.z - spot.z) > s.r + o.r) continue
+    if (!canHit(b, o) || o.y > 1.1 || Math.hypot(o.x - spot.x, o.z - spot.z) > spot.r + o.r) continue
     strike(w, { move: 'ice-prison', kind: 'iceline', el: 'water', by: b.id }, o, { damage: s.damage, knock: 0, chill: s.chill, soak: true, heavy: false }, o.x - b.x, o.z - b.z, o.x, 0.8, o.z, spot.x, spot.z, 0.2)
   }
 }
@@ -1109,10 +1177,11 @@ export function stepBendWorld(w: BendWorld, dt: number, bodies: readonly BendBod
     t.t += dt
     t.pt += dt
     if (t.phase === 'end') continue
+    w.boost = t.boost ?? null
     const own = bodies.find((b) => b.id === t.by)
-    if (w.open && t.phase === 'live' && (t.vx || t.vz) && !isCarried(t) && w.open.solid(t.kind, t.half, t.x + t.vx * dt, t.z + t.vz * dt)) {
+    if (w.open && t.phase === 'live' && (t.vx || t.vz) && !isCarried(t) && w.open.solid(t.kind, t.half / bigOf(t), t.x + t.vx * dt, t.z + t.vz * dt)) {
       // a house, a trunk or a city's wall is in the way
-      fx(w, t.el === 'earth' ? 'break' : t.el === 'water' ? 'splash' : 'block', t.move, t.el, t.by, t.x, t.z, Math.max(t.y, 0.5), t.yaw, Math.min(1.4, 0.5 + t.half * 0.5), 0.12, t.kind)
+      fx(w, t.el === 'earth' ? 'break' : t.el === 'water' ? 'splash' : 'block', t.move, t.el, t.by, t.x, t.z, Math.max(t.y, 0.5), t.yaw, Math.min(1.4, 0.5 + (t.half / bigOf(t)) * 0.5), 0.12, t.kind)
       endThing(t)
       continue
     }
@@ -1163,6 +1232,7 @@ export function stepBendWorld(w: BendWorld, dt: number, bodies: readonly BendBod
       case 'bolt': case 'stream': case 'firewall': case 'twister': stepFireAir(w, t, dt, own, bodies); break
     }
   }
+  w.boost = null
   for (let i = w.things.length - 1; i >= 0; i--) {
     const t = w.things[i]
     if (t.phase === 'end' && t.pt >= endTime(t)) w.things.splice(i, 1)
@@ -1179,6 +1249,9 @@ function fade(w: BendWorld, t: BendThing): void {
   endThing(t)
 }
 
+/** How high something held in the air hangs: a bigger one higher, so that it stays clear of the ground. */
+const clear = (y: number, t: BendThing): number => (t.boost ? Math.max(y, t.high * 0.54) : y)
+
 function carry(t: BendThing, b: BendBody | undefined): void {
   if (!b || !b.alive) {
     endThing(t)
@@ -1192,14 +1265,14 @@ function carry(t: BendThing, b: BendBody | undefined): void {
   else if (t.kind === 'face') d = S.face.off
   else if (t.kind === 'slab') {
     d = S.slab.off
-    t.y = S.slab.y * riseShare(t)
+    t.y = clear(S.slab.y, t) * riseShare(t)
   } else if (t.kind === 'shard') {
     d = S.slab.off - 0.15
-    left = t.n * S.shard.side
-    t.y = (S.slab.y + 0.25) * riseShare(t)
+    left = t.n * S.shard.side * bigOf(t)
+    t.y = clear(S.slab.y + 0.25, t) * riseShare(t)
   } else if (t.kind === 'orb') d = S.orb.off
   else if (t.kind === 'ride') t.y = b.y
-  const p = ahead(b, b.yaw, d, left)
+  const p = ahead(b, b.yaw, t.boost && d ? d + t.deep * (1 - 1 / t.boost.size) : d, left)
   t.x = p.x
   t.z = p.z
 }
@@ -1424,7 +1497,7 @@ function stepRow(w: BendWorld, t: BendThing, bodies: readonly BendBody[]): void 
       for (const o of w.things) if (o === t || (o.hit === t.hit && o.pt < 0)) gone(o)
       return
     }
-    fx(w, 'rise', t.move, 'earth', t.by, t.x, t.z, 0, t.yaw, 0.7 + t.high * 0.3, 0.2 + t.high * 0.07, 'spikes', t.n)
+    fx(w, 'rise', t.move, 'earth', t.by, t.x, t.z, 0, t.yaw, 0.7 + (t.high / bigOf(t)) * 0.3, 0.2 + (t.high / bigOf(t)) * 0.07, 'spikes', t.n)
   }
   if (fresh || t.phase === 'rise') {
     for (const b of bodies) {
@@ -1487,7 +1560,7 @@ function stepJet(w: BendWorld, t: BendThing, dt: number, own: BendBody, bodies: 
   const total = want + from
   let reach = c ? Math.max(0, c.u * total - from) : want
   const probe: BendThing = { ...t, hit: [] } // the jet strikes again on every beat
-  const hit = firstBody(probe, bodies, own.x, own.z, own.x + f.x * (reach + from), own.z + f.z * (reach + from), s.r + 0.1, t.y - 0.3, t.y + 0.3, 1)
+  const hit = firstBody(probe, bodies, own.x, own.z, own.x + f.x * (reach + from), own.z + f.z * (reach + from), t.r + 0.1, t.y - 0.3, t.y + 0.3, 1)
   if (hit) reach = Math.max(0, hit.u * (reach + from) - from)
   t.len = reach
   const beat = Math.floor(t.pt / s.tick) > Math.floor((t.pt - dt) / s.tick) || t.pt - dt <= 0
@@ -1516,7 +1589,7 @@ function stepLine(w: BendWorld, t: BendThing, dt: number, bodies: readonly BendB
   // (it runs along the ground, so it goes under its maker's own wall as the rows of stone do)
   const c = coverBetween(w, t.x, t.z, t.x + f.x * b, t.z + f.z * b, 0.4, 0.1, -1, t.by)
   if (c) b = Math.max(a, c.u * b)
-  const hit = firstBody(t, bodies, t.x + f.x * a, t.z + f.z * a, t.x + f.x * b, t.z + f.z * b, s.half, 0, s.high * 0.6, 1)
+  const hit = firstBody(t, bodies, t.x + f.x * a, t.z + f.z * a, t.x + f.x * b, t.z + f.z * b, t.half, 0, s.high * 0.6 * bigOf(t), 1)
   if (hit) {
     t.hit.push(hit.b.id)
     const last = t.n === s.angles.length - 1
@@ -1542,8 +1615,8 @@ function stepTide(w: BendWorld, t: BendThing, dt: number, bodies: readonly BendB
   const c = coverBetween(w, t.x, t.z, bx + fx0 * (t.deep + lead), bz + fz0 * (t.deep + lead), 0.6, t.half * 0.35, t.id, t.by)
   if (c) {
     const need = c.thing.hp
-    const has = s.breaks * t.power
-    const broke = hurtCover(w, c.thing, has, 0.5)
+    const has = s.breaks * t.power * (w.boost?.damage ?? 1)
+    const broke = hurtCover(w, c.thing, s.breaks * t.power, 0.5)
     fx(w, 'splash', t.move, 'water', t.by, c.thing.x, c.thing.z, 1.2, t.yaw, 1.4, 0.3, 'tide')
     if (broke) t.power *= clamp01(1 - (need / has) * 0.6)
     else t.power = 0

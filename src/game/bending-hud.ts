@@ -417,9 +417,21 @@ export class BendHud {
     const thumb = (spot: PhoneSpot, cls: string): Slot => {
       const p = PHONE_PAD[spot]
       const el = this.button(spot, `ebe-mv ${cls}`, `<div class="ebe-pic"></div>${ring(p.w, p.h, p.round ? p.w / 2 : 19, 4)}<span class="ebe-sec"></span><span class="ebe-name"></span>`, () => {
-        if (!this.shut) this.input.push(s.id)
+        if (this.shut) return
+        if (spot === 'dodge') return this.input.push(s.id)
+        held = s.id
+        this.input.down(held)
       })
       const s = slot(el, 'dodge')
+      // held, the move charges; let go, it goes off. (A touch the system takes away throws nothing)
+      let held: BendMoveId | null = null
+      const up = (e: Event): void => {
+        if (!held) return
+        if (e.type === 'pointerup') this.input.up(held)
+        else this.input.lost()
+        held = null
+      }
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el.addEventListener(ev, up)
       return s
     }
     this.thumbs = (['m0', 'm1', 'm2', 'm3', 'm4'] as const).map((spot) => thumb(spot, ''))

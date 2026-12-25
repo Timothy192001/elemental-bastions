@@ -1297,15 +1297,16 @@ export class BendEarthVisuals implements BendLook {
         const ca = Math.cos(a)
         const sa = Math.sin(a)
         const l = d[1] - (1 - shut) * 0.1
+        const big = t.boost?.size ?? 1
         this.m.makeBasis(x, y, z)
         this.q.setFromRotationMatrix(this.m)
         this.q.multiply(this.q2.setFromAxisAngle(this.s.set(0, 0, 1), a - Math.PI / 2))
         this.p.set(
-          this.a.x + (x.x * ca + y.x * sa) * r + z.x * l,
-          this.a.y + (x.y * ca + y.y * sa) * r + z.y * l,
-          this.a.z + (x.z * ca + y.z * sa) * r + z.z * l,
+          this.a.x + ((x.x * ca + y.x * sa) * r + z.x * l) * big,
+          this.a.y + ((x.y * ca + y.y * sa) * r + z.y * l) * big,
+          this.a.z + ((x.z * ca + y.z * sa) * r + z.z * l) * big,
         )
-        const k = u <= 0 ? 0 : 0.6 + 0.4 * shut
+        const k = u <= 0 ? 0 : (0.6 + 0.4 * shut) * big
         this.lump.put(this.m.compose(this.p, this.q, this.s.set(d[2] * k * 1.1, d[3] * k * 1.1, d[4] * k * 1.1)), 0.15, i * 2.7 + h * 5, 0, 0.12)
       }
       // a heavy arc of grit and dust along the fist's way through the air

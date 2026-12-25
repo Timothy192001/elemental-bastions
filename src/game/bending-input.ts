@@ -306,6 +306,7 @@ export function bendGuide(device: BendDevice, style: PadStyle, open: BendGuideOp
     ['Controls:', bendHint(device, style)],
     ...KIT.order.map((id): [string, string] => [`${BEND_MOVES[id].name} (${button(id)}):`, BEND_MOVES[id].note]),
 ['Sets:', `Your moves come in sets of five. ${setWord(device, style).replace(/^t/, 'T')} goes on to the next, round to the first${device === 'keys' ? '; Shift + Tab goes back, Z X C G go straight to set 1 to 4' : ''}. Settings, Moves puts the moves you like on the buttons you like.`],
+    ['Charge:', 'Hold a move\'s button and it gathers strength; let go and it goes off bigger and harder, the longer the more. A blow that staggers you, a jump or Block loses it.'],
     ['Block:', `Hold ${blockWord(device, style)}: your element takes what comes from the front, and your stamina pays for it. Raised at the last moment it throws a blow off. What comes up under your feet goes past it.`],
     ['Walls:', 'With a wall of yours standing, press its button again: it goes at them.'],
     ['Jump:', 'Once to jump, again in the air to go higher, a third time to flip the way you push: forward, back, left or right.'],
@@ -351,6 +352,12 @@ export interface BendHost {
 /** The game's Input puts itself here when it is made, so `new BendInput()` needs nothing passed in. */
 export const BEND_HOST: { input: BendHost | null } = { input: null }
 
+/** A move's button that can be held: down, up, or (null) lost: the touch was taken away, the page lost the keyboard. */
+export interface BendHold {
+  id: BendMoveId | null
+  down: boolean
+}
+
 export interface BendPress {
   moves: BendMoveId[]
   punch: boolean
@@ -359,6 +366,7 @@ export interface BendPress {
 
 /** A press nobody took for this long (ms) is dropped: one made during the countdown must not go off when it ends. */
 const STALE = 400
+const NO_HOLDS: readonly BendHold[] = []
 
 /** Whether the page shows its touch controls (the same rule as style.css `#touch`). */
 function touchScreen(): boolean {
@@ -377,6 +385,13 @@ export class BendInput {
   private last: BendDevice = 'keys'
   private pad = newBendPad()
   private caps = new Map<string, string>()
+  /** holding a move's button charges it (hold-charge.ts): `down` / `up` then come out of `takeHolds`. Off (Online 1v1, the
+   * lessons): a press is a press */
+  charges = false
+  private holds: { id: BendMoveId | null; down: boolean; at: number }[] = []
+  /** which move each key and pad button went down for */
+  private readonly keysDown = new Map<string, BendMoveId>()
+  private readonly padDown = new Map<PadFace, BendMoveId>()
   /** the last move asked for: the HUD marks this one when the game refuses it */
   asked: BendMoveId | null = null
   /** held, or free again only a moment ago (the HUD sets it): the Break-Free buttons do nothing else, so the last tap of
@@ -412,7 +427,7 @@ export class BendInput {
       host.bendPad = on ? this.onPad : null
       host.bendBlock = on ? () => this.blocking : null
     }
-    this.queue.length = 0
+    this.queue.length = this.holds.length = 0
     this.pad = newBendPad()
     this.caught = false
     this.letGo()
@@ -444,6 +459,33 @@ export class BendInput {
     if (!this.on) return
     this.asked = id
     this.add(id)
+  }
+
+  /** A move's button goes down and may be held: it goes off at once, or (`charges`) as `up` or the runner say. */
+  down(id: BendMoveId): void {
+    if (!this.charges) return this.push(id)
+    if (!this.on) return
+    this.asked = id
+    this.holds.push({ id, down: true, at: performance.now() })
+  }
+
+  /** ... and up again. */
+  up(id: BendMoveId): void {
+    if (this.on && this.charges) this.holds.push({ id, down: false, at: performance.now() })
+  }
+
+  /** The finger was taken away without letting go (a call, a gesture of the system): what it held is dropped. */
+  lost(): void {
+    if (this.on && this.charges) this.holds.push({ id: null, down: false, at: performance.now() })
+  }
+
+  /** The held buttons since the last call, in order (a stale press is dropped as in `take`; letting go never is). */
+  takeHolds(): readonly BendHold[] {
+    if (!this.holds.length) return NO_HOLDS
+    const now = performance.now()
+    const out = this.holds.filter((h) => !h.down || now - h.at <= STALE)
+    this.holds = []
+    return out
   }
 
   /** The page in use, from 0 (a page taken away in Settings meanwhile leaves the last). */
@@ -524,6 +566,9 @@ export class BendInput {
   }
 
   private letGo = (): void => {
+    if (this.keysDown.size || this.padDown.size) this.lost()
+    this.keysDown.clear()
+    this.padDown.clear()
     this.rightDown = this.kDown = this.padBlock = this.blockTouch = this.blockHeld = false
   }
 
@@ -545,7 +590,12 @@ export class BendInput {
       if (e.repeat) return
       if (e.code === SET_KEY) this.nextPage(e.shiftKey ? -1 : 1)
       else if (set >= 0) this.setPage(set)
-      else this.push(this.caught && e.code === FREE_KEY ? 'break-free' : at < 0 ? 'dodge' : this.moves[at])
+      else if (this.caught && e.code === FREE_KEY) this.push('break-free')
+      else if (at < 0) this.push('dodge')
+      else {
+        this.keysDown.set(e.code, this.moves[at])
+        this.down(this.moves[at])
+      }
       return
     }
     if (e.repeat) return
@@ -556,6 +606,11 @@ export class BendInput {
   }
 
   private onKeyUp = (e: KeyboardEvent): void => {
+    const id = this.keysDown.get(e.code)
+    if (id) {
+      this.keysDown.delete(e.code)
+      this.up(id)
+    }
     if (e.code === BLOCK_KEY) this.kDown = false
   }
 
@@ -583,7 +638,24 @@ export class BendInput {
     const st = stepBendPad(this.pad, down, prev, this.moves, this.caught)
     if (st.set) this.nextPage()
     if (down[BUTTON.right] && !prev[BUTTON.right]) this.askElement(1)
-    for (const id of st.moves) this.push(id)
+    // (each move came from one of the face buttons that just went down, in their order)
+    let n = 0
+    for (const face of PAD_FACES) {
+      const i = FACE_AT[face]
+      const held = this.padDown.get(face)
+      if (held && !down[i]) {
+        this.padDown.delete(face)
+        this.up(held)
+      }
+      if (!down[i] || prev[i] || !(this.pad.taken[face] || face === 'B' || face === 'Y')) continue
+      const id = st.moves[n++]
+      if (!id) continue
+      if (id === 'dodge' || id === 'break-free') this.push(id)
+      else {
+        this.padDown.set(face, id)
+        this.down(id)
+      }
+    }
     this.padBlock = st.blockHeld
     if (st.punch) this.add('punch')
     if (st.jump) this.add('jump')

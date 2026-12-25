@@ -49,6 +49,7 @@ Every mode has the same buttons, moves, movement and camera: those of Trial 2.
 | Block | hold K or the right mouse button | hold RT | hold Block |
 | Dodge | V | B | Dodge |
 | The set's five moves | 1 2 3 4 5 (or Q E R F T) | hold LB, LT or RB and press a button | the five round buttons |
+| Charge a move | hold its key | hold its button | hold its button |
 | Switch Set (next page) | Tab | click the right stick | the gold Set button |
 | Straight to set 1 to 4 | Z X C G | | |
 | Lock on | H or the middle button; comma and period switch | D-pad up; flick the right stick | tap a foe; flick |
@@ -61,6 +62,7 @@ Every mode has the same buttons, moves, movement and camera: those of Trial 2.
 (PlayStation: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2. "?" in a match lists every move with its button.)
 
 - **Every bender bends only their own element.** Earth: Earth and Stone. Water: Water and Ice. Fire: fists, kicks, Blaze and Lightning. Air: gusts, kicks, Storm and Sky. Only the Harmonist has all four, one at a time.
+- **Charged moves.** Tap a move's button and it goes off at once. Hold it and your fighter takes a stance, the element gathers and a bar climbs to 100%; let go and the move goes off up to 2.6 times as big and 2.2 times as hard (Earth the most), with a shock round you. A stun, a jump, Block or another move loses the charge. Walls, rides, shields and follow-ups are not charged. The throws from your city's walls (R and F in Defend) charge the same way
 - **Your own move sets.** The five buttons always show the set you are on (`1/3` beside them), Switch Set goes on to the next and round again. Settings → **Moves**: tap one of the five buttons, then the move you want there; add, remove and reorder sets (up to six a bender). Each bender keeps its own, on this device; Reset to Default brings back the first ones
 - **Signature moves**, three for each element, big, slow and dear (Settings → **Moves** puts them on any button; a new player has them on the last set). What comes from above or below goes over walls and through guards, so walk out of it
   - Earth: **Stone Jaws** (two slabs of bedrock slam shut on the foe), **Falling Mountain** (a boulder torn out of the ground, borne overhead and hurled), **Magma Rift** (the ground melts under them, and burns whoever stays)
