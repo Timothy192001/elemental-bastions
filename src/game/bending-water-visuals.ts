@@ -884,8 +884,8 @@ export class BendWaterVisuals implements BendLook {
     }
     if (!running) return
     // the head: white churning water where it strikes, a ragged nose while it runs
-    if (held) this.ball(ex - fx * 0.05, ey, ez - fz * 0.05, 0.27, t.seed % 13, 0.42, 0.9, 1)
-    else this.ball(ex - fx * 0.05, ey, ez - fz * 0.05, 0.19, t.seed % 13, 0.42, 0.85, 1, fx * 0.9, 0, fz * 0.9)
+    if (held) this.ball(ex - fx * 0.05, ey, ez - fz * 0.05, 0.27 * (t.boost?.size ?? 1), t.seed % 13, 0.42, 0.9, 1)
+    else this.ball(ex - fx * 0.05, ey, ez - fz * 0.05, 0.19 * (t.boost?.size ?? 1), t.seed % 13, 0.42, 0.85, 1, fx * 0.9, 0, fz * 0.9)
     s.owed += dt * 60
     while (s.owed >= 1) {
       s.owed--
@@ -925,7 +925,7 @@ export class BendWaterVisuals implements BendLook {
       at(0.78, trail * 0.45, _c, t.y + 0.25)
       at(1, trail, _d, t.y - 0.15)
     }
-    const big = t.power > 1 ? 1.35 : 1
+    const big = (t.power > 1 ? 1.35 : 1) * (t.boost?.size ?? 1)
     lay()
     this.strand(t.seed % 17, 0.13 * big, 0.05, e * 0.8, 1, 0.5, 1 - e * 0.5, 22, 0.05 + e * 0.9)
     lay()

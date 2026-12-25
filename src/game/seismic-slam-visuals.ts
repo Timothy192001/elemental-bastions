@@ -115,6 +115,8 @@ interface Slot {
   /** metres it had come when last seen, and where the last clods flew off it */
   front: number
   shed: number
+  /** how many times as big (a charged slam) */
+  big: number
 }
 
 interface Ring {
@@ -303,10 +305,11 @@ export class SeismicSlamVisuals implements BendLook {
     const x = t.x - sin * t.len
     const z = t.z - cos * t.len
     const line = fissureLine(t.seed)
-    const foot = (list: readonly Shard[], off: number): Float32Array => Float32Array.from(list, (p) => surfaceAt(x + p.across * cos + (p.along + off) * sin, z - p.across * sin + (p.along + off) * cos))
+    const big = t.boost?.size ?? 1
+    const foot = (list: readonly Shard[], off: number): Float32Array => Float32Array.from(list, (p) => surfaceAt(x + p.across * big * cos + (p.along + off) * sin, z - p.across * big * sin + (p.along + off) * cos))
     const shards = fissureShards(t.seed)
     const crown = fissureCrown(t.seed)
-    this.slots[k] = { id: t.id, born: time, x, z, yaw: t.yaw, shards, crown, ground: foot(shards, 0), crownGround: foot(crown, SLAM.wave.range), line, front: 0, shed: 0 }
+    this.slots[k] = { id: t.id, born: time, x, z, yaw: t.yaw, shards, crown, ground: foot(shards, 0), crownGround: foot(crown, SLAM.wave.range), line, front: 0, shed: 0, big }
     this.made.fissures++
     const P = this.faultPos
     const L = this.faultLook
@@ -326,7 +329,7 @@ export class SeismicSlamVisuals implements BendLook {
     for (let i = 0; i <= STEPS; i++) {
       const d = Math.min(SLAM.wave.range, i * FAULT.step)
       const thin = Math.min(1, 0.45 + d * 0.3) * Math.min(1, (SLAM.wave.range - d) / 0.8)
-      for (const u of [-1, 1]) put(line(d) + u * FAULT.half, d, u, d, thin)
+      for (const u of [-1, 1]) put(line(d) + u * FAULT.half * big, d, u, d, thin)
     }
     for (let b = 0; b < FAULT.branches; b++) {
       // (its own numbers off the seed, so everybody sees the same ground)
@@ -382,16 +385,16 @@ export class SeismicSlamVisuals implements BendLook {
       const k = heave(age - p.wait) - sink * 1.25
       if (k <= 0) return
       const along = p.along + off
-      const x = s.x + p.across * Math.cos(s.yaw) + along * Math.sin(s.yaw)
-      const z = s.z - p.across * Math.sin(s.yaw) + along * Math.cos(s.yaw)
+      const x = s.x + p.across * s.big * Math.cos(s.yaw) + along * Math.sin(s.yaw)
+      const z = s.z - p.across * s.big * Math.sin(s.yaw) + along * Math.cos(s.yaw)
       // it is thrown open as it comes: from upright to the way it leans
       const lie = clamp((age - p.wait) / 0.16)
       this.q.setFromEuler(this.e.set(p.leanF * lie, s.yaw, -p.leanL * lie, 'YXZ')).multiply(this.q2.setFromAxisAngle(this.up, p.turn))
       if (p.kind) {
-        this.m.compose(this.p.set(x, g - (1 - Math.min(1.1, k)) * p.high, z), this.q, this.s.set(p.wide, p.high, p.deep))
+        this.m.compose(this.p.set(x, g - (1 - Math.min(1.1, k)) * p.high * s.big, z), this.q, this.s.set(p.wide, p.high, p.deep).multiplyScalar(s.big))
         this.spikes.put(this.m, 0.35, i * 1.7, 0)
       } else {
-        this.m.compose(this.p.set(x, g + (k - 0.74) * p.high, z), this.q, this.s.set(p.deep, p.high, p.wide))
+        this.m.compose(this.p.set(x, g + (k - 0.74) * p.high * s.big, z), this.q, this.s.set(p.deep, p.high, p.wide).multiplyScalar(s.big))
         this.slabs.put(this.m, 0.3, i * 2.3, 0.12)
       }
     }
