@@ -1344,7 +1344,7 @@ class Graph implements FullGraph {
       const u = this.phase - this.pace * back
       // Keep the slow walk intact. Trim clip travel before leg IK so planted feet stay put.
       const speed = Math.sqrt(this.sx.x * this.sx.x + this.sz.x * this.sz.x)
-      const travel = 1 - 0.15 * ramp(speed, 0.85, 1.5)
+      const travel = 1 - 0.15 * ramp(speed, 0.85, 1.5) - 0.06 * ramp(speed, 6, 8)
       for (let i = 0; i < GAITS; i++) {
         if (w[i] < 0.004) continue
         const g = gaits[i]
@@ -1484,7 +1484,7 @@ class Graph implements FullGraph {
     const wide = v > 0.3 && Math.hypot(input.wishX, input.wishZ) > 0.3 ? wrap(Math.atan2(input.wishX, input.wishZ) - Math.atan2(ux, uz)) : 0
     const soon = Math.abs(wide) < 2 ? L.ahead * Math.sin(clamp(wide * 1.6, -Math.PI / 2, Math.PI / 2)) : 0
     // Leave room for the player layer to bank over the support foot.
-    const side = softCap((across * A.side + soon) * ramp(v, 0.5, 3), A.sideMost * (this.calm ? 0.3 : 0.75))
+    const side = softCap((across * A.side + soon) * ramp(v, 0.5, 3), A.sideMost * (this.calm ? 0.3 : 0.7 - 0.3 * ramp(v, 7, 9)))
     // a jog sits up, a sprint lies into it (forward only), and a slope is leaned against
     to += posture(this.speed, clamp01(this.sprintW.x)) * Math.max(0, uz) * this.goW
     const e = 0.45
@@ -1571,7 +1571,12 @@ class Graph implements FullGraph {
 
   /** The arms of somebody at ease hang, standing and at a walk; everybody else's are held. */
   get loose(): number {
-    if (!this.calm || this.over.on || this.act.on || this.air || this.way.on) return 0
+    if (this.over.on || this.act.on || this.air || this.way.on) return 0
+    // A held elbow pushes the shoulder back as it closes. Let the forward walk swing freely.
+    if (!this.calm) {
+      const speed = Math.sqrt(this.sx.x * this.sx.x + this.sz.x * this.sz.x)
+      return this.goW * ramp(this.ahead, 0.6, 1) * ramp(speed, 3, 1.5)
+    }
     const rest = this.moving ? this.still : 1
     return (this.w[0] + this.w[1] + this.w[2] + this.w[3]) * (1 - rest) + rest
   }

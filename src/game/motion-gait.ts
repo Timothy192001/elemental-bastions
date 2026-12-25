@@ -50,10 +50,12 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
   }
   // Follow the opposite knee on Trial 2's actual blended stride, including phase changes
   // on push-off. Preserve the sideways guard.
-  const run = (calm ? gaitWeight(speed) : ramp(speed, 0.4, 1.45)) * ramp(forward, 0.25, 0.9)
+  const run = (calm ? gaitWeight(speed) : ramp(speed, 0.1, 0.6)) * ramp(forward, 0.25, 0.9)
   if (run < 0.001) return
   const relax = calm ? 0.36 - 0.18 * ramp(speed, 3.9, 5.15) : 0
-  strideArms(arms, (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg, relax, calm ? 1 : ramp(speed, 1.45, 3.65))
+  // Keep some shoulder travel in reserve for a sprint, even once the elbows are up.
+  const drive = calm ? 1 : ramp(speed, 1.45, 3.9)
+  strideArms(arms, (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg, relax, drive, calm ? 1 : 0.65 + 0.23 * ramp(speed, 4, 9))
   placeJoints(joints, p, rest, FINGER_START)
   aim(p, BONE.armL, BONE.foreL, 0, run)
   aim(p, BONE.foreL, BONE.handL, 3, run)
@@ -65,8 +67,8 @@ const arms = new Float64Array(12)
 
 /** Unit directions for the upper and lower arms, left then right. Both animation
  * paths measure the right knee's lead over the left in leg lengths. */
-export function strideArms(out: Float64Array, lead: number, relax = 0, drive = 1): void {
-  const swing = (0.26 + 0.26 * drive) * lead / Math.hypot(lead, 0.55)
+export function strideArms(out: Float64Array, lead: number, relax = 0, drive = 1, reach = 1): void {
+  const swing = reach * (0.26 + 0.26 * drive) * lead / Math.hypot(lead, 0.55)
   for (let i = 0; i < 12; i += 6) {
     const side = i === 0 ? 1 : -1
     // Drive the elbow back past the ribs, closing it as the hand comes forward.

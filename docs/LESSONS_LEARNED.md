@@ -39,6 +39,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: two profiles taken minutes apart differed by half on the same build -> run the old and the new build side by side (`tools/shots/phone-profile.cjs`, `ROOT`), and trust counts before milliseconds.
 
 ## Bodies in motion
+- 2026-12-25: Sample the slow forward walk as well as the jog and sprint. A held elbow can push the shoulder back even after the extra swing is gone. Compare final bones and planted feet at 30 and 60 Hz.
 
 - 2026-12-25: A late foot-driven shoulder correction fought CityWalk. Mount v7 with the named hero root in the skeleton test and check cadence across clip changes.
 
