@@ -12,7 +12,7 @@ The rings are for touch screens only (`pointer: coarse`), the way back for every
 
 ## Stuck states it cures
 
-All three were on `main`, and each lasted until the page was reloaded.
+Each lasted until the page was reloaded.
 
 1. **"‹ Leave" while the base is still loading: it never opened again** ("Maximum call stack size exceeded"). Several
    features listen to `Scene.onBeforeRender` while the base is shown, one wrapped round the other. The one that lets go

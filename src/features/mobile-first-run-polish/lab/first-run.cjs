@@ -99,10 +99,19 @@ async function play(browser, part) {
     await until(() => window.__bastions.state === 'ended')
     await page.waitForTimeout(700) // (the end screen takes no press while it comes in)
     await press('#rechoose')
-    await until(() => window.__bastions.baseInfo().open)
-    say(`${what}: back in the base, nothing left running`, !(await b('baseInfo')).fight)
+    // (whoever set out on foot comes back on foot)
+    await until(() => { const i = window.__bastions.cityInfo(); return i ? i.ready || i.failed : window.__bastions.baseInfo().open })
+    const i = await b('cityInfo')
+    say(`${what}: back in the base, nothing left running`, !(await b('baseInfo')).fight && !i?.failed, i?.failed)
+    await page.waitForTimeout(500)
   }
   const enter = async (id) => { await page.locator(`[data-act="enter:${id}"]`).first().scrollIntoViewIfNeeded(); await press(`[data-act="enter:${id}"]`) }
+  /** Into a building, from wherever in the base the player is now. */
+  const go = async (id, label) => {
+    if (!(await b('cityInfo'))) return enter(id)
+    await door(label)
+    if (id === 'war-gate') await press('.ebga-all')
+  }
   const siege = async (side) => {
     await press(side === 'attacker' ? '.ebwg-attack .ebwg-go' : '.ebwg-defend .ebwg-go')
     const shown = (sel) => page.locator(sel).first().isVisible()
@@ -188,20 +197,22 @@ async function play(browser, part) {
       say('arena: the match runs', (await b('baseInfo')).fight?.state === 'running')
       await b('forceEnd', 'win')
       await home('arena')
-      await enter('army')
+      await go('army', 'train army')
       await press('.ebtr-train')
       await until(() => /^[1-9]\d* trained/.test(document.querySelector('.ebtr-soldier h3 span').textContent))
       say('the first soldier is trained with the gold a new player has', true)
       await press('.ebtr-close')
-      await enter('war-gate')
+      await go('war-gate', 'war gate')
       if (!(await siege('attacker'))) {
         say('the practice siege can be skipped', !(await b('baseInfo')).fight)
-        if (!(await page.locator('.ebwg-attack .ebwg-go').first().isVisible())) await enter('war-gate')
+        if (!(await page.locator('.ebwg-attack .ebwg-go').first().isVisible())) await go('war-gate', 'war gate')
         await siege('attacker')
       }
-      await enter('war-gate')
+      await go('war-gate', 'war gate')
       await siege('defender')
-      await b('closeBase')
+      if (await b('cityInfo')) await b('closeCity')
+      else await b('closeBase')
+      await page.waitForTimeout(300)
       await walkIn()
       await arrived('and the base opens again after all of it')
       await shot('return')
