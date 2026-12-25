@@ -14,7 +14,7 @@ const CSS = `
 .ebwz-still{animation-name:ebwz-still}
 @media (max-height:480px){.ebwz{padding:5px 16px 6px;font-size:12px;left:calc(max(12px,env(safe-area-inset-left)) + 164px)}.ebwz b{font-size:17px}.ebwz[data-kind=squad] b{font-size:14px}}
 @media (max-width:675px){.ebwz{top:calc(max(6px,env(safe-area-inset-top)) + 112px)}}
-@media (max-width:675px) and (orientation:portrait){.ebwz{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));top:calc(max(6px,env(safe-area-inset-top)) + 276px)}}
+@media (max-width:675px) and (orientation:portrait){.ebwz{padding:5px 14px 6px;font-size:12px;left:max(12px,env(safe-area-inset-left));right:calc(max(12px,env(safe-area-inset-right)) + 76px);top:calc(max(6px,env(safe-area-inset-top)) + 276px)}.ebwz b,.ebwz[data-kind=squad] b{font-size:16px;letter-spacing:.01em}}
 @media (prefers-reduced-motion:reduce){.ebwz{animation-name:ebwz-still}}
 .ebct-root.ebwz-on :is(.ebcw-note,.ebsx-say,.ebut-say){visibility:hidden!important}
 .ebct-root:is(.ebbi-on,.ebbi-live) .ebwz{display:none}

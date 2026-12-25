@@ -41,6 +41,7 @@ this folder was changed.
 - The horn has an AudioContext of its own, as a feature cannot reach the game's mixer. It is made at the first tap in a raid, closed
   with it, and follows Master, Effects and mute.
 - Nothing is added to the 3D scene: no draw call, no light, no shader.
+- `siege-champion-bosses` leads waves 2 to 4 with a champion of its own, which walks by its own rules: it is not in a formation.
 - `combat-siege` calls wave 2 "Elementalists" and wave 4 "The Main Host" in its own line: that says who comes, this says how they march.
 
 ## Balance
@@ -48,12 +49,12 @@ this folder was changed.
 Whole raids without a picture, one seed each, before → with this feature. Gate: its lowest share in a city well defended (it held every time).
 Alone: the wave in which a city nobody defends falls.
 
-| City | Gate, with `combat-siege` | Alone | Gate, raid by itself | Alone |
+| City | Gate, with `combat-siege` and `siege-champion-bosses` | Alone | Gate, raid by itself | Alone |
 | --- | --- | --- | --- | --- |
-| Stone | 0.21 → 0.49 | 3 → 3 | 0.82 → 1.00 | 2 → 2 |
-| Tide | 0.27 → 0.79 | 3 → 3 | 0.99 → 1.00 | 2 → 2 |
-| Flame | 0.77 → 0.86 | 3 → 4 | 0.94 → 0.96 | 2 → 4 |
-| Gale | 0.11 → 0.06 | 3 → 3 | 0.16 → 0.32 | 2 → 2 |
+| Stone | 0.47 → 0.51 | 4 → 4 | 0.82 → 1.00 | 2 → 2 |
+| Tide | 0.42 → 0.73 | 4 → 3 | 0.99 → 1.00 | 2 → 2 |
+| Flame | 0.59 → 0.82 | 4 → 4 | 0.94 → 0.96 | 2 → 4 |
+| Gale | 0.12 → 0.13 | 3 → 3 | 0.16 → 0.32 | 2 → 2 |
 
 Gale is close, as it was before. Nobody has played it on a phone yet; frame rates there have not been measured.
 
