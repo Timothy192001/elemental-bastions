@@ -24,7 +24,7 @@ const LOOK: Readonly<Record<FactionId, { dark: number; pale: number; glow: numbe
   flame: { dark: 0x0b0807, pale: 0x57504a, glow: 0xff5a14, rough: 1, grow: 0.22, from: 0.5, turn: 0, bump: 0.5 },
   tide: { dark: 0x4f9fc4, pale: 0xeaf8ff, glow: 0x9fe4ff, rough: 0.16, grow: 0.3, from: 0.3, turn: 0, bump: 1 },
   stone: { dark: 0x17100b, pale: 0x9a8468, glow: 0x000000, rough: 1, grow: 0.1, from: 0.7, turn: 0, bump: 1.5 },
-  gale: { dark: 0x9c8762, pale: 0xefe4c8, glow: 0x000000, rough: 1, grow: 0.7, from: 0.35, turn: 1.5, bump: 0.35 },
+  gale: { dark: 0x54432c, pale: 0xf4ead0, glow: 0x000000, rough: 1, grow: 0.7, from: 0.35, turn: 1.5, bump: 0.35 },
 }
 const ORDER = [...FACTION_IDS].sort((a, b) => CELL[a] - CELL[b])
 

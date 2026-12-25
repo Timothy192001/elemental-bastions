@@ -141,6 +141,9 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     await frames(2)
     let [m] = await marks()
     say('a hard blow marks the road', m && m.cells[cell[faction]] >= 1, JSON.stringify(m))
+    // (grown to its whole size)
+    for (let i = 0; i < 8; i++) await frames(1)
+    await page.evaluate(() => window.__bastions.cityRun(0.02, true))
     await shot('raid')
     // a pot breaks on the wall
     for (let i = 0; i < 20; i++) { await page.evaluate(() => window.__bastions.cityRun(0.1)); await frames(1) }

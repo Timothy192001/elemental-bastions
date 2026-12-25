@@ -136,7 +136,8 @@ function crater(x: number, y: number, r: number, a: number, out: Texel): void {
   out[3] = 0.5 + lip * 0.3 - bowl * 0.3 - split * 0.28 + (grain - 0.5) * 0.14 + loose * (p.id - 0.5) * 0.1
 }
 
-/** Dust swept round into a ring, in long curved strokes that trail off outward. */
+/** Dust swept round into a ring, in long curved strokes that trail off outward; between them the ground is scoured dark,
+ *  or the pale dust would not be seen on pale ground. */
 function swirl(x: number, y: number, r: number, a: number, out: Texel): void {
   // (wound tighter towards the middle: the strokes run along the turn)
   const turn = a + Math.log(r + 0.06) * 3.8
@@ -149,8 +150,8 @@ function swirl(x: number, y: number, r: number, a: number, out: Texel): void {
   const line = smooth(0.4, 0.72, strokes)
   // (dust lies in drifts, never in one clean stroke)
   const drift = 0.35 + 0.95 * smooth(0.3, 0.65, cloud(x * 4 + 17, y * 4 + 44)) * (0.7 + 0.6 * noise(x * 26 + 3, y * 26 + 8))
-  out[0] = Math.min(1, drift * ring * (0.24 + 0.5 * line + 0.36 * arms * line) + eye * (0.4 + strokes))
-  out[1] = Math.min(1, 0.15 + line * 0.55 + arms * 0.3)
+  out[0] = Math.min(1, ring * (0.5 * (1 - line) * (0.6 + 0.4 * arms) + drift * line * (0.6 + 0.36 * arms)) + eye * (0.4 + strokes))
+  out[1] = Math.min(1, line * (0.75 + arms * 0.25))
   out[2] = 0
   out[3] = 0.5 + ring * (strokes - 0.5) * 0.5
 }
