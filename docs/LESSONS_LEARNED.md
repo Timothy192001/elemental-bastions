@@ -29,6 +29,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: anything that changes a shader's program key in a match (number of lights, shadows on or off, a new material) freezes phones -> keep lights in the scene at intensity 0, compile in the warm-up (`tools/shots/tier-switch.cjs` must count 0).
 - 2026-12-24: two `onBeforeCompile` materials with the same function text share one program, and one of them gets the wrong look -> give each its own `customProgramCacheKey`.
 - 2026-12-24: triangles without area, once lit, are white-hot squares under the bloom -> drop them when building geometry (`solidOnly` in `src/game/bending-crag.ts`).
+- 2026-12-25: using low red values to identify hair gave dark skin a hair highlight -> use the material identity for sheen (astra-visual-unity-v5/unity.test.ts).
 
 ## Bodies in motion
 

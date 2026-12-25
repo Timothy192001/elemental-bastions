@@ -79,7 +79,7 @@ export function surfaceTextures(kind: SurfaceKind, seed = 71) {
       g = mix(24, 87 + tone * .78, seam)
       b = mix(19, 47 + tone * .5, seam)
       relief = seam * (1.8 + .16 * fiber - .14 * ring - .45 * heart + .07 * grit)
-      roughness = .86 - seam * .24 + .16 * fiber + .14 * ring
+      roughness = .89 - seam * .24 + .12 * fiber + .11 * ring + .09 * heart
     } else if (kind === 'forged') {
       // Offset rows of shallow overlapping hammer blows with raised lips.
       const px = u * 19 + .32 * flake, py = v * 19 + .25 * cloud
@@ -101,7 +101,7 @@ export function surfaceTextures(kind: SurfaceKind, seed = 71) {
       g = steel + 8 - 13 * oxide
       b = steel + 18 - 40 * oxide
       relief = .14 * lip - 1.32 * dent + .28 * cloud + .07 * grit - .18 * scratch
-      roughness = .4 + .22 * oxide + .14 * dent - .11 * lip + .12 * flake
+      roughness = .43 + .26 * oxide + .15 * dent - .12 * lip + .08 * flake - .08 * scratch
     } else {
       const sand = kind === 'flagstone'
       const rows = sand ? 5 : 8
@@ -123,7 +123,7 @@ export function surfaceTextures(kind: SurfaceKind, seed = 71) {
       g = mix((sand ? 102 : 52) + joint, (sand ? 174 : 137) + tone, face)
       b = mix((sand ? 67 : 49) + joint, (sand ? 121 : 122) + tone, face)
       relief = face * (2.7 + .55 * bias - .42 * groove + .09 * chisel) + .44 * flake + .18 * grit
-      roughness = .93 - face * .16 + .11 * flake + .08 * grit
+      roughness = .94 - face * .19 + .09 * flake + .05 * grit + .09 * groove
     }
     height[i] = relief
     const p = i * 4

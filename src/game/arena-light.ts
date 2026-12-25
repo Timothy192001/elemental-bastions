@@ -3,6 +3,7 @@
 // boots and hems get less of the sky, as anything close to the ground does; the edge toward the sun catches it in a
 // narrow bright line, only where the sun really reaches; and character-forge's cloth, leather and skin answer the sun as
 // the samurai's do. Uniforms only: every piece shares one program per kind of material, and nothing compiles in a fight.
+import { finishes, finishFighter } from '../features/astra-visual-unity-v5/materials.ts'
 import * as THREE from 'three'
 
 export const ARENA_LIGHT = {
@@ -10,8 +11,8 @@ export const ARENA_LIGHT = {
   bounce: { value: new THREE.Color(0, 0, 0) },
   /** the bounce falls off by this height (m); share of the sky's light left at the very ground, all of it from here (m) */
   reach: 1.1,
-  floor: 0.32,
-  open: 0.55,
+  floor: 0.26,
+  open: 0.47,
   /** the sun's edge: strength, how narrow, how much of it is the material's own colour */
   rim: 1.18,
   narrow: 3.65,
@@ -50,13 +51,13 @@ const FINISH = /* glsl */ `
     #endif
   #endif
   diffuseColor.rgb *= 1.0 + grain*(0.19*uFinish.x+0.08*uFinish.y);
-  roughnessFactor = mix(roughnessFactor,0.84+0.11*grain,0.56*uFinish.x);
-  roughnessFactor = mix(roughnessFactor,0.32+0.09*grain,0.72*uFinish.y);
+  roughnessFactor = mix(roughnessFactor,${f(finishes.cloth[0])}+0.11*grain,0.56*uFinish.x);
+  roughnessFactor = mix(roughnessFactor,${f(finishes.trim[0])}+0.07*grain,0.72*uFinish.y);
   metalnessFactor = max(metalnessFactor,0.72*uFinish.y);
-  float fibre = max(uFinish.z, uEbKind.x*(1.0-smoothstep(0.035,0.13,diffuseColor.r)));
-  roughnessFactor = mix(roughnessFactor,0.54-0.17*edge,fibre);
+  float fibre = uFinish.z;
+  roughnessFactor = mix(roughnessFactor,${f(finishes.hair[0])}-0.14*edge,fibre);
   diffuseColor.rgb *= 1.0+fibre*(0.64*edge*edge-0.09);
-  roughnessFactor = mix(roughnessFactor,0.145,uFinish.w);
+  roughnessFactor = mix(roughnessFactor,uDryRoughness,uFinish.w);
 }`
 
 const LIGHT = /* glsl */ `
@@ -93,11 +94,13 @@ export function addArenaLight(mat: THREE.MeshStandardMaterial, ground: { value: 
   const prev = mat.onBeforeCompile
   const prevKey = mat.customProgramCacheKey()
   const uKind = { value: new THREE.Vector4(...kind) }
+  const surface = finishFighter(mat)
   const finish = { value: new THREE.Vector4(
-    /cloth|fabric|^(coat|under|wrap|hood|robe|tunic)/.test(mat.name) ? 1 : 0,
-    /^(trim|metal|gold|buckle)|gear_metal/.test(mat.name) ? 1 : 0,
-    /hair|beard/.test(mat.name) ? 1 : 0,
-    mat.userData.heroEyes ? 1 : 0,
+    surface === 'cloth' ? 1 : 0,
+    surface === 'trim' ? 1 : 0,
+    surface === 'hair' ? 1 : 0,
+    // Keep most of the scan and the wet/dust marks. Eyes have a clear outer surface.
+    surface === 'eyes' ? 1 : surface === 'skin' || surface === 'leather' || surface === 'armour' ? 0.22 : 0,
   ) }
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r)
@@ -105,6 +108,7 @@ export function addArenaLight(mat: THREE.MeshStandardMaterial, ground: { value: 
     sh.uniforms.uEbGround = ground
     sh.uniforms.uEbKind = uKind
     sh.uniforms.uFinish = finish
+    sh.uniforms.uDryRoughness = { value: surface ? finishes[surface][0] : 0 }
     sh.vertexShader = ('uniform float uEbGround;\nvarying float vEbHigh;\n' + sh.vertexShader).replace(
       '#include <project_vertex>',
       `#include <project_vertex>
@@ -115,7 +119,7 @@ export function addArenaLight(mat: THREE.MeshStandardMaterial, ground: { value: 
       #endif`,
     )
     sh.fragmentShader =
-      'uniform vec3 uEbBounce;\nuniform vec4 uEbKind; uniform vec4 uFinish;\nvarying float vEbHigh;\n' +
+      'uniform vec3 uEbBounce;\nuniform vec4 uEbKind; uniform vec4 uFinish; uniform float uDryRoughness;\nvarying float vEbHigh;\n' +
       sh.fragmentShader.replace('#include <lights_physical_fragment>', FINISH + '\n#include <lights_physical_fragment>')
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + LIGHT)
   }
