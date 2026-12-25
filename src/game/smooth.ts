@@ -36,5 +36,8 @@ export function easeYaw(cur: number, want: number, dt: number, rate: number): nu
  */
 export function animInterval(d: number, seen: boolean): number {
   if (!seen) return 1 / 6
-  return d < 22 ? 0 : d < 40 ? 1 / 30 : 1 / 20
+  return d < 22 ? 0 : (d < 40 ? 1 / 30 : 1 / 20) * FAR_BODIES.ease
 }
+
+/** How much slower captains past 22 m are animated: 1, or more on a phone short of time (`mobile-fps-smoothness`). */
+export const FAR_BODIES = { ease: 1 }

@@ -7,6 +7,7 @@ import { CITIZEN_THEMES, SLOT, SLOTS, outfitFor, propOutfit, type CitizenTheme, 
 import { TEXELS, citizenDepthMaterial, citizenMaterial, crewTexture, surfaceTexture } from './material.ts'
 import { SMITH, poseOf, strokesBy, type Doing, type Going } from './poses.ts'
 import { BONES, RigSolver, newCloth, newPose, type Cloth, type Pose } from './rig.ts'
+import { PEOPLE, PeopleView } from './view.ts'
 import { CITIZEN_ROLES, type Citizen, type CitizenRole, type CitizenWaypoint, type PlanePoint } from './types.ts'
 
 export interface LivingCitizensOptions {
@@ -57,7 +58,7 @@ export interface LivingCitizensSystem {
   dispose(): void
 }
 
-/** Beyond this from the player a figure is posed every third frame; it still moves every frame. */
+/** Beyond this from the player a figure is posed every third frame (`PEOPLE.every`); it still moves every frame. */
 const NEAR = 26
 /** How far from the player a figure turns into its light version (m; a metre and a half of slack). */
 const DISTANT = { low: 11, high: 19 } as const
@@ -89,6 +90,8 @@ interface Figure {
   far: boolean
   /** time since the last pose */
   owed: number
+  /** left out of the last picture, so its pose is an old one */
+  away: boolean
 }
 
 const BLEND = 0.5
@@ -108,6 +111,7 @@ class LivingCitizens implements LivingCitizensSystem {
   private groundAt: (x: number, z: number) => number
   private sparks: Sparks | null
   private frame = 0
+  private view = new PeopleView()
   private hoops: CitizenCollider[] = []
   private gone = false
 
@@ -233,7 +237,7 @@ class LivingCitizens implements LivingCitizensSystem {
       dye(crew.data, row, outfit)
       this.figures.push({
         mind, outfit, crew, row, pose: newPose(), gap: newPose(), gapT: BLEND, shown: newPose(), doing: '', doingT: 0,
-        cloth: newCloth(outfit.shown[SLOT.longRobe] && (role === 'merchant' || role === 'villager')), strokes: 0, far: false, owed: 0,
+        cloth: newCloth(outfit.shown[SLOT.longRobe] && (role === 'merchant' || role === 'villager')), strokes: 0, far: false, owed: 0, away: false,
       })
     })
   }
@@ -261,15 +265,22 @@ class LivingCitizens implements LivingCitizensSystem {
     this.frame++
     const light = DISTANT[this.o.quality === 'low' ? 'low' : 'high']
     for (const c of this.crews) if (c.far) c.mesh.count = c.far.count = 0
+    // (a city with shadows draws everybody: a shadow is seen of somebody who is not)
+    const some = this.o.quality === 'low' && dt > 0 && this.view.look(this.group)
     for (const f of this.figures) {
       f.owed += dt
       const m = f.mind, away = player ? Math.hypot(m.x - player.x, m.z - player.z) : 0, far = away > NEAR
       f.far = away > (f.far ? light - 1.5 : light)
-      if (dt === 0 || !far || (this.frame + m.id) % 3 === 0) {
+      const ground = this.groundAt(m.x, m.z), was = f.away
+      f.away = some && !this.view.has(m.x, ground, m.z)
+      // (a smith is heard behind one's back too: the hammer falls as he is posed)
+      if (f.away && m.role !== 'smith') continue
+      if (dt === 0 || !far || was || (this.frame + m.id) % PEOPLE.every === 0) {
         this.pose(f, f.owed)
         f.owed = 0
         f.crew.texture.needsUpdate = true
       }
+      if (f.away) continue
       const mesh = f.far ? f.crew.far! : f.crew.mesh, i = mesh.count++
       ;(mesh.geometry.attributes.aRow.array as Float32Array)[i] = f.row
       const e = mesh.instanceMatrix.array as Float32Array, at = i * 16, s = Math.sin(m.yaw), c = Math.cos(m.yaw)
@@ -284,7 +295,7 @@ class LivingCitizens implements LivingCitizensSystem {
       e[at + 9] = 0
       e[at + 10] = c * h
       e[at + 12] = m.x
-      e[at + 13] = this.groundAt(m.x, m.z)
+      e[at + 13] = ground
       e[at + 14] = m.z
       e[at + 15] = 1
     }

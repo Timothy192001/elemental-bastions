@@ -145,13 +145,16 @@ export class Effects {
   })
   readonly batch = new THREE.InstancedMesh(this.geo, this.mat, COUNT)
 
-  constructor(root: THREE.Group) {
+  // How many lights a scene has is part of every lit material's shader. A phone that is handed two more as the round begins
+  // builds them all again, one by one, as each move is first seen: it keeps the scene's own (`lit` false).
+  constructor(root: THREE.Group, lit = true) {
     this.batch.name = 'combat-sparks'
     this.batch.frustumCulled = false
     this.batch.count = 0
     this.batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     this.batch.renderOrder = 4
-    root.add(this.batch, ...this.lights)
+    root.add(this.batch)
+    if (lit) root.add(...this.lights)
   }
 
   private draw(x: number,y: number,z: number,size: number,tint: number,alpha: number,type: number,dir?: Point) {

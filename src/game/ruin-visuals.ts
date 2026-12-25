@@ -5,6 +5,7 @@
 // Placed at world height here (userData.onTerrain), so world.ts does not lift it again.
 import * as THREE from 'three'
 import { Parts, box, tint } from './city-geo.ts'
+import { splitInstances } from './instance-cells.ts'
 import { useScannedRock } from './nature.ts'
 import { RUINS, type RuinPiece } from './ruins.ts'
 import { heightAt, surfaceAt } from './terrain.ts'
@@ -635,6 +636,9 @@ export function buildRuins(scene: THREE.Scene): RuinLooks {
   }
   // look plan Step 79.2: fire-blackened patches and settled dust on the stone, charred beams
   ruinWeather(stoneMat, 'stone', RUIN_LOOK.stone)
+  // the loose blocks' own copy: one material on an instanced mesh and a plain one looks its shader up again at every draw
+  const brickMat = new THREE.MeshStandardMaterial({ map: st.map, normalMap: st.normal, roughness: 0.93, vertexColors: true })
+  ruinWeather(brickMat, 'stone', RUIN_LOOK.stone)
   ruinWeather(plasterMat, 'plaster', RUIN_LOOK.plaster)
   ruinWeather(woodMat, 'wood', RUIN_LOOK.wood)
   put(S.mesh(stoneMat))
@@ -658,7 +662,7 @@ export function buildRuins(scene: THREE.Scene): RuinLooks {
   // cut stone blocks (instanced, stone texture)
   if (bricks.length) {
     const g = box(1, 1, 1, 0.9)
-    const mesh = new THREE.InstancedMesh(g, stoneMat, bricks.length)
+    const mesh = new THREE.InstancedMesh(g, brickMat, bricks.length)
     const c = new THREE.Color()
     for (let i = 0; i < bricks.length; i++) {
       mesh.setMatrixAt(i, bricks[i])
@@ -666,8 +670,7 @@ export function buildRuins(scene: THREE.Scene): RuinLooks {
     }
     mesh.castShadow = true
     mesh.receiveShadow = true
-    mesh.computeBoundingSphere()
-    put(mesh)
+    splitInstances(mesh).forEach(put)
   }
   // rough rocks in the heaps: a faceted stand-in, swapped for a scanned rock once it loads
   if (rocks.length) {
@@ -676,9 +679,9 @@ export function buildRuins(scene: THREE.Scene): RuinLooks {
     for (let i = 0; i < rocks.length; i++) mesh.setMatrixAt(i, rocks[i])
     mesh.castShadow = true
     mesh.receiveShadow = true
-    mesh.computeBoundingSphere()
-    put(mesh)
-    useScannedRock(mesh, 'rock_07', 0.8, 0xc9bda6, false, 120) // simplified: hundreds of small heap rocks
+    const cells = splitInstances(mesh)
+    cells.forEach(put)
+    useScannedRock(cells, 'rock_07', 0.8, 0xc9bda6, false, 120) // simplified: hundreds of small heap rocks
   }
   // loose roof tiles: a short curved channel each
   if (tiles.length) {
@@ -692,8 +695,7 @@ export function buildRuins(scene: THREE.Scene): RuinLooks {
       mesh.setColorAt(i, c.setHex(tileCol[i]).multiplyScalar(0.62).lerp(new THREE.Color(LOOK.dust).multiplyScalar(0.7), hash(i + 9) * 0.45))
     }
     mesh.receiveShadow = true
-    mesh.computeBoundingSphere()
-    put(mesh)
+    splitInstances(mesh).forEach(put)
   }
   return { count: added.length }
 }
