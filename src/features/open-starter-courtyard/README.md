@@ -47,7 +47,7 @@ The ground follows at once when one comes back from the Citadel's screen; the wa
 
 ## What it costs
 
-Against `main` at 1280 x 720, Medium: 13 to 18 draw calls more, about 200,000 triangles fewer (the old market was dear),
+Against `main` at 1280 x 720, Medium: 11 to 18 draw calls more, about 200,000 triangles fewer (the old market was dear),
 one shader more, compiled behind the loading page.
 
 ## Limits
