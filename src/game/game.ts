@@ -352,6 +352,7 @@ import { recordRival } from './account-panel.ts' // combat-depth 32
 import { STANDOFF, canChallenge, judge, makePlan, streakCut, winDamage, type StandPlan, type StandResult, type StandSkill } from './standoff.ts' // combat-depth 34
 import { StandoffHud } from './standoff-hud.ts' // combat-depth 34
 import { DUEL, newDuel, parseFoe, ringPush, roundLabel, stepDuel, timeLeft, toWin, type DuelFoe, type DuelState } from './duel.ts' // combat-depth 35
+import { DUEL_ELEMENT, answered, attackBegan, blowLead, duelHealth, duelMarks, mayAttack, mayChain, newFoePace, newMercy, openRound, putOnMark, showElement, startStep, stepFoePace, stepMercy, walkIn, type AttackKind, type FoePace, type Mercy } from './duel-pace.ts'
 import { DuelHud } from './duel-hud.ts' // combat-depth 35
 // Trial 2 (Stone and Tide): the bending moves
 import { BendRunner, type BendStick, type BendStrike, type OpenTarget } from './bending-run.ts'
@@ -1205,6 +1206,12 @@ export class Game {
   private duelFoe: Fighter | null = null
   // Trial (Tim 16 Dec: "less spammy ... like two people are actually fighting"): the foe fights in beats (trial-rhythm.ts)
   private trialBeat: TrialBeat | null = null
+  /** Duel (duel-pace.ts): when the foe may attack, what a blow may do to the player, and how long the foe's blow takes to land */
+  private duelPace: FoePace | null = null
+  private mercy: Mercy | null = null
+  private blowIn = 0
+  /** frames drawn since the match was shown: the first steps of its clock are small */
+  private shownFrames = 0
   private trialBusy = false
   private trialBlocked = false
   private trialWhiff = false
@@ -2095,7 +2102,8 @@ export class Game {
     const elapsed = (now - this.last) / 1000
     this.last = now
     // Tim 13 Dec "super fluid": steady steps of the screen's own refresh instead of the jittery timestamps
-    const raw = Math.min(0.05, paceFrame(this.pacer, Math.max(0, elapsed)))
+    const raw = startStep(paceFrame(this.pacer, Math.max(0, elapsed)), this.shownFrames)
+    if (!this.loadHold) this.shownFrames++
     // before anything is drawn: a new picture size empties the canvas, and drawn after it the frame was black
     this.perf.frame(elapsed, this.phase === 'play' && !this.loadHold && !this.paused && this.compiling === 0 && !this.overlayOpen() && !document.hidden)
     this.input.sample()
@@ -2590,6 +2598,8 @@ export class Game {
     this.rivalBeaten = null
     this.sOff = null // combat-depth 34
     this.sOffAfter = null
+    this.duelPace = null
+    this.mercy = null
     this.stunCaps.clear() // combat-depth 39
     this.challengeHold = 0
     this.struckAt.clear()
@@ -3041,6 +3051,12 @@ export class Game {
    * screen, no fly-in and only the last beat of the count. `start` makes the fighters, stamina, cool-downs and rounds
    * anew; everything they need is still in memory from the match just played.
    */
+  /** A match is shown now: what the frames behind the loading screen taught the pacer is forgotten. */
+  private freshClock(): void {
+    this.pacer = newPacer()
+    this.shownFrames = 0
+  }
+
   private async instantRematch(): Promise<void> {
     if (this.launching || this.phase !== 'ended' || !progression.endSeen()) return
     this.launching = true
@@ -3065,6 +3081,7 @@ export class Game {
       // a duel of rounds has a count of its own ("Round 1 ... Hajime!"); everywhere else one beat, then "Hajime!"
       const rounds = this.duel && !this.pairBend && !this.duelStill()
       this.countT = rounds ? FLOW.count + FLOW.goHold : FLOW.count - 1
+      this.freshClock()
     } finally {
       this.launching = false
       this.loadLog.push({ kind: 'match', mode: this.mode.id, map: this.setup.map, total: +((performance.now() - t0) / 1000).toFixed(2), stages: { rematch: 1 }, capped: false })
@@ -4869,6 +4886,8 @@ export class Game {
           speed *= bodyK(bd)
         }
         const act = this.botAct(f)
+        const pace = this.paceOf(f)
+        if (pace && pace.tell >= 0) speed *= 0.2 // it stands and draws the element up, in plain sight
         // Guard: hold block from the planned press until the planned release (not while swinging or rolling).
         // combat-depth 9: a bot whose Balance is nearly full stops attacking and blocks to recover it
         const wantBlock = ((this.matchTime >= act.pressAt && this.matchTime < act.releaseAt) || (this.fight.bal.size > 0 && backsOff(this.botCombat(f), this.fight.balanceShare(f.id)))) && f.swing < 0 && !stunned && !isDodging(f.mv)
@@ -4951,7 +4970,7 @@ export class Game {
         it.charge = false
         // Tim 14 Dec: bots charge through too (the Element Charge replaced the Shogun's slide in)
         f.chargeCd = Math.max(0, f.chargeCd - dt)
-        if (foeNear && f.figure.anim && (!beat || beat.phase === 'enter') && botCharges(pd, f.chargeCd, f.slideRoll)) {
+        if (foeNear && f.figure.anim && (!beat || beat.phase === 'enter') && (!pace || mayAttack(pace, 'charge')) && botCharges(pd, f.chargeCd, f.slideRoll)) {
           it.slide = true
           it.charge = true
           it.dodge = true
@@ -6636,7 +6655,9 @@ export class Game {
 
   private botBend(f: Fighter, dt: number): void {
     f.bendThinkT -= dt
-    if (f.bendThinkT > 0 || f.bendCd > 0 || !f.mv.grounded) return
+    const pace = this.paceOf(f)
+    if (pace?.tell === 0) f.bendThinkT = 0 // shown long enough: now it goes
+    if (f.bendThinkT > 0 || f.bendCd > 0 || !f.mv.grounded || (pace && pace.tell !== 0 && !mayAttack(pace, 'element'))) return
     const sk = this.skillOf(f)
     f.bendThinkT = sk.bendThink * (0.8 + Math.random() * 0.4)
     let target: Fighter | null = null
@@ -6649,7 +6670,14 @@ export class Game {
         target = other
       }
     }
-    if (!target) return
+    if (!target) {
+      if (pace) pace.tell = -1
+      return
+    }
+    if (pace && pace.tell < 0) {
+      this.addTell(f, showElement(pace), 'heavy')
+      return
+    }
     // the Trial's foe throws an element move only while measuring, from range, and seldom (a wall to block is always fine)
     const beat = this.trialBeat && f === this.duelFoe ? this.trialBeat : null
     if (beat && !beatElement(beat, best)) {
@@ -6666,6 +6694,7 @@ export class Game {
       }
       return
     }
+    if (pace) attackBegan(pace, 'element')
     this.botBendAt(f, target, best)
   }
 
@@ -8653,8 +8682,16 @@ export class Game {
 
   private trySwing(f: Fighter, forced: boolean): void {
     if (!f.alive || f.swing >= 0 || f.cooldown > 0) return
+    // Duel: a chain goes on, a new attack waits for its turn (duel-pace.ts)
+    const pace = forced ? null : this.paceOf(f)
+    if (pace) {
+      const act = this.botAct(f)
+      if (act.comboLeft > 0 && !mayChain(pace)) act.comboLeft = 0
+      if (act.comboLeft <= 0 && !mayAttack(pace, 'chain')) return
+    }
+    const big = !pace || pace.cool.heavy <= 0
     if (!forced && !this.aiWantsSwing(f)) return
-    if (f.role !== 'player' && this.tryEnding(f)) { // combat-depth 28: bots end a Broken foe too
+    if (f.role !== 'player' && big && this.tryEnding(f)) { // combat-depth 28: bots end a Broken foe too
       f.cooldown = f.period * 2
       return
     }
@@ -8668,7 +8705,7 @@ export class Game {
         }
       }
       if (this.sOff?.foe === f) return
-      if (this.botPeril(f)) return // combat-depth 31
+      if (big && this.botPeril(f)) return // combat-depth 31
       // combat-depth 31: attack tokens: only so many start a swing on the player at once; the rest wait their turn
       const tg = this.minds.get(f)?.target
       if (tg && tg.role === 'player' && !takeToken(this.tokens, f.id, this.matchTime, this.skillName(f))) {
@@ -8685,7 +8722,7 @@ export class Game {
       }
     }
     // combat-depth 17: a bot captain may open with a charged heavy or end its chain with an ender
-    if (f.role !== 'player' && this.depth && this.isBotCaptain(f)) {
+    if (f.role !== 'player' && this.depth && big && this.isBotCaptain(f)) {
       if (heavyBusy(this.heavyOf(f))) return
       const act = this.botAct(f)
       const lights = act.comboLeft > 0 ? act.comboLen - act.comboLeft : 0
@@ -8717,6 +8754,7 @@ export class Game {
     }
     f.swing = 0
     f.cooldown = f.period
+    this.paceBegan(f, 'chain')
     f.hits.length = 0
     if (f.role === 'player') this.audio.swing()
     else {
@@ -8745,7 +8783,8 @@ export class Game {
       const t = this.stepInTarget(f, f.yaw)
       if (t) this.startStepIn(f, t, f.reach, this.swingHit(f), this.stepInShare(f))
     }
-    this.warnSwing(f, this.swingHit(f))
+    if (pace) this.blowIn = blowLead(pace, this.swingHit(f), this.botAct(f).comboLeft === this.botAct(f).comboLen - 1)
+    this.warnSwing(f, pace ? this.blowIn : this.swingHit(f))
   }
 
   private swingHit(f: Fighter): number {
@@ -8761,7 +8800,8 @@ export class Game {
     if (f.swing < 0) return
     const at = this.swingHit(f)
     const was = f.swing
-    f.swing += dt
+    // Duel: the foe draws its blows back long enough to be read
+    f.swing += was < at && this.paceOf(f) && this.blowIn > at ? (dt * at) / this.blowIn : dt
     if (was < at && f.swing >= at) {
       this.connectSwing(f, this.pairBend ? COMBOS[f.bendEl][f.swingStep] : null)
       this.punchBurst(f, f.swingStep, isKick(f.bendEl, f.swingStep))
@@ -9120,6 +9160,8 @@ export class Game {
       }
     }
     if (!field || now < act.releaseAt || act.dodgeAt >= 0 || act.jumpAt >= 0 || act.wallAt >= 0 || isDodging(f.mv)) return
+    const pace = this.paceOf(f)
+    if (pace && pace.wary > 0) return
     const g = spot(field, { x: f.x, z: f.z, vx: f.mv.vx, vz: f.mv.vz }, f.id, act.eyes, now)
     if (!g) return
     this.botStats.seen++
@@ -9131,6 +9173,7 @@ export class Game {
     }
     const a = answerTo(g, can, this.skillOf(f), this.botCombat(f), st, Math.random)
     if (!a) return
+    if (pace) answered(pace)
     if (a.kind === 'guard') {
       act.pressAt = now + a.at
       act.releaseAt = act.faceUntil = now + a.until
@@ -9308,6 +9351,11 @@ export class Game {
     // combat-depth 13: a foe flipping out of a juggle cannot be hit for a moment
     const jgE = this.juggles.get(victim.id)
     if (jgE && !juggleHittable(jgE.s)) return
+    // Duel: just out of a stun, or carried by the wind in a move, the player keeps their feet (duel-pace.ts)
+    if (this.mercy && victim.role === 'player' && (this.mercy.firm > 0 || (run?.casting && DUEL_ELEMENT[victim.bendEl].carried))) {
+      strike = { ...strike, knock: 0 }
+      victim.sinceStagger = 0
+    }
     // Harmony Storm (9.6): half damage, and he is never pushed, floored or staggered
     const stormArmour = victim === this.stormOwner && this.storm.active
     if (stormArmour) strike = { ...strike, damage: stormDamage(strike.damage, this.storm.warding), knock: 0 }
@@ -9944,6 +9992,7 @@ export class Game {
   /** Tim 14 Dec: the Element Charge begins (a dodge at a sprint): cool-down, look, the hits (element-charge-run.ts). */
   private startCharge(f: Fighter): void {
     f.chargeCd = CHARGE.cd
+    this.paceBegan(f, 'charge')
     if (f.role === 'player') this.callOrder('charge')
     else this.shout('push', f)
     dropGuard(f.grd)
@@ -10018,6 +10067,7 @@ export class Game {
     f.swing = -1
     const hv = this.heavyOf(f)
     if (heavyBusy(hv)) cancelHeavy(hv)
+    this.paceBegan(f, 'heavy')
     const m = ultMove(f.bendEl, kind)
     const len = flashTime(kind)
     this.ult = { by: f, kind, m, t: 0, phase: 'flash', targets: [], x: f.x, z: f.z, yaw: f.role === 'player' ? this.camYaw : f.yaw, cx: f.x, cz: f.z, hit: false, landed: false, gale: -1, puffT: 0 }
@@ -10257,6 +10307,7 @@ export class Game {
   }
 
   private startEnding(f: Fighter, v: Fighter, grounded: boolean): void {
+    this.paceBegan(f, 'heavy')
     const m = endMove(f.bendEl, grounded)
     cancelCombo(f.combo)
     f.swing = -1
@@ -10523,6 +10574,11 @@ export class Game {
         this.rivalCalled = true
       }
     }
+    if (this.mode.id === 'duel') {
+      for (const g of [p, this.duelFoe]) g.hp = g.maxHp = duelHealth(g.bendEl, g.maxHp, ELEMENTS[g.bendEl].playerHp)
+      this.mercy = newMercy()
+      if (!this.labDummy) this.duelPace = newFoePace(el, this.levelOf(this.duelFoe))
+    }
     this.duelRound(true)
   }
 
@@ -10531,18 +10587,14 @@ export class Game {
     const p = this.player()
     const f = this.duelFoe
     if (!p || !f) return
-    const s = DUEL.start
-    for (const [g, side] of [[p, -1], [f, 1]] as const) {
+    const marks = this.pairBend ? duelMarks({ x: 0, z: 0 }, FIGHT.start * 2) : duelMarks(DUEL.start, DUEL.apart)
+    if (!first) this.clearRound()
+    if (this.duelPace) openRound(this.duelPace)
+    if (this.mercy) this.mercy = newMercy()
+    for (const [g, mark] of [[p, marks[0]], [f, marks[1]]] as const) {
       if (!g.alive || !first) this.reviveHero(g, 1)
       g.hp = g.maxHp
-      g.x = s.x + (side * DUEL.apart) / 2
-      g.z = s.z
-      if (this.pairBend) {
-        g.x = side * FIGHT.start
-        g.z = 0
-        g.guard = 0
-      }
-      g.yaw = side < 0 ? Math.PI / 2 : -Math.PI / 2
+      putOnMark(g, mark)
       this.fight.resetFighter(g.id)
       this.grey.delete(g.id)
       this.awaken.delete(g.id)
@@ -10552,7 +10604,66 @@ export class Game {
     this.camYaw = Math.PI / 2
     this.bending?.round()
     this.duelHud?.say(this.duel && !this.duelStill() ? roundLabel(this.duel) : '')
+    if (!first) {
+      // the two are back on their marks: the picture cuts there with them, it does not swing across the court
+      this.fillCircles()
+      this.lookYaw = this.lookPitch = this.swingV = 0
+      this.snapCamera()
+    }
     if (!first && !this.duelStill()) this.bow(0.3, p, f)
+  }
+
+  /** Nothing of the round before goes on in the next: shots in the air, walls, blows and moves under way, plans. */
+  private clearRound(): void {
+    this.clearBends()
+    this.kit.clear()
+    this.tech.clear()
+    this.charge.clear()
+    this.heavies.clear()
+    this.botHeavyFs.clear()
+    this.juggles.clear()
+    this.stunCaps.clear()
+    for (let i = this.perils.length - 1; i >= 0; i--) this.endPeril(i)
+    this.ends.length = 0
+    this.ult = null
+    this.ultVis.clear()
+    this.drop = null
+    this.sOff = null
+    this.pounding = false
+    this.fightSlowT = 0
+    this.minds = new WeakMap()
+    this.acts = new WeakMap()
+    this.auras.clear()
+    this.reacts.clear()
+    this.rzones.length = 0
+    this.tellVis.clear()
+  }
+
+  /** Duel: the foe's pace, if `f` is that foe. */
+  private paceOf(f: Fighter): FoePace | null {
+    return f === this.duelFoe ? this.duelPace : null
+  }
+
+  /** Duel: the foe has begun an attack of this kind. */
+  private paceBegan(f: Fighter, kind: AttackKind): void {
+    const pace = this.paceOf(f)
+    if (pace) attackBegan(pace, kind)
+  }
+
+  /** Duel, each tick: the foe's pace, and the player's stun kept short. */
+  private stepDuelPace(p: Fighter, f: Fighter, dt: number): void {
+    const fight = this.duel?.phase === 'fight' && !this.sOff
+    if (this.duelPace) {
+      const busy = f.swing >= 0 || f.mv.charging || heavyBusy(this.heavyOf(f)) || this.ult?.by === f || this.perils.some((e) => e.by === f) || this.ends.some((e) => e.by === f) || (this.botAct(f).comboLeft > 0 && mayChain(this.duelPace) && f.stunT <= 0)
+      stepFoePace(this.duelPace, dt, { held: !fight, busy, stunned: f.stunT > 0 }, Math.random())
+    }
+    if (this.mercy && fight && p.alive && !this.ends.some((e) => e.v === p) && this.ult?.phase !== 'cine') {
+      const held = p.stunT > 0
+      const now = stepMercy(this.mercy, p.stunT, p.downT >= 0, dt)
+      p.stunT = now.stun
+      if (held && now.stun <= 0) this.fight.endBreakOf(p.id)
+      if (now.safe > 0) p.guard = Math.max(p.guard, now.safe)
+    }
   }
 
   /** The two bow to each other before a round, the winner after it (the motion library's `air.emote`). */
@@ -10613,6 +10724,8 @@ export class Game {
         g.kz -= (dz / dd) * push * dt * 3.2
       }
     }
+    if (ev === 'hajime') p.stunT = f.stunT = 0
+    this.stepDuelPace(p, f, dt)
     this.view.duel = { status: d.phase === 'done' ? d.status : 'play', line: this.duelLine(d) }
   }
 
@@ -10878,6 +10991,7 @@ export class Game {
       camYaw: () => this.camYaw,
       locked: () => (this.duelFoe?.alive ? this.duelFoe.id : this.stance.on ? this.lockId : -1),
       solid: (kind, half, x, z) => this.bendStops(kind, half, x, z),
+      wide: this.mode.id === 'duel' ? DUEL_ELEMENT.air.reach : 1,
       strike: (id, s) => this.openStrike(id, s),
       frozen: (id, left) => {
         const v = this.fighters.find((f) => f.id === id)
@@ -11006,7 +11120,7 @@ export class Game {
       const v = this.fighters.find((f) => f.id === id)
       if (!v?.alive) return false
       const pull = place(v.x, v.z)
-      const strike = resist(v.faction, strikeFor(p.bendEl, s.damage * p.auraK * damageScale(this.harmonist), false))
+      const strike = resist(v.faction, strikeFor(p.bendEl, s.damage * p.auraK * damageScale(this.harmonist) * (this.mode.id === 'duel' ? DUEL_ELEMENT[p.bendEl].power : 1), false))
       strike.knock = pull ? 0 : s.knock
       if (s.soak) strike.slow = Math.max(strike.slow, FIGHT.soak.time)
       const hp = v.hp
@@ -11390,8 +11504,9 @@ export class Game {
     p.z = so.pz
     p.kx = p.kz = 0
     p.yaw = so.yaw
-    f.x = so.fx
-    f.z = so.fz
+    // (walking in to it: nobody jumps there from where they stood)
+    f.x = walkIn(f.x, so.fx, dt)
+    f.z = walkIn(f.z, so.fz, dt)
     f.kx = f.kz = 0
     f.yaw = so.yaw + Math.PI
     f.swing = -1
@@ -11570,6 +11685,7 @@ export class Game {
     // a bot victim may find the right answer, by its skill
     const answer = v.role === 'player' ? -1 : Math.random() < (PERIL.botAnswer[this.skillName(v)] ?? 0.45) ? 1 : 0
     this.perils.push({ by: f, v, kind, name, t: 0, yaw, x: f.x, z: f.z, done: false, outcome: '', jumps: v.mv.airJumpsUsed, ring, answer })
+    this.paceBegan(f, 'heavy')
     this.addTell(f, PERIL.warn, 'unblockable')
     if (v.role === 'player' || f.role === 'player' || this.nearCamera(f.x, f.z)) this.audio.peril(v.role === 'player' ? undefined : this.soundAt(f))
     this.fight.event('peril', f.id, v.id, `${kind} ${name}`)
@@ -11729,6 +11845,7 @@ export class Game {
     if (heavyBusy(hv) || (f.role === 'player' && this.drop)) return false
     const left = spendSurge(this.surgeOf(f), 1)
     if (left === null) return false
+    this.paceBegan(f, 'heavy')
     this.surgeV.set(f.id, left)
     cancelCombo(f.combo)
     f.swing = -1
@@ -13661,6 +13778,7 @@ export class Game {
     const hv = this.heavyOf(f)
     this.assisted.delete(f.id)
     startHeavy(hv, f.bendEl, kind)
+    this.paceBegan(f, 'heavy')
     this.botHold.set(f.id, hold)
     this.botHeavyFs.add(f)
     if (tgt) f.yaw = Math.atan2(tgt.x - f.x, tgt.z - f.z)
@@ -15731,6 +15849,7 @@ export class Game {
       mark('settle')
     } finally {
       this.loadHold = false
+      this.freshClock()
       this.launching = false
       this.loadLog.push({ kind: 'match', mode: s.mode, map: s.map, total: +((performance.now() - t0) / 1000).toFixed(2), stages, capped })
       if (this.loadLog.length > 12) this.loadLog.shift()
