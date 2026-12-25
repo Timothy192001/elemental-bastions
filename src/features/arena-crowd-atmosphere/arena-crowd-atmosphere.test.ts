@@ -198,6 +198,7 @@ const duel = {
   active: true, phase: 'intro', round: 1, wins: [0, 0] as [number, number],
   player: { id: 1, x: 0, z: 6, hp: 200 }, foe: { id: 2, x: 0, z: 8, hp: 200, maxHp: 200 },
 }
+let spots = [{ id: 2, f: 'water', x: 0, z: 8, hp: 200 }]
 const game = { phase: 'menu', mode: 'menu', paused: false, tier: 'low' }
 const ctx = {
   scene,
@@ -206,11 +207,12 @@ const ctx = {
   get paused() { return game.paused },
   element: 'fire',
   player: () => ({ x: 0, y: 0, z: 6, yaw: 0, hp: duel.player.hp, maxHp: 200 }),
-  hook(name: string) {
+  hook(name: string, id?: number) {
     if (name === 'duelInfo') return { ...duel, wins: [...duel.wins] }
     if (name === 'fightInfo') return { last: events.slice(-5) }
     if (name === 'perfInfo') return { tier: game.tier }
-    if (name === 'fighterSpots') return [{ id: 2, f: 'water' }]
+    if (name === 'fighterSpots') return spots.filter((s) => s.hp > 0)
+    if (name === 'unit') return spots.filter((s) => s.id === id).map((s) => ({ ...s, alive: s.hp > 0 }))[0] ?? null
     throw new Error(`no hook ${name}`)
   },
 } as unknown as FeatureContext
@@ -277,8 +279,35 @@ step(1)
 assert.ok(now.mood.cheer[TIDE] > 0.6 && now.mood.wave < 0.05, 'lost on time: no wave')
 // a rematch: two new fighters, whole again, are no blow
 Object.assign(duel, { phase: 'intro', wins: [0, 0], player: { ...duel.player, id: 7, hp: 200 }, foe: { ...duel.foe, id: 8, hp: 90 } })
+spots = [{ id: 8, f: 'water', x: 0, z: 8, hp: 90 }]
 step(8)
 assert.ok(Math.max(...now.mood.cheer) < 0.02 && plugin.now === now, 'the same stands, nobody up')
+// a team duel: the one foe is taken off the field, others come (src/features/arena-team-modes/roster.ts)
+duel.foe = { ...duel.foe, hp: 0, x: 400, z: 400 }
+Object.assign(duel, { phase: 'fight' })
+duel.player.hp = 400
+spots = [{ id: 11, f: 'water', x: 4, z: 9, hp: 230 }, { id: 12, f: 'water', x: 4, z: 13, hp: 230 }, { id: 13, f: 'fire', x: -4, z: 13, hp: 230 }]
+step(0.2)
+assert.ok(now.mood.cheer[TIDE] > 0.1 && now.mood.wave < 0.01 && !now.dust.mesh.geometry.instanceCount, 'it begins: nobody was struck')
+step(6)
+spots[2].hp -= 60
+step(0.3)
+assert.ok(now.mood.cheer[TIDE] > 0.5 && now.mood.groan[FLAME] > 0.3 && now.dust.mesh.geometry.instanceCount > 0, 'an ally struck')
+step(6)
+spots[0].hp = 0
+step(0.3)
+assert.ok(now.mood.cheer[FLAME] > 0.7 && now.mood.wave < 0.01, 'one of theirs down, the other fights on')
+step(6)
+duel.player.hp = 0
+step(0.3)
+assert.ok(now.mood.cheer[TIDE] > 0.7 && now.mood.wave < 0.01, 'the player down, the ally fights on')
+step(6)
+spots[1].hp = 0
+step(1)
+assert.ok(now.mood.cheer[FLAME] > 0.9 && now.mood.wave > 0.9, 'a whole side down: the wave')
+duel.wins = [1, 0]
+step(11)
+assert.ok(now.mood.wave < 0.01 && now.mood.cheer[FLAME] < 0.02, 'told once')
 game.tier = 'high'
 step(2.1)
 assert.equal(now.crowd.mesh.count, PEOPLE.high)

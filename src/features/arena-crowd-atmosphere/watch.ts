@@ -1,12 +1,12 @@
 // Reads the duel that is on through the game's own hooks, and says what the crowd has to know: a big blow, a round won, a
 // round begun. Nothing of the game is written to or wrapped. (Not `combatInfo` / `combatLog`: those switch its lab on.)
 import { toFaction, type FactionId } from '../../bases/core/index.ts'
-import type { ElementId } from '../../game/elements.ts'
 import { HOLD, chargeNow } from '../../game/hold-charge.ts'
 import type { FeatureContext } from '../types.ts'
 import { BLOW, bigness, isHeavy } from './rules.ts'
+import { TeamWatch, type Spot } from './teams.ts'
 
-interface Side { id: number; x: number; z: number; hp: number }
+export interface Side { id: number; x: number; z: number; hp: number }
 interface DuelNow { active: boolean; phase?: string; round?: number; wins?: readonly [number, number]; player?: Side; foe?: Side & { maxHp: number } }
 interface FightEvent { t: number; kind: string; by: number }
 
@@ -42,6 +42,8 @@ export class DuelWatch {
   private blows = 0
   private charge = 0
   private thrownAt = -99
+  /** set while others than the duel's two are about */
+  private team: TeamWatch | null = null
 
   constructor(ctx: FeatureContext, told: Told) {
     this.ctx = ctx
@@ -58,11 +60,15 @@ export class DuelWatch {
     if (me.id !== this.me || foe.id !== this.foe) return this.meet(d, me, foe)
     this.heavies()
     this.charges(me)
+    const held = this.t - this.thrownAt < BLOW.heavyFor ? this.charge : 0
+    const spots = this.ctx.hook<Spot[]>('fighterSpots')
+    if (!this.team && spots.some((s) => s.id !== foe.id)) this.team = new TeamWatch(this.ctx, this.told, this.mine, this.theirs)
+    if (this.team) return this.team.update(me, spots, held, d.wins)
     const dealt = this.foeHp - foe.hp
     const taken = this.myHp - me.hp
     this.foeHp = foe.hp
     this.myHp = me.hp
-    if (dealt > 0) this.struck(this.mine, this.theirs, me, foe, dealt / foe.maxHp, this.myHeavy, this.t - this.thrownAt < BLOW.heavyFor ? this.charge : 0)
+    if (dealt > 0) this.struck(this.mine, this.theirs, me, foe, dealt / foe.maxHp, this.myHeavy, held)
     if (taken > 0) this.struck(this.theirs, this.mine, foe, me, taken / (this.ctx.player()?.maxHp || foe.maxHp), this.foeHeavy)
     const [w, l] = d.wins
     const phase = d.phase ?? ''
@@ -90,7 +96,8 @@ export class DuelWatch {
     this.wins = [d.wins![0], d.wins![1]]
     this.phase = d.phase ?? ''
     this.mine = toFaction(this.ctx.element)
-    this.theirs = toFaction(this.ctx.hook<{ id: number; f: ElementId }[]>('fighterSpots').find((f) => f.id === foe.id)?.f ?? this.ctx.element)
+    this.theirs = toFaction(this.ctx.hook<Spot[]>('fighterSpots').find((f) => f.id === foe.id)?.f ?? this.ctx.element)
+    this.team = null
     this.seen = null
     this.throws = chargeNow.match.throws
     this.blows = chargeNow.match.blows

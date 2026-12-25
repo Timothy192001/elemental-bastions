@@ -17,6 +17,9 @@ prefix, nothing stored.
 The longer the player held a move back (`src/game/hold-charge.ts`), the louder its hit is cheered; from a 30% charge on it also
 kicks up dust at their own feet as it goes off, hit or miss.
 
+In a team duel (2 against 2, 3 against 3) every fall is a big blow, and the wave runs when a whole side is down. The Dojo's
+dummy is cheered on like anybody else.
+
 Everybody starts in their own time and most sit down again after some three seconds. About one in seven sits among another
 faction's supporters. Reduce motion: they hop, sway and wave a quarter as much, and no wave runs.
 
@@ -32,7 +35,7 @@ faction's supporters. Reduce motion: they hop, sway and wave a quarter as much, 
 ## Files
 
 `register.ts` the plugin · `rules.ts` the stands' plan, places, what a big blow is, the mood (pure) · `watch.ts` reads the duel
-through hooks · `feeling.ts` what the mood does to a body, one piece of GLSL for crowd and pennants · `crowd.ts`,
+through hooks, `teams.ts` a team duel · `feeling.ts` what the mood does to a body, one piece of GLSL for crowd and pennants · `crowd.ts`,
 `pennants.ts`, `stands.ts`, `dust.ts` one mesh each · `dust-pool.ts` the plumes (pure)
 
 ## Limits
@@ -40,7 +43,7 @@ through hooks · `feeling.ts` what the mood does to a body, one piece of GLSL fo
 - The Duel only (the Dojo's practice too). Trial and Trial 2 have grounds of their own with walls and water where stands
   would be, and in Last Stand the horde comes through there.
 - A blow is read from health lost: one that is blocked or parried raises nobody. Any heavy move in the last 2.4 s counts as
-  the charge behind it.
+  the one behind it.
 - No sound: a feature cannot reach the game's mixer.
 - The stands are not solid. The Duel's ring (22 m) keeps fighters 11 m away from them.
 - Where a ruined house stands behind (south-east) the stand has fewer rows.
@@ -58,4 +61,4 @@ It is not in `npm test` yet: `package.json` is not this folder's to edit. In the
 OUT=/tmp/crowd node src/features/arena-crowd-atmosphere/lab/check.cjs
 ```
 
-`PART=blow` or `PART=ko` for half of it, `PHONE=1`, `UPRIGHT=1`, `QUALITY`, `TIME`, `ELEMENT`, `FOE`.
+`PART=blow` or `PART=ko` for half of it, `PART=team` for a 3v3, `PHONE=1`, `UPRIGHT=1`, `QUALITY`, `TIME`, `ELEMENT`, `FOE`.

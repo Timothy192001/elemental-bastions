@@ -1,5 +1,5 @@
 // The feature in the built game (npm run build first): PASS / FAIL and pictures.
-// env: PART=blow / ko (half of it each; they can run side by side), ELEMENT (fire), FOE (water), QUALITY (low), PHONE=1 (844x390), UPRIGHT=1 (390x844), TIME (a time of day), OUT=<folder>
+// env: PART=blow / ko (half of it each) / team (a 3v3 of arena-team-modes instead); they can run side by side, ELEMENT (fire), FOE (water), QUALITY (low), PHONE=1 (844x390), UPRIGHT=1 (390x844), TIME (a time of day), OUT=<folder>
 const { chromium } = require('playwright')
 const { execFileSync } = require('child_process')
 const http = require('http')
@@ -96,7 +96,13 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(((Date.now() 
   }
   say('nothing in the menu', ours(await frames(2)) === 0)
   await page.evaluate(() => { window.pace = null })
-  await page.evaluate(([e, foe]) => { void window.__bastions.startMode(e, { mode: 'duel', map: 'ruined-plain', duel: { foe, rounds: 3, standoff: false, dojo: null } }) }, [env.ELEMENT || 'fire', env.FOE || 'water'])
+  if (env.PART === 'team') {
+    // through the menu, as a player does: the size is asked for when Start is pressed
+    await page.evaluate(() => window.__bastions.menuMode('duel'))
+    await page.evaluate(() => document.querySelector('.ebq-start').click())
+    await page.waitForSelector('.ebtm-card[data-size="3"]', { state: 'attached' })
+    await page.evaluate(() => document.querySelector('.ebtm-card[data-size="3"]').click())
+  } else await page.evaluate(([e, foe]) => { void window.__bastions.startMode(e, { mode: 'duel', map: 'ruined-plain', duel: { foe, rounds: 3, standoff: false, dojo: null } }) }, [env.ELEMENT || 'fire', env.FOE || 'water'])
   await page.waitForFunction(() => { const i = window.__bastions.loadInfo(); return !i.up && !i.hold && window.__bastions.duelInfo().active }, null, { polling: 300 })
   await page.evaluate((time) => {
     const h = window.__bastions
@@ -105,12 +111,28 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(((Date.now() 
   }, env.TIME)
   await page.evaluate(() => { window.pace = null })
   await page.waitForFunction(() => window.__bastions.state === 'play', null, { polling: 100 })
-  await page.evaluate(() => {
+  await page.evaluate((teams) => {
     const h = window.__bastions
     h.skipIntro(); h.stillFoes(999); h.freezeSim(true)
     for (let i = 0; i < 40 && h.duelInfo().phase !== 'fight'; i++) h.advanceSim(0.25)
-    h.warpFoe(h.duelInfo().player.x, h.duelInfo().player.z + 2.2)
-  })
+    if (!teams) h.warpFoe(h.duelInfo().player.x, h.duelInfo().player.z + 2.2)
+  }, env.PART === 'team')
+  if (env.PART === 'team') {
+    const all = () => page.evaluate(() => window.__bastions.fighterSpots())
+    const [foe] = await page.evaluate(() => { const h = window.__bastions; const mine = h.snapshot().element; return h.fighterSpots().filter((s) => s.f !== mine) })
+    say('six fight', (await all()).length === 5, JSON.stringify(await all()))
+    let f = await frames(3)
+    say('team duel: nobody was struck yet, three draws', ours(f) === 3, JSON.stringify(f))
+    await page.addStyleTag({ content: '#hud, #hud *, body > button, #touch, .ebe, [class^=ebhf] { visibility: hidden !important }' })
+    await page.evaluate((s) => { const h = window.__bastions; h.pinCamera([s.x + 7, 3, s.z - 5], [s.x, 1.2, s.z]); for (let i = 0; i < 8 && h.unit(s.id)?.alive; i++) h.labStrike(s.id, null, false, 400) }, foe)
+    f = await frames(5)
+    say('one of them falls: dust', (await all()).length === 4 && f.aPuff === 1 && ours(f) === 4, JSON.stringify(f))
+    await shot('team')
+    say('no errors', !errors.length, [...new Set(errors)].slice(0, 5).join('\n'))
+    await browser.close()
+    server.close()
+    process.exit(bad ? 1 : 0)
+  }
   let f = await frames(4)
   say('three draws while the air is clear', ours(f) === 3 && !f.aPuff, JSON.stringify(f))
   const before = await page.evaluate(() => window.gl.made.length)
