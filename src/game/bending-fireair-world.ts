@@ -5,7 +5,7 @@
 import { FIRE_AIR, FIRE_AIR_FOLLOW, isFireAir, type Act, type Blow } from './bending-fireair-moves.ts'
 import type { BendMark, BendMoveId } from './bending-moves.ts'
 import {
-  ahead, canHit, coverBetween, elOf, endThing, firstBody, foeOf, forward, fx, hurtCover, inFrame, isCover, isFlung, knockCover, make, ring, standing, strike, within, outside,
+  ahead, bigNow, bigOf, canHit, coverBetween, elOf, endThing, firstBody, foeOf, forward, fx, hurtCover, inFrame, isCover, isFlung, knockCover, make, ring, standing, strike, within, outside,
   type BendBody, type BendThing, type BendWorld,
 } from './bending-world.ts'
 
@@ -73,7 +73,7 @@ function act(w: BendWorld, b: BendBody, id: BendMoveId, a: Act, n: number, yaw: 
       const c = coverBetween(w, b.x, b.z, end.x, end.z, 0.9, 0.2, -1, b.id)
       if (c) hurtCover(w, c.thing, a.breaks ?? a.damage, 0.35)
       for (const o of bodies) {
-        if (!canHit(b, o) || o.y > b.y + HIGH || Math.hypot(o.x - p.x, o.z - p.z) > a.r + o.r || coverBetween(w, b.x, b.z, o.x, o.z, 0.9, 0)) continue
+        if (!canHit(b, o) || o.y > b.y + HIGH || Math.hypot(o.x - p.x, o.z - p.z) > a.r * bigNow(w) + o.r || coverBetween(w, b.x, b.z, o.x, o.z, 0.9, 0)) continue
         strike(w, { move: id, kind: 'kick', el, by: b.id }, o, blowOf(a), f.x, f.z, o.x, o.y + 1.25, o.z, b.x, b.z, Math.min(0.6, a.damage * 0.02))
       }
       return
@@ -81,7 +81,8 @@ function act(w: BendWorld, b: BendBody, id: BendMoveId, a: Act, n: number, yaw: 
     case 'arc': {
       const p = ahead(b, yaw, a.reach * 0.5)
       fx(w, 'swing', id, el, b.id, p.x, p.z, a.low ? 0.3 : b.y + 1.15, yaw, a.reach, 0.12, 'arc', a.knock < 0 ? 9 : n)
-      sweep(w, b, id, a, a.reach, a.half, a.low ? LOW : b.y + HIGH, yaw, bodies)
+      // (a long fan grows by no more than this many metres)
+      sweep(w, b, id, a, Math.min(a.reach * bigNow(w), a.reach + 7), a.half, a.low ? LOW : b.y + HIGH, yaw, bodies)
       return
     }
     case 'ring': {
@@ -89,7 +90,7 @@ function act(w: BendWorld, b: BendBody, id: BendMoveId, a: Act, n: number, yaw: 
       for (const t of standing(w, b.id, 'whirl')) if (t.move === id) endThing(t) // (what sheltered them is what goes off)
       fx(w, 'slam', id, el, b.id, p.x, p.z, a.low ? 0 : 0.9, yaw, a.r, 0.18 + a.damage * 0.014, 'ringwave', n)
       for (const t of [...w.things]) {
-        if (t.by === b.id || !isCover(t) || Math.hypot(t.x - p.x, t.z - p.z) > a.r + t.deep + 0.3) continue
+        if (t.by === b.id || !isCover(t) || Math.hypot(t.x - p.x, t.z - p.z) > a.r * bigNow(w) + t.deep + 0.3) continue
         hurtCover(w, t, a.breaks ?? a.damage, 0.25)
       }
       ring(w, b, id, 'ringwave', el, bodies, p.x, p.z, a.r, a.low ? LOW : b.y + HIGH, blowOf(a), 0.3)
@@ -116,7 +117,7 @@ function act(w: BendWorld, b: BendBody, id: BendMoveId, a: Act, n: number, yaw: 
       }
       fx(w, 'launch', id, el, b.id, p.x, p.z, a.under ? 0 : 1.1, yaw, a.size, 0.55, a.under ? 'updraft' : 'blastwave', n)
       for (const o of bodies) {
-        if (!canHit(b, o) || o.y > 3 || Math.hypot(o.x - p.x, o.z - p.z) > a.r + o.r) continue
+        if (!canHit(b, o) || o.y > 3 || Math.hypot(o.x - p.x, o.z - p.z) > a.r * bigNow(w) + o.r) continue
         if (!a.under && coverBetween(w, p.x - f.x * 0.4, p.z - f.z * 0.4, o.x, o.z, 0.9, 0)) continue
         const far = Math.hypot(o.x - p.x, o.z - p.z) > 0.5
         strike(w, { move: id, kind: 'blastwave', el, by: b.id }, o, { ...blowOf(a), under: a.under }, far ? o.x - p.x : f.x, far ? o.z - p.z : f.z, o.x, o.y + 1, o.z, p.x - f.x, p.z - f.z, 0.45)
@@ -238,11 +239,11 @@ function stepBolt(w: BendWorld, t: BendThing, a: Act & Blow, dt: number, bodies:
     for (const o of bodies) {
       if (!canHit(t, o) || o === hit?.b || o.y > 2.2) continue
       const d = Math.hypot(o.x - t.x, o.z - t.z)
-      if (d > a.blast.r + o.r || coverBetween(w, from.x, from.z, o.x, o.z, 0.9, 0)) continue
+      if (d > a.blast.r * bigOf(t) + o.r || coverBetween(w, from.x, from.z, o.x, o.z, 0.9, 0)) continue
       strike(w, t, o, blowOf(a.blast), o.x - t.x, o.z - t.z, o.x, o.y + 1, o.z, t.x, t.z, 0.2)
     }
   }
-  fx(w, 'break', t.move, t.el, t.by, t.x, t.z, Math.max(0.1, t.y), t.yaw, hit || c || t.y <= 0.12 ? 0.6 + t.r : 0.3, a.blast ? 0.35 : 0.08, 'bolt', SHAPE_N[a.shape])
+  fx(w, 'break', t.move, t.el, t.by, t.x, t.z, Math.max(0.1, t.y), t.yaw, hit || c || t.y <= 0.12 ? 0.6 + a.r : 0.3, a.blast ? 0.35 : 0.08, 'bolt', SHAPE_N[a.shape])
   endThing(t)
 }
 
@@ -256,11 +257,11 @@ function stepStream(w: BendWorld, t: BendThing, a: Act & Blow, dt: number, own: 
   t.z = own.z + f.z * from
   t.y = own.y + 1.3
   const want = a.shape === 'lightning' ? a.len : Math.min(a.len, t.len + (a.shape === 'wind' ? 45 : 30) * dt)
-  const c = coverBetween(w, own.x, own.z, t.x + f.x * want, t.z + f.z * want, t.y, Math.min(0.3, a.r), -1, t.by)
+  const c = coverBetween(w, own.x, own.z, t.x + f.x * want, t.z + f.z * want, t.y, Math.min(0.3, t.r), -1, t.by)
   let reach = c ? Math.max(0, c.u * (want + from) - from) : want
   const probe: BendThing = { ...t, hit: [] }
-  const low = Math.max(0, t.y - 0.5 - a.r)
-  const hit = firstBody(probe, bodies, own.x, own.z, own.x + f.x * (reach + from), own.z + f.z * (reach + from), a.r, low, t.y + 0.5 + a.r, 1)
+  const low = Math.max(0, t.y - 0.5 - t.r)
+  const hit = firstBody(probe, bodies, own.x, own.z, own.x + f.x * (reach + from), own.z + f.z * (reach + from), t.r, low, t.y + 0.5 + t.r, 1)
   if (hit) reach = Math.max(0, hit.u * (reach + from) - from)
   t.len = reach
   const beat = t.pt - dt <= 0 || Math.floor(t.pt / a.tick) > Math.floor((t.pt - dt) / a.tick)

@@ -9,7 +9,7 @@
 import type { BendMark, BendMoveId } from './bending-moves.ts'
 import { SIGN, SIGNATURES, isSignature, type SignatureId } from './bending-signature-moves.ts'
 import {
-  ahead, canHit, coverBetween, endThing, foeOf, forward, fx, hurtCover, inFrame, isCover, make, mulberry, outside, strike,
+  ahead, bigNow, bigOf, canHit, coverBetween, endThing, foeOf, forward, fx, hurtCover, inFrame, isCover, make, mulberry, outside, strike,
   type BendBody, type BendFxType, type BendThing, type BendWorld,
 } from './bending-world.ts'
 
@@ -63,7 +63,7 @@ function strikeArea(w: BendWorld, t: BendThing, bodies: readonly BendBody[], x: 
     let dx = b.x - x
     let dz = b.z - z
     const d = Math.hypot(dx, dz)
-    if (d > a.r + b.r * 0.6) continue
+    if (d > a.r * bigNow(w) + b.r * 0.6) continue
     if (o.cover && coverBetween(w, x, z, b.x, b.z, 0.9, 0, -1, t.by)) continue
     if (o.way === 'on' || d < 0.25) {
       const f = forward(t.yaw)
@@ -87,12 +87,15 @@ function strikeArea(w: BendWorld, t: BendThing, bodies: readonly BendBody[], x: 
   return got
 }
 
+/** How much further a charged clap of thunder carries: its cone is wide enough as it is. */
+export const clapSize = (t: BendThing): number => 1 + (bigOf(t) - 1) * 0.5
+
 /** Every wall of the other side with a part of it within `r` of a spot takes `amount`. */
 function breakArea(w: BendWorld, t: BendThing, x: number, z: number, r: number, amount: number): void {
   for (const c of w.things) {
     if (c.by === t.by || !isCover(c)) continue
     const p = inFrame(c, x, z)
-    if (Math.hypot(Math.max(0, Math.abs(p.across) - c.half), Math.max(0, Math.abs(p.along) - c.deep)) <= r) hurtCover(w, c, amount, 0.4)
+    if (Math.hypot(Math.max(0, Math.abs(p.across) - c.half), Math.max(0, Math.abs(p.along) - c.deep)) <= r * bigNow(w)) hurtCover(w, c, amount, 0.4)
   }
 }
 
@@ -384,7 +387,7 @@ const STEP: Record<SignatureId, (w: BendWorld, t: BendThing, dt: number, bodies:
     }
     spots.forEach((s, i) => {
       const last = i === L.count - 1
-      const p = { x: t.x + s.across, z: t.z + s.along }
+      const p = { x: t.x + s.across * bigOf(t), z: t.z + s.along * bigOf(t) }
       if (passed(t, dt, s.at + L.fall)) {
         say(w, t, 'shatter', last ? BEAT.main : BEAT.small, last ? 1.4 : 0.6, last ? 0.5 : 0.15, 0.2, p.x, p.z)
         breakArea(w, t, p.x, p.z, 0.8, L.breaks)
@@ -465,7 +468,7 @@ const STEP: Record<SignatureId, (w: BendWorld, t: BendThing, dt: number, bodies:
         strike(w, t, near, { damage: O.zap.damage, knock: O.zap.knock, heavy: false }, near.x - t.x, near.z - t.z, near.x, near.y + 1.2, near.z, t.x, t.z, 0.08)
       }
     }
-    const touched = bodies.some((b) => canHit(t, b) && b.y < 2.6 && Math.hypot(b.x - t.x, b.z - t.z) < O.touch + b.r * 0.5)
+    const touched = bodies.some((b) => canHit(t, b) && b.y < 2.6 && Math.hypot(b.x - t.x, b.z - t.z) < O.touch * bigOf(t) + b.r * 0.5)
     if (!wall && !touched && t.t < O.secs && !outside(w, t)) return
     say(w, t, 'slam', BEAT.main, 1.8, 0.7, O.y)
     if (wall) hurtCover(w, wall.thing, O.breaks, 0.4)
@@ -502,7 +505,7 @@ const STEP: Record<SignatureId, (w: BendWorld, t: BendThing, dt: number, bodies:
       // the wall of dust runs out over the ground: whoever it reaches is swept along, a jump clears it
       t.len = D.crash.r + (D.out.to - D.crash.r) * u
       for (const b of bodies) {
-        if (t.hit.includes(b.id) || Math.abs(Math.hypot(b.x - t.x, b.z - t.z) - t.len) > D.front.r + b.r) continue
+        if (t.hit.includes(b.id) || Math.abs(Math.hypot(b.x - t.x, b.z - t.z) - t.len * bigOf(t)) > D.front.r * bigOf(t) + b.r) continue
         strikeArea(w, t, [b], t.x, t.z, { ...D.front, r: t.len + 2 }, { way: 'out', cover: true, once: true, shake: 0.15 })
       }
     }
@@ -515,7 +518,7 @@ const STEP: Record<SignatureId, (w: BendWorld, t: BendThing, dt: number, bodies:
       let v: BendBody | null = null
       for (const b of bodies) {
         const d = Math.hypot(b.x - t.x, b.z - t.z)
-        if (canHit(t, b) && b.y < P.grab.high && d < P.grab.r + b.r * 0.6 && (!v || d < Math.hypot(v.x - t.x, v.z - t.z))) v = b
+        if (canHit(t, b) && b.y < P.grab.high && d < P.grab.r * bigOf(t) + b.r * 0.6 && (!v || d < Math.hypot(v.x - t.x, v.z - t.z))) v = b
       }
       say(w, t, 'launch', BEAT.open, v ? 1.5 : 0.7, v ? 0.4 : 0.1, 1)
       t.n = 1
@@ -527,7 +530,7 @@ const STEP: Record<SignatureId, (w: BendWorld, t: BendThing, dt: number, bodies:
     const v = bodies.find((b) => b.id === t.on)
     if (!v || !v.alive) return endThing(t)
     // (out of it with a Dodge or a Break-Free, and it has nobody left)
-    if (v.immune || Math.hypot(v.x - t.x, v.z - t.z) > P.keep.r) return endThing(t)
+    if (v.immune || Math.hypot(v.x - t.x, v.z - t.z) > P.keep.r * bigOf(t)) return endThing(t)
     const k = 1 - Math.exp(-9 * dt)
     t.y += (Math.max(0.9, v.y + 0.95) - t.y) * k
     const since = t.t - P.catch
@@ -542,15 +545,16 @@ const STEP: Record<SignatureId, (w: BendWorld, t: BendThing, dt: number, bodies:
     const was = t.len
     t.len = Math.min(C.range, t.len + C.speed * dt)
     const f = forward(t.yaw)
-    const c = coverBetween(w, t.x + f.x * was, t.z + f.z * was, t.x + f.x * t.len, t.z + f.z * t.len, 0.9, 0.3, t.id, t.by)
+    const big = clapSize(t)
+    const c = coverBetween(w, t.x + f.x * was * big, t.z + f.z * was * big, t.x + f.x * t.len * big, t.z + f.z * t.len * big, 0.9, 0.3, t.id, t.by)
     if (c && !hurtCover(w, c.thing, C.breaks * t.power, 0.5)) return endThing(t)
     if (c) t.power *= C.through
     for (const b of bodies) {
       if (!canHit(t, b) || t.hit.includes(b.id) || b.y > C.blow.high) continue
       const p = inFrame(t, b.x, b.z)
       const d = Math.hypot(p.across, p.along)
-      if (d > t.len + b.r || Math.abs(Math.atan2(p.across, p.along)) > C.cone + 0.35 / Math.max(0.6, d) || p.along < -0.6) continue
-      const far = clamp(d / C.range, 0, 1)
+      if (d > t.len * big + b.r || Math.abs(Math.atan2(p.across, p.along)) > C.cone + 0.35 / Math.max(0.6, d) || p.along < -0.6) continue
+      const far = clamp(d / (C.range * big), 0, 1)
       const B = C.blow
       t.hit.push(b.id)
       if (coverBetween(w, t.x, t.z, b.x, b.z, 0.9, 0, t.id, t.by)) continue

@@ -15,6 +15,16 @@ export const SKIN = { fire: 0, whirl: 1, wind: 2, spark: 3, magma: 4, dust: 5, c
 /** ... and of the water mesh: a river, a pool seen from above, a column going up. */
 export const WET = { river: 0, pool: 1, column: 2 } as const
 
+/** `k` times as big round (x, y, z), and up by `lift`; `fat`: only thicker (what runs along a way of its own keeps it). */
+export interface Zoom {
+  k: number
+  x: number
+  y: number
+  z: number
+  lift: number
+  fat: boolean
+}
+
 /** A set of ring-row surfaces in one mesh. */
 export class Skins {
   readonly mesh: THREE.Mesh
@@ -31,6 +41,8 @@ export class Skins {
   time = 0
   /** how often the pattern goes round (whole, and one number for a whole skin, or it would jump between two rings) */
   turns = 1
+  /** a charged move is drawn bigger (null: as it is) */
+  zoom: Zoom | null = null
   /** skins open this tick, and the ring being written */
   n = 0
   private row = 0
@@ -106,6 +118,15 @@ export class Skins {
    */
   ring(cx: number, cy: number, cz: number, ax: number, ay: number, az: number, r: number, show: number, open = 0, squash = 1, lift?: (x: number, z: number) => number): void {
     if (this.row >= this.rows) return
+    const zoom = this.zoom
+    if (zoom) {
+      if (!zoom.fat) {
+        cx = zoom.x + (cx - zoom.x) * zoom.k
+        cy = lift ? cy * zoom.k : zoom.y + (cy - zoom.y) * zoom.k + zoom.lift
+        cz = zoom.z + (cz - zoom.z) * zoom.k
+      }
+      r *= zoom.k
+    }
     const { x, y } = this
     // across: level wherever it can be, so a stream does not twist as it bends
     if (Math.abs(ay) > 0.96) x.set(1, 0, 0)

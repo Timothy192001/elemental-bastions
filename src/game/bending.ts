@@ -101,6 +101,9 @@ export interface BendState {
   mirrored: boolean
   /** counts moves started: tells two of the same in a row apart */
   serial: number
+  /** how far the move under way was charged (hold-charge.ts), 0..1, and the waiting press */
+  charge: number
+  wantCharge: number
   stamina: number
   /** seconds since the last move let go */
   rest: number
@@ -152,7 +155,7 @@ export function newBend(book: PlanBook = planBook()): BendState {
   const cd = {} as Record<BendMoveId, number>
   for (const id of Object.keys(BEND_MOVES) as BendMoveId[]) cd[id] = 0
   return {
-    book, id: null, plan: null, follow: false, frame: 1, next: 0, yaw: 0, dirX: 0, dirZ: 0, mirrored: false, serial: 0,
+    book, id: null, plan: null, follow: false, frame: 1, next: 0, yaw: 0, dirX: 0, dirZ: 0, mirrored: false, serial: 0, charge: 0, wantCharge: 0,
     stamina: BENDING.stamina.max, rest: 9, cd, want: null, wantT: 0, wantX: 0, wantZ: 0, denied: null, deniedT: 9,
     frozen: 0, chill: 0, chillT: 0, grace: 0, safe: 0, stance: 'water', guard: -1, crisp: false, lowered: 9, open: 0,
   }
@@ -265,10 +268,12 @@ function lower(s: BendState): void {
 
 /**
  * A move's button went down. The press is kept for `BENDING.buffer` seconds and goes off as soon as it can.
- * (x, z) is the way the stick points (a world direction; 0, 0 = none), used by the Dodge and the Break-Free.
+ * (x, z) is the way the stick points (a world direction; 0, 0 = none), used by the Dodge and the Break-Free. `charge`:
+ * how long it was held first (hold-charge.ts), 0..1.
  */
-export function press(s: BendState, id: BendMoveId, x = 0, z = 0): void {
+export function press(s: BendState, id: BendMoveId, x = 0, z = 0, charge = 0): void {
   s.want = id
+  s.wantCharge = charge
   s.wantT = 0
   s.wantX = x
   s.wantZ = z
@@ -283,6 +288,7 @@ function begin(s: BendState, id: BendMoveId, yaw: number, next: BendPlan | null)
   s.id = id
   s.plan = next ?? s.book[id]
   s.follow = !!next
+  s.charge = next ? 0 : s.wantCharge
   s.frame = 1
   s.next = 0
   s.yaw = yaw

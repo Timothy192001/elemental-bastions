@@ -1,4 +1,5 @@
 // Throwing the elements from the wall (pure): where the reticle lies on the ground, how far it may, and the arc there.
+import { boostOf } from '../../../game/hold-charge.ts'
 import { FACTION_IDS, type FactionId } from '../../core/index.ts'
 import { type Lob, type Vec3, lobOver } from './ballistics.ts'
 import type { RampartSpace } from './rampartWalkway.ts'
@@ -36,6 +37,8 @@ export interface WallAbility extends HitEffects {
   /** waves: how far they run on from where they land, and how fast */
   roll?: number
   rollSpeed?: number
+  /** held before it was thrown: this many times as big (left out: 1) */
+  big?: number
 }
 
 type Own = Omit<WallAbility, 'faction'>
@@ -55,6 +58,18 @@ export const WALL_ABILITIES: Readonly<Record<FactionId, readonly [WallAbility, W
   gale: own('gale',
     { id: 'keen-crescent', name: 'Keen Crescent', kind: 'flat', speed: 42, gravity: 5, range: 38, radius: 1.8, damage: 32, cooldown: 1.1, windup: 0.18, knock: 3 },
     { id: 'downdraft', name: 'Downdraft', kind: 'wave', speed: 28, gravity: 10, range: 28, radius: 3.8, damage: 16, cooldown: 5.5, windup: 0.26, knock: 13, launch: 4, roll: 9, rollSpeed: 16 }),
+}
+
+/** A throw that was held and charged to `level` (0..1): wider, harder, further along the ground. At 0 the throw as it is. */
+export function chargedThrow(a: WallAbility, level: number): WallAbility {
+  if (level <= 0) return a
+  const { size, damage, push } = boostOf(a.faction, level)
+  return {
+    ...a, big: size, radius: a.radius * size, damage: a.damage * damage,
+    ...(a.knock ? { knock: a.knock * push } : null),
+    ...(a.launch ? { launch: a.launch * push } : null),
+    ...(a.roll ? { roll: a.roll * push } : null),
+  }
 }
 
 export const AIMING = {
@@ -167,7 +182,7 @@ export function aimFrom(space: RampartSpace, ability: WallAbility, feet: Vec3, r
 /** Cool-downs and the wind-up of the player's throws. */
 export class WallCaster {
   readonly ready: [number, number] = [0, 0]
-  private pending: { ability: WallAbility; t: number; left: number } | null = null
+  private pending: { ability: WallAbility; slot: 0 | 1; t: number; left: number } | null = null
   readonly faction: FactionId
 
   constructor(faction: FactionId) {
@@ -179,11 +194,17 @@ export class WallCaster {
     return this.pending?.ability ?? null
   }
 
-  start(slot: 0 | 1): boolean {
+  /** which of the two is under way */
+  get slot(): 0 | 1 | null {
+    return this.pending?.slot ?? null
+  }
+
+  /** `level`: how far it was charged (0..1). */
+  start(slot: 0 | 1, level = 0): boolean {
     if (this.pending || this.ready[slot] > 0) return false
-    const ability = WALL_ABILITIES[this.faction][slot]
+    const ability = chargedThrow(WALL_ABILITIES[this.faction][slot], level)
     this.ready[slot] = ability.cooldown
-    this.pending = { ability, t: ability.windup, left: ability.count ?? 1 }
+    this.pending = { ability, slot, t: ability.windup, left: ability.count ?? 1 }
     return true
   }
 
