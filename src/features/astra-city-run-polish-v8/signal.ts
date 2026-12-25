@@ -15,7 +15,7 @@ export class CitySignal {
     const ahead = p.vz * w.wantZ + p.vx * w.wantX
     const cross = p.vz * w.wantX - p.vx * w.wantZ
     // A small lead into a running turn. Never pick a side for a reversal.
-    const lead = v > 1 && want > .1 && ahead >= 0 ? .16 * cross / (v * want) : 0
+    const lead = v > 1 && want > .1 && ahead >= 0 ? .04 * cross / (v * want) : 0
     this.preview += (lead - this.preview) * (1 - Math.exp(-dt / .055))
     p.sprint = w.sprint && want > .1
     if (want < .05) {

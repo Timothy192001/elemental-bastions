@@ -129,8 +129,8 @@ for (const name of ['stone', 'earth', 'fire', 'air', 'water']) {
   for (const [gait, stick, sprint, elbows, swings, lean] of [
     ['walk', 0.3, false, [18, 36], [-22, 22], [1, 4]],
     ['brisk walk', 0.45, false, [18, 36], [-24, 24], [1, 4]],
-    ['jog', 1, false, [69, 86], [-42, 12], [3, 6]],
-    ['run', 1, true, [81, 96], [-56, 26], [5, 9]],
+    ['jog', 1, false, [67, 81], [-42, 12], [2, 5]],
+    ['run', 1, true, [76, 90], [-56, 26], [4, 7]],
   ] as const) {
     const h = new Hero(lib, true)
     for (let i = 0; i < 120; i++) h.go(stick, sprint)
@@ -164,7 +164,7 @@ for (const name of ['stone', 'earth', 'fire', 'air', 'water']) {
       within(a.map((x) => x.hand.x / leg), 0.2, 0.46, `${msg} hand beside the body`)
       within(a.map((x) => x.hand.y / leg), stick === 1 ? 0.06 : -0.06, 0.62, `${msg} hand height`)
       const [back, front] = span(a.map((x) => x.swing))
-      assert.ok(front - back > (stick === 1 ? 35 : 20), `${msg}: the arm really swings`)
+      assert.ok(front - back > (stick === 1 ? 30 : 18), `${msg}: the arm really swings`)
     }
     assert.ok(against > 0, `${msg}: arms go against the legs`)
     // One positive crossing per full stride, measured on the rendered knees.

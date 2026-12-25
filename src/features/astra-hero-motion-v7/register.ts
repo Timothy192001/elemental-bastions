@@ -11,7 +11,7 @@ import { MotionLayer } from './motion.ts'
 const layer = new MotionLayer()
 const plugin: FeaturePlugin = {
   id: 'astra-hero-motion-v7',
-  label: 'Fighter stride and combat posture',
+  label: 'Fighter combat posture',
   onModeChange() { layer.clear() },
   mount(ctx) {
     const drive = MotionDrive.prototype
@@ -59,17 +59,14 @@ const plugin: FeaturePlugin = {
     const finish: MotionBody['write'] = function (this: MotionBody, pose, loose) {
       if (live && this === target && state && pose === this.graph.pose) {
         if (!current) {
-          layer.apply(this, state, seconds, chargeElement(ctx.element), false, 1, 1, chargeNow.wall, true)
+          layer.apply(this, state, seconds, chargeElement(ctx.element), false, 1, chargeNow.wall)
         } else {
-          const p = current.place
-          const speed = Math.sqrt(p.vx * p.vx + p.vz * p.vz)
-          const forward = speed > .05 ? (p.vx * Math.sin(p.yaw) + p.vz * Math.cos(p.yaw)) / speed : 0
           const e = current.body.root.parent?.matrixWorld.elements
           const eye = ctx.camera.position
           const dx = e ? eye.x - e[12] : 0, dz = e ? eye.z - e[14] : 0
           const detail = 1 - ramp(dx * dx + dz * dz, 18 * 18, 42 * 42)
           const mine = current.body.root.parent?.parent?.id === hero
-          layer.apply(current.body, state, seconds, chargeElement(current.element), current.casting, forward,
+          layer.apply(current.body, state, seconds, chargeElement(current.element), current.casting,
             mine ? 1 : detail, mine ? chargeNow.match : undefined)
         }
       }

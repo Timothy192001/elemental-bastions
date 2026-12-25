@@ -65,7 +65,7 @@ function play(fps: number, active: boolean) {
     if ((i + 1) % (fps / 30) === 0) speeds.push(h.state.speed)
   }
   for (const off of clean.reverse()) off?.()
-  assert.ok(peak < .35 && opposition > .1, JSON.stringify({ peak, opposition }))
+  assert.ok(peak < .18 && opposition > .1, JSON.stringify({ peak, opposition }))
   return { speeds, slow, peak }
 }
 const before = play(60, false)
@@ -93,7 +93,7 @@ for (const sign of [-1, 1]) {
   h.walk.wantZ = 1
   for (let i = 0; i < 30; i++) {
     turn.step(1 / 60, h.walk, place)
-    assert.ok(turn.preview * sign > 0 && Math.abs(turn.preview) <= .16)
+    assert.ok(turn.preview * sign > 0 && Math.abs(turn.preview) <= .04)
     assert.equal(place.vz, 5)
   }
 }

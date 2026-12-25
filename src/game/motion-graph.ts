@@ -1342,6 +1342,9 @@ class Graph implements FullGraph {
     let sum = 0
     if (rest < 0.999) {
       const u = this.phase - this.pace * back
+      // Keep the slow walk intact. Trim clip travel before leg IK so planted feet stay put.
+      const speed = Math.sqrt(this.sx.x * this.sx.x + this.sz.x * this.sz.x)
+      const travel = 1 - 0.15 * ramp(speed, 0.85, 1.5)
       for (let i = 0; i < GAITS; i++) {
         if (w[i] < 0.004) continue
         const g = gaits[i]
@@ -1351,11 +1354,12 @@ class Graph implements FullGraph {
         sampleFeet(this.feetA, g.path, at)
         s.hips[1] += this.feetA[14] / leg
         // a leap cut short does not go as high
-        s.hips[1] = g.low + (s.hips[1] - g.low) * this.bounce
+        s.hips[1] = g.low + (s.hips[1] - g.low) * this.bounce * travel
+        s.hips[0] *= travel
         sum += w[i]
         if (s !== o) mixPose(o, o, s, w[i] / sum)
       }
-      carryStride(o, this.lib.rest, Math.sqrt(this.sx.x * this.sx.x + this.sz.x * this.sz.x), this.ahead, this.calm)
+      carryStride(o, this.lib.rest, speed, this.ahead, this.calm)
       this.swivel(o, this.hip.x - this.hip.v * back)
       // the arms and chest keep some of the fighting stance: a guard kept up sideways and backward
       const A = GRAPH.gait.arms
@@ -1479,7 +1483,8 @@ class Graph implements FullGraph {
     // (somebody who means to go round lies into the bend before it begins; how far round: + = to the left)
     const wide = v > 0.3 && Math.hypot(input.wishX, input.wishZ) > 0.3 ? wrap(Math.atan2(input.wishX, input.wishZ) - Math.atan2(ux, uz)) : 0
     const soon = Math.abs(wide) < 2 ? L.ahead * Math.sin(clamp(wide * 1.6, -Math.PI / 2, Math.PI / 2)) : 0
-    const side = softCap((across * A.side + soon) * ramp(v, 0.5, 3), A.sideMost)
+    // Leave room for the player layer to bank over the support foot.
+    const side = softCap((across * A.side + soon) * ramp(v, 0.5, 3), A.sideMost * (this.calm ? 0.3 : 0.75))
     // a jog sits up, a sprint lies into it (forward only), and a slope is leaned against
     to += posture(this.speed, clamp01(this.sprintW.x)) * Math.max(0, uz) * this.goW
     const e = 0.45

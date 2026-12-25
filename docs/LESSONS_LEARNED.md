@@ -62,3 +62,4 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: Check the last writer in each mode. The starter yard uses its own courtyard-earth shader and BaseHero applies CityWalk after the motion graph, so tests of the default floor and graph alone miss both.
 - 2026-12-25: features that wrap `Scene.prototype.onBeforeRender` and let go in another order than they came leave a dead hook, which then wraps itself (stack overflow, no city after a War Gate fight) -> never save your own hook as "what was there before", and test two visits in one page.
 - 2026-12-25: `SiegeMatch.collide` makes about 4 KB of garbage a call, so using it for a whole army each tick fills memory -> keep flat rock numbers of your own (`src/features/large-attack-armies/army.ts`).
+- Measure the final written bones with player layers mounted. Keep gait corrections in the graph and CityWalk so combat poses cannot add a second arm swing or trunk lean.

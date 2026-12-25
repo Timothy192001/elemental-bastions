@@ -33,11 +33,11 @@ export const CITY_GAIT = {
   /** at ease */
   stand: { middle: -1.1, swing: 0, elbow: 16, close: 0, ends: 0, out: 9.4, fore: 3.1, cross: 0 },
   /** loose pendulums, the elbow a little soft */
-  walk: { middle: 1.1, swing: 19.5, elbow: 19.5, close: 6.9, ends: 2.3, out: 10.8, fore: 3.1, cross: 0 },
+  walk: { middle: 1.1, swing: 16.5, elbow: 19.5, close: 6.9, ends: 2.3, out: 10.8, fore: 3.1, cross: 0 },
   /** compact: the elbow stays bent and the hand goes from the hip to the ribs */
-  jog: { middle: -15, swing: 24, elbow: 78, close: 5, ends: 0, out: 18, fore: 4, cross: 5 },
+  jog: { middle: -12, swing: 22, elbow: 74, close: 5, ends: 0, out: 18, fore: 4, cross: 5 },
   /** a sprinter's drive from the shoulder */
-  run: { middle: -17, swing: 38, elbow: 90, close: 4, ends: 0, out: 18, fore: 5, cross: 9 },
+  run: { middle: -13, swing: 28, elbow: 84, close: 4, ends: 0, out: 18, fore: 5, cross: 9 },
   /** m/s between which each comes in: the library's legs change from one to the next there too */
   walkAt: [0.14, 0.85],
   jogAt: [1.78, 3.75],
@@ -47,7 +47,7 @@ export const CITY_GAIT = {
   /** the knees' lead (leg lengths) at which an arm is most of the way there; a longer stride does not throw it further */
   lead: 0.51,
   /** degrees the chest goes further ahead than the library has it, and how much of that the head takes back */
-  lean: { jog: 3, run: 3, level: 0.8 },
+  lean: { jog: 1.5, run: 1, level: 0.8 },
   /** the library has the arms again while it does more than carry the body (a cast, a fall ...); s to hand over */
   states: /^(idle|loco|start|stop|pivot|land)$/,
   fade: 0.15,
@@ -202,14 +202,10 @@ export class CityWalk {
     turnBone(p, BONE.spine1, 1, 0, 0, lean * 0.6)
     turnBone(p, BONE.spine2, 1, 0, 0, lean * 0.4)
     turnBone(p, BONE.neck, 1, 0, 0, -lean * L.level)
-    // Let the shoulder follow the opposite thigh, keeping the gaze on course.
     const P = placeJoints(JOINTS, p, rest, BONE.calfR + 1).pos
     const lead = (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg
     // The arms trail a foot plant slightly, filtering abrupt IK corrections.
     this.lead += (lead - this.lead) * (1 - Math.exp(-dt / 0.025))
-    const twist = -Math.tanh(this.lead) * (0.038 - 0.025 * m.run) * w * m.move
-    turnBone(p, BONE.spine2, 0, 1, 0, twist)
-    turnBone(p, BONE.neck, 0, 1, 0, -twist)
     poseArms(p, rest, m, w, this.lead)
     // (`loose`: these elbows are bent as they should be; the floor for the clips' stiff ones is not to close them further)
     body.write(p, graph.loose + (1 - graph.loose) * w)
