@@ -85,17 +85,13 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   const alone = await over()
   say('and without the guide for new players', alone.top && alone.in && !alone.hits.length && !(await page.locator('.ebgd-hint').isVisible()), JSON.stringify(alone))
   await shot('button-later')
-  // a victory in a real match, on this base
-  await page.evaluate(() => { window.__bastions.closeCity() })
-  await page.waitForFunction(() => window.squads() === null)
+  // two victories for this base
   await page.evaluate(async () => {
     const m = await import('/src/features/garrison-squad-banner/store.ts')
     const r = await import('/src/features/garrison-squad-banner/rules.ts')
     m.changeSquads((s) => r.addWin(r.addWin(s)))
-    window.__bastions.openCity()
   })
-  await page.waitForFunction(() => window.__bastions.cityInfo()?.ready && window.squads(), null, { polling: 200 })
-  await page.evaluate(() => window.__bastions.cityHold(true))
+  await enter()
   await run(0.1, true)
   say('two victories, and the button says what is new', (await info()).wins === 2 && await page.locator('.ebqb-open b').isVisible())
   const lies2 = await over()

@@ -9,7 +9,7 @@ const CSS = `
 .ebqb-open{position:absolute;z-index:2;left:max(10px,env(safe-area-inset-left));top:max(168px + env(safe-area-inset-top,0px),var(--ebcx-row,64px) + 52px);display:flex;align-items:center;gap:8px;padding:4px 14px}
 .ebqb-open::before{content:"";width:12px;height:14px;background:currentColor;clip-path:polygon(0 0,50% 12%,100% 0,100% 55%,50% 100%,0 55%)}
 .ebqb-open b{min-width:18px;box-sizing:border-box;padding:2px 5px;border-radius:9px;background:#f1ce88;color:#21180c;font-size:12px;line-height:14px;text-align:center}
-:is(.ebct-building,.ebct-defend,.ebcs-touring,.ebdm-on) .ebqb-open,.ebct-root:has(.ebct-veil:not(.gone)) .ebqb-open,.ebcu-on .ebqb-open{display:none!important}
+:is(.ebct-building,.ebct-defend,.ebcs-touring,.ebdm-on) .ebqb-open,.ebct-root:has(.ebct-veil:not(.gone)) .ebqb-open,:is(.ebcu-on,.ebem-on,.ebsn-on,.eblr-on) .ebqb-open{display:none!important}
 /* while a squad is dressed, nothing of the walk is in the picture */
 .ebqb-on>:not(canvas):not(.ebqb-layer){visibility:hidden!important}
 .ebqb-layer{position:absolute;inset:0;z-index:4;touch-action:none}
