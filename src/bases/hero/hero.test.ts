@@ -103,10 +103,10 @@ for (const name of fs.readdirSync(new URL('./', import.meta.url))) {
 }
 assert.ok(BANNED.test('a water bender') && !BANNED.test('Quarry Robe'))
 
-// ---- natural human city walk arm kinematics (relaxed idle, opposite-phase walk swing, clean sprint)
+// ---- natural human city walk arm kinematics (relaxed idle, opposite-phase walk swing; jog and run: walk.test.ts)
 const armDirs = new Float64Array(12)
 // Idle: arms hang nearly straight down with soft ~16 deg elbow bend, clear of torso (no chicken-wing flare)
-naturalArms(armDirs, 0, 0, 0)
+naturalArms(armDirs, 0, { move: 0, jog: 0, run: 0 })
 const idleUpperPitchL = Math.atan2(armDirs[2], -armDirs[1]) * (180 / Math.PI)
 const idleOutL = Math.atan2(armDirs[0], Math.hypot(armDirs[1], armDirs[2])) * (180 / Math.PI)
 const idleElbowL = Math.acos(Math.max(-1, Math.min(1, armDirs[0] * armDirs[3] + armDirs[1] * armDirs[4] + armDirs[2] * armDirs[5]))) * (180 / Math.PI)
@@ -115,7 +115,7 @@ assert.ok(idleOutL >= 7 && idleOutL <= 14, `idle arm clears robe without flaring
 assert.ok(idleElbowL >= 12 && idleElbowL <= 24, `idle elbow has soft natural curve (${idleElbowL})`)
 
 // Walk with right leg leading (+lead): left arm swings forward (+), right arm swings back (-), relaxed elbow
-naturalArms(armDirs, 0.35, 1, 0)
+naturalArms(armDirs, 0.35, { move: 1, jog: 0, run: 0 })
 const walkSwingL = Math.atan2(armDirs[2], -armDirs[1]) * (180 / Math.PI)
 const walkSwingR = Math.atan2(armDirs[8], -armDirs[7]) * (180 / Math.PI)
 const walkOutL = Math.atan2(armDirs[0], Math.hypot(armDirs[1], armDirs[2])) * (180 / Math.PI)
@@ -127,7 +127,6 @@ assert.ok(walkElbowL >= 16 && walkElbowL <= 36, `walk elbow stays relaxed (${wal
 
 // CityWalk starts at idle weight 0
 const cw = new CityWalk()
-assert.equal(cw.moveWeight, 0)
-assert.equal(cw.sprintWeight, 0)
+assert.deepEqual(cw.mix, { move: 0, jog: 0, run: 0 })
 
 console.log('base hero: ok')

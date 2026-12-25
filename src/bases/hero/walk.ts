@@ -1,208 +1,196 @@
-// Natural human idle, walk, and sprint locomotion for a hero at home in their base (pure math over MotionBody).
-// Keeps normal walking in the base on the real walk clip with relaxed, forward-and-back pendulum arms and grounded
-// feet, instead of triggering the combat jog clip and rigid bent-back arms at standard base movement speed.
+// The arms of a hero at home in their base: walk, jog and run (pure math over MotionBody).
+//
+// Legs, hips and trunk are the motion library's (motion-graph.ts): its stride clock, its walk, jog and sprint clips and its
+// planted feet already fit the speed. This layer is the only one that has a say about the arms. It swings them against the
+// legs that are really shown, and builds shoulder and elbow afresh each frame from the way the arm should hang: the elbow
+// is a hinge that faces ahead. Nothing of the clip's own arm is kept, so no roll of it can add up with ours.
 
-import { CALM_CLIP } from '../../game/calm-stance.ts'
 import type { CaptainState } from '../../game/captain.ts'
 import type { MotionBody } from '../../game/motion-body.ts'
-import { samplePose } from '../../game/motion-clip.ts'
-import { clamp, quatBetween, quatCopy, quatInvMul, quatMix, quatMul, ramp } from '../../game/motion-math.ts'
-import { copyPose, makeJoints, makePose, mixPose, placeJoints, turnBone, type Pose } from '../../game/motion-pose.ts'
-import { BONE, FINGER_START, PARENT, type RigRest } from '../../game/motion-rig.ts'
+import { quatBetween, quatCopy, quatInvMul, quatMix, quatMul, quatTurn, ramp, smooth, springTo, type Spring } from '../../game/motion-math.ts'
+import { makeJoints, placeJoints, turnBone, type Pose } from '../../game/motion-pose.ts'
+import { BONE, PARENT, type RigRest } from '../../game/motion-rig.ts'
 
 const DEG = Math.PI / 180
 
-const IDLE = makePose()
-const WALK = makePose()
-const JOG = makePose()
-const OUT = makePose()
-const JOINTS = makeJoints()
-const Q = new Float32Array(12)
-const ARMS = new Float64Array(12)
-
-/** Smoothstep between a and b, clamped to [0, 1]. */
-function smooth(x: number, a: number, b: number): number {
-  const t = ramp(x, a, b)
-  return t * t * (3 - 2 * t)
+/** How an arm goes in one gait (degrees). */
+export interface ArmSwing {
+  /** the upper arm's middle, + = ahead of hanging, and how far it goes to either side of it */
+  middle: number
+  swing: number
+  /** the elbow half way, how much further it closes in front (and opens behind), and a little more at both ends */
+  elbow: number
+  close: number
+  ends: number
+  /** the upper arm and the forearm out from the side; the forearm comes in by `cross` in front and goes out by it behind,
+   *  round the robe */
+  out: number
+  fore: number
+  cross: number
 }
 
-/** Unit vector in figure space (+X = left, +Y = up, +Z = forward) from lateral x and sagittal pitch (+ = forward). */
-function segmentDir(out: Float64Array, i: number, x: number, pitch: number): void {
-  const k = 1 / Math.sqrt(1 + x * x)
-  out[i] = x * k
-  out[i + 1] = -Math.cos(pitch) * k
-  out[i + 2] = Math.sin(pitch) * k
+export const CITY_GAIT = {
+  /** at ease */
+  stand: { middle: -1.1, swing: 0, elbow: 16, close: 0, ends: 0, out: 9.4, fore: 3.1, cross: 0 },
+  /** loose pendulums, the elbow a little soft */
+  walk: { middle: 1.1, swing: 19.5, elbow: 19.5, close: 6.9, ends: 2.3, out: 10.8, fore: 3.1, cross: 0 },
+  /** compact: the elbow stays bent and the hand goes from the hip to the ribs */
+  jog: { middle: -15, swing: 24, elbow: 77, close: 5, ends: 0, out: 17, fore: 3, cross: 6 },
+  /** a sprinter's drive from the shoulder */
+  run: { middle: -17, swing: 38, elbow: 90, close: 4, ends: 0, out: 17.5, fore: 5, cross: 9 },
+  /** m/s between which each comes in: the library's legs change from one to the next there too */
+  walkAt: [0.14, 0.85],
+  jogAt: [1.75, 3.1],
+  runAt: [4.1, 5.05],
+  /** arms take this long to go over from one gait to another (s): on a dead stop they come down, they do not drop */
+  ease: 0.42,
+  /** the knees' lead (leg lengths) at which an arm is most of the way there; a longer stride does not throw it further */
+  lead: 0.42,
+  /** degrees the chest goes further ahead than the library has it, and how much of that the head takes back */
+  lean: { jog: 2, run: 1.5, level: 0.8 },
+  /** the library has the arms again while it does more than carry the body (a cast, a fall ...); s to hand over */
+  states: /^(idle|loco|start|stop|pivot|land)$/,
+  fade: 0.15,
+} as const satisfies Record<string, unknown>
+
+/** How much of each gait there is: `move` 0 = standing; of the moving part, `jog` and `run` (the rest walks). */
+export interface GaitMix { move: number; jog: number; run: number }
+
+export function gaitMix(speed: number, out: GaitMix = { move: 0, jog: 0, run: 0 }): GaitMix {
+  const G = CITY_GAIT
+  out.move = ramp(speed, G.walkAt[0], G.walkAt[1])
+  out.run = ramp(speed, G.runAt[0], G.runAt[1])
+  out.jog = ramp(speed, G.jogAt[0], G.jogAt[1]) * (1 - out.run)
+  return out
 }
 
-/** Aim a bone toward a desired figure-space direction in ARMS[i..i+2], keeping axial twist natural. */
-function aimSegment(p: Pose, bone: number, end: number, i: number, w: number): void {
-  const { pos, turn } = JOINTS
-  const a = bone * 3
-  const b = end * 3
-  quatBetween(Q, 0, pos[b] - pos[a], pos[b + 1] - pos[a + 1], pos[b + 2] - pos[a + 2], ARMS[i], ARMS[i + 1], ARMS[i + 2])
-  quatMul(Q, 4, Q, 0, turn, bone * 4)
-  quatInvMul(Q, 8, turn, PARENT[bone] * 4, Q, 4)
-  quatMix(p.rot, bone * 4, p.rot, bone * 4, Q, 8, w)
-  quatMul(turn, bone * 4, turn, PARENT[bone] * 4, p.rot, bone * 4)
+const NOW: ArmSwing = { ...CITY_GAIT.stand }
+const KEYS = Object.keys(NOW) as (keyof ArmSwing)[]
+
+/** The mix's own arm. */
+export function armSwing(m: GaitMix, out: ArmSwing = NOW): ArmSwing {
+  const { stand, walk, jog, run } = CITY_GAIT
+  for (const k of KEYS) out[k] = stand[k] * (1 - m.move) + (walk[k] * (1 - m.jog - m.run) + jog[k] * m.jog + run[k] * m.run) * m.move
+  return out
+}
+
+/** Unit vector in figure space (+X = left, +Y = up, +Z = ahead): `side` degrees to the left, `ahead` degrees ahead of hanging. */
+function segmentDir(o: Float64Array, i: number, side: number, ahead: number): void {
+  const c = Math.cos(side * DEG)
+  o[i] = Math.sin(side * DEG)
+  o[i + 1] = -Math.cos(ahead * DEG) * c
+  o[i + 2] = Math.sin(ahead * DEG) * c
 }
 
 /**
- * Natural human arm kinematics for idle, walk, and sprint.
- * - Idle: arms hang relaxed beside the hips with a soft ~16 deg elbow curve and clear robe gap.
- * - Walk: balanced opposite-phase pendulum swing (-18 deg back to +20 deg forward), relaxed 18-32 deg elbow flex,
- *   arms staying close and natural beside the body (never flared out or pinned behind the ribs).
- * - Sprint: fuller athletic swing and deeper ~55-65 deg runner elbow flex, still cleanly aligned.
+ * Where the arms go: left upper arm, left forearm, right upper arm, right forearm (unit vectors in figure space).
+ * `lead`: how far the right knee is ahead of the left one (leg lengths); each arm goes with the other side's leg.
  */
-export function naturalArms(out: Float64Array, lead: number, moveW: number, sprintW: number): void {
-  // Opposite-phase pendulum swing driven by right calf lead over left (in leg lengths).
-  const swingAmp = (0.34 + 0.22 * sprintW) * moveW
-  const rawSwing = swingAmp * Math.tanh(lead / 0.42)
-  const lateralUpper = 0.165 + 0.025 * moveW + 0.02 * sprintW
-  const lateralFore = 0.055 - 0.03 * sprintW
-
+export function naturalArms(out: Float64Array, lead: number, m: GaitMix): void {
+  const a = armSwing(m)
+  const s = Math.tanh(lead / CITY_GAIT.lead)
   for (let i = 0; i < 12; i += 6) {
     const side = i === 0 ? 1 : -1
-    // Left arm swings forward when right leg leads (+lead); right arm opposes.
-    const armSwing = rawSwing * side
-    const bias = (-0.02 * (1 - moveW)) + (0.02 * moveW) - (0.08 * sprintW)
-    const upperPitch = armSwing + bias
-
-    // Soft natural elbow flex: slightly straighter on backswing, gently flexed on forward swing.
-    const norm = swingAmp > 1e-4 ? armSwing / swingAmp : 0
-    const walkFlex = 0.34 + 0.16 * Math.max(0, norm) - 0.08 * Math.max(0, -norm)
-    const idleFlex = 0.28
-    const sprintFlex = 1.02 + 0.14 * Math.max(0, norm)
-    const elbowFlex = idleFlex * (1 - moveW) + (walkFlex * (1 - sprintW) + sprintFlex * sprintW) * moveW
-
-    segmentDir(out, i, lateralUpper * side, upperPitch)
-    segmentDir(out, i + 3, lateralFore * side, upperPitch + elbowFlex)
+    const n = s * side
+    const upper = a.middle + a.swing * n
+    segmentDir(out, i, a.out * side, upper)
+    segmentDir(out, i + 3, (a.fore - a.cross * n) * side, upper + a.elbow + a.close * n + a.ends * n * n)
   }
 }
 
-/** Shape one city-hero pose for upright human posture, grounded legs, and relaxed natural arms. */
-export function shapeCityPose(
-  p: Pose,
-  rest: RigRest,
-  moveW: number,
-  sprintW: number,
-  turnRate: number,
-  lookYaw: number,
-  time: number,
-): void {
-  const P = placeJoints(JOINTS, p, rest, BONE.ballR + 1).pos
+const JOINTS = makeJoints()
+const ARMS = new Float64Array(12)
+const Q = new Float32Array(16)
+const LIMBS = [[BONE.armL, BONE.foreL, BONE.handL, 0], [BONE.armR, BONE.foreR, BONE.handR, 6]] as const
 
-  // 1. Natural upright trunk posture: ~0.5 deg idle, ~2.5 deg walk, ~6 deg sprint.
-  const neck = BONE.neck * 3
-  const hip = BONE.pelvis * 3
-  const pitch = Math.atan2(P[neck + 2] - P[hip + 2], P[neck + 1] - P[hip + 1])
-  const targetLean = (0.5 + 2.1 * moveW + 3.4 * sprintW) * DEG
-  const lift = (pitch - targetLean) * 0.92
-  turnBone(p, BONE.pelvis, 1, 0, 0, -lift)
-  turnBone(p, BONE.thighL, 1, 0, 0, lift)
-  turnBone(p, BONE.thighR, 1, 0, 0, lift)
-  turnBone(p, BONE.neck, 1, 0, 0, lift * 0.85)
-
-  // 2. Subtle natural breathing at rest, gentle bank into turns, and relaxed head look.
-  const breath = Math.sin(time * 1.7) * 0.011 * (1 - 0.5 * moveW)
-  turnBone(p, BONE.spine2, 1, 0, 0, -breath)
-  turnBone(p, BONE.spine3, 1, 0, 0, -breath * 0.7)
-
-  const bank = clamp(-turnRate * 0.016 * moveW, -3.5 * DEG, 3.5 * DEG)
-  if (Math.abs(bank) > 1e-4) {
-    turnBone(p, BONE.spine1, 0, 0, 1, bank * 0.55)
-    turnBone(p, BONE.spine2, 0, 0, 1, bank * 0.45)
-  }
-
-  const headTurn = clamp(lookYaw * 0.32, -0.35, 0.35)
-  if (Math.abs(headTurn) > 1e-4) {
-    turnBone(p, BONE.neck, 0, 1, 0, headTurn * 0.45)
-    turnBone(p, BONE.head, 0, 1, 0, headTurn * 0.55)
-  }
-
-  // 3. Keep knees cleanly separated inside the robe while keeping boot soles level.
-  if (moveW > 0.01) {
-    const spread = 0.032 * moveW
-    turnBone(p, BONE.thighL, 0, 0, 1, spread)
-    turnBone(p, BONE.footL, 0, 0, 1, -spread)
-    turnBone(p, BONE.thighR, 0, 0, 1, -spread)
-    turnBone(p, BONE.footR, 0, 0, 1, spread)
-  }
-
-  // 4. Natural human arm swing in exact opposite phase to the legs.
-  const lead = (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / (rest.leg || 1)
-  naturalArms(ARMS, lead, moveW, sprintW)
-  placeJoints(JOINTS, p, rest, FINGER_START)
-  aimSegment(p, BONE.armL, BONE.foreL, 0, 1)
-  aimSegment(p, BONE.armR, BONE.foreR, 6, 1)
-  placeJoints(JOINTS, p, rest, FINGER_START)
-  aimSegment(p, BONE.foreL, BONE.handL, 3, 1)
-  aimSegment(p, BONE.foreR, BONE.handR, 9, 1)
-
-  // Keep wrists neutrally aligned with the forearm (palms naturally facing the body).
-  quatCopy(p.rot, BONE.handL * 4, rest.turn, BONE.handL * 4)
-  quatCopy(p.rot, BONE.handR * 4, rest.turn, BONE.handR * 4)
+/** The turn that brings a bone's own y onto `y` and its x as near to `x` as that leaves (Shepperd's way; `y` of unit length). */
+function frameTurn(o: Float32Array, i: number, yx: number, yy: number, yz: number, x0: number, x1: number, x2: number): void {
+  const d = x0 * yx + x1 * yy + x2 * yz
+  let xx = x0 - d * yx
+  let xy = x1 - d * yy
+  let xz = x2 - d * yz
+  const l = Math.hypot(xx, xy, xz) || 1
+  xx /= l
+  xy /= l
+  xz /= l
+  const zx = xy * yz - xz * yy
+  const zy = xz * yx - xx * yz
+  const zz = xx * yy - xy * yx
+  const w = 1 + xx + yy + zz
+  const a = 1 + xx - yy - zz
+  const b = 1 - xx + yy - zz
+  const c = 1 - xx - yy + zz
+  if (w >= a && w >= b && w >= c) put(o, i, yz - zy, zx - xz, xy - yx, w)
+  else if (a >= b && a >= c) put(o, i, a, yx + xy, zx + xz, yz - zy)
+  else if (b >= c) put(o, i, yx + xy, b, zy + yz, zx - xz)
+  else put(o, i, zx + xz, zy + yz, c, xy - yx)
+}
+function put(o: Float32Array, i: number, x: number, y: number, z: number, w: number): void {
+  const k = 1 / Math.hypot(x, y, z, w)
+  o[i] = x * k
+  o[i + 1] = y * k
+  o[i + 2] = z * k
+  o[i + 3] = w * k
 }
 
-/** Smooth per-hero city locomotion state: normal human idle, walk, and sprint. */
+/** An elbow this straight (its sine) has no plane of its own yet: its hinge faces ahead, as a hanging arm's does. */
+const STRAIGHT = 0.35
+
+/** Puts the arms of `naturalArms` on a pose, by `w` (0..1). Shoulders, elbows and wrists only. */
+export function poseArms(p: Pose, rest: RigRest, m: GaitMix, w = 1): void {
+  const { pos, turn } = placeJoints(JOINTS, p, rest, BONE.armR + 1)
+  naturalArms(ARMS, (pos[BONE.calfR * 3 + 2] - pos[BONE.calfL * 3 + 2]) / (rest.leg || 1), m)
+  for (const [arm, fore, hand, i] of LIMBS) {
+    const [ux, uy, uz, fx, fy, fz] = ARMS.subarray(i, i + 6)
+    // the upper arm: along `u`, rolled so that the elbow's hinge (the bone's own x) stands square to the arm's plane
+    frameTurn(Q, 0, ux, uy, uz, uy * fz - uz * fy - STRAIGHT, uz * fx - ux * fz, ux * fy - uy * fx)
+    // the forearm: as it rests on that upper arm, bent the short way onto `f`
+    quatMul(Q, 4, Q, 0, rest.turn, fore * 4)
+    const h = hand * 3
+    quatTurn(Q, 8, Q, 4, rest.offset[h], rest.offset[h + 1], rest.offset[h + 2])
+    quatBetween(Q, 12, Q[8], Q[9], Q[10], fx, fy, fz)
+    quatMul(Q, 4, Q, 12, Q, 4)
+    // from the figure's space into each bone's own; the palm goes on along the forearm
+    quatInvMul(Q, 8, turn, PARENT[arm] * 4, Q, 0)
+    quatInvMul(Q, 4, Q, 0, Q, 4)
+    quatMix(p.rot, arm * 4, p.rot, arm * 4, Q, 8, w)
+    quatMix(p.rot, fore * 4, p.rot, fore * 4, Q, 4, w)
+    quatCopy(Q, 8, rest.turn, hand * 4)
+    quatMix(p.rot, hand * 4, p.rot, hand * 4, Q, 8, w)
+  }
+}
+
+const GAITS = ['move', 'jog', 'run'] as const
+
+/** The gait layer of one hero: call it once a frame after the library has posed the body. */
 export class CityWalk {
-  private speed = 0
-  private turn = 0
-  private look = 0
-  private phase = 0
-  private time = 0
+  /** what is shown now */
+  readonly mix: GaitMix = { move: 0, jog: 0, run: 0 }
+  private readonly want: GaitMix = { move: 0, jog: 0, run: 0 }
+  private readonly eased: Record<keyof GaitMix, Spring> = { move: { x: 0, v: 0 }, jog: { x: 0, v: 0 }, run: { x: 0, v: 0 } }
+  private fade = 1
 
-  /** Current smoothed locomotion weights (for inspection & tests). */
-  get moveWeight(): number {
-    return smooth(this.speed, 0.14, 0.85)
-  }
-
-  get sprintWeight(): number {
-    return smooth(this.speed, 4.35, 5.45)
-  }
-
-  /** Apply clean human city gait over the motion body when the hero is calmly walking in their base. */
+  /** True when the pose was changed (and written again). */
   update(dt: number, body: MotionBody, state: CaptainState): boolean {
-    if (!state.calm || !state.grounded || !state.alive || state.downT >= 0 || state.flying || state.sliding) return false
-    const step = Math.min(0.05, dt)
-    if (!(step > 0)) return false
-
-    this.time += step
-    const kSpeed = 1 - Math.exp(-12 * step)
-    const kTurn = 1 - Math.exp(-8 * step)
-    const kLook = 1 - Math.exp(-7 * step)
-    this.speed += (Math.max(0, state.speed) - this.speed) * kSpeed
-    this.turn += (clamp(state.turnRate, -4, 4) - this.turn) * kTurn
-    this.look += (clamp(state.lookYaw, -0.75, 0.75) - this.look) * kLook
-
-    const moveW = this.moveWeight
-    const sprintW = this.sprintWeight
-
-    if (moveW > 0.002) {
-      // Natural walking cadence: ~1.05 Hz at stroll, ~1.35 Hz at brisk base walk (3.9 m/s), ~1.68 Hz at sprint.
-      const hz = 0.80 + 0.142 * Math.min(this.speed, 4.6) + 0.22 * sprintW
-      this.phase = (this.phase + step * hz) % 1
-    }
-
-    const idleClip = (body.lib.named(CALM_CLIP) ?? body.lib.get('idle.earth')).clip
-    const walkClip = body.lib.get('walk.f').clip
-    const idleT = idleClip.duration > 0 ? this.time % idleClip.duration : 0
-    samplePose(IDLE, idleClip, idleT)
-
-    if (moveW <= 0.002) {
-      copyPose(OUT, IDLE)
-    } else {
-      samplePose(WALK, walkClip, this.phase * walkClip.duration)
-      if (sprintW > 0.002) {
-        const jogClip = body.lib.get('jog.f').clip
-        samplePose(JOG, jogClip, this.phase * jogClip.duration)
-        mixPose(WALK, WALK, JOG, sprintW * 0.42)
-      }
-      mixPose(OUT, IDLE, WALK, moveW)
-    }
-
-    shapeCityPose(OUT, body.rest, moveW, sprintW, this.turn, this.look, this.time)
-    copyPose(body.graph.pose, OUT)
-    body.write(OUT, 1 - sprintW)
+    if (!(dt > 0)) return false
+    const { graph, rest } = body
+    // (the shares are eased and not the speed: the gaits lie close together, a braking runner is through them in a moment)
+    const m = this.mix
+    gaitMix(state.speed, this.want)
+    for (const k of GAITS) m[k] = springTo(this.eased[k], this.want[k], CITY_GAIT.ease, dt)
+    const mine = !!state.calm && state.grounded && state.alive && state.downT < 0 && !state.flying && !state.sliding && CITY_GAIT.states.test(graph.state)
+    this.fade = mine ? Math.min(1, this.fade + dt / CITY_GAIT.fade) : Math.max(0, this.fade - dt / CITY_GAIT.fade)
+    const w = smooth(this.fade)
+    if (w <= 0) return false
+    const p = graph.pose
+    const L = CITY_GAIT.lean
+    const lean = (L.jog * m.jog + L.run * m.run) * DEG * w
+    turnBone(p, BONE.spine1, 1, 0, 0, lean * 0.6)
+    turnBone(p, BONE.spine2, 1, 0, 0, lean * 0.4)
+    turnBone(p, BONE.neck, 1, 0, 0, -lean * L.level)
+    poseArms(p, rest, m, w)
+    // (`loose`: these elbows are bent as they should be; the floor for the clips' stiff ones is not to close them further)
+    body.write(p, graph.loose + (1 - graph.loose) * w)
     return true
   }
 }

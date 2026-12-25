@@ -30,6 +30,10 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: two `onBeforeCompile` materials with the same function text share one program, and one of them gets the wrong look -> give each its own `customProgramCacheKey`.
 - 2026-12-24: triangles without area, once lit, are white-hot squares under the bloom -> drop them when building geometry (`solidOnly` in `src/game/bending-crag.ts`).
 
+## Bodies in motion
+
+- 2026-12-25: the base hero was posed twice a frame, and the second writer had no gait of its own past a walk: at speed the arms were half a pendulum and half a pump, on whatever roll the clips' arms had left -> one writer a limb (legs and trunk the library's, arms `src/bases/hero/walk.ts`), shoulder and elbow built afresh from a hinge, never turned on from a clip's (`src/bases/hero/walk.test.ts`).
+
 ## Random numbers
 
 - 2026-12-24: an extra draw from a shared random stream moves everything placed after it -> a new kind of thing gets a seeded stream of its own (`bloomRand` in `src/game/nature.ts`).
