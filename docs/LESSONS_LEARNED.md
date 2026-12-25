@@ -51,4 +51,5 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: two files in `src` that both `declare global { ... lab }` break the typecheck -> set `window.lab` with a cast.
 - 2026-12-24: wrist clearance alone missed the fingers at the sash and high heels lifting the robe -> sample both hands and the bent legs over full strides after arm easing (`src/art/astra-3d/locomotion.test.ts`).
 - 2026-12-25: Check the last writer in each mode. The starter yard uses its own courtyard-earth shader and BaseHero applies CityWalk after the motion graph, so tests of the default floor and graph alone miss both.
+- 2026-12-25: features that wrap `Scene.prototype.onBeforeRender` and let go in another order than they came leave a dead hook, which then wraps itself (stack overflow, no city after a War Gate fight) -> never save your own hook as "what was there before", and test two visits in one page.
 - 2026-12-25: `SiegeMatch.collide` makes about 4 KB of garbage a call, so using it for a whole army each tick fills memory -> keep flat rock numbers of your own (`src/features/large-attack-armies/army.ts`).

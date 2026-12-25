@@ -258,3 +258,6 @@ for (const f of FACTION_IDS) {
 assert.deepEqual(FACTION_IDS.map((f) => FACTION_NAMES[f]).sort(), ['Flame', 'Gale', 'Stone', 'Tide'])
 assert.equal(ORDER.length, 4)
 console.log('stage 2: ok')
+
+// (stone and housing are in this profile; what earns and spends them is a feature, and its test runs from here)
+await import('../../../features/one-player-loop-rewards/one-player-loop-rewards.test.ts')
