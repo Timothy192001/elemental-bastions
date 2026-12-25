@@ -353,7 +353,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): { dispose(): void
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         // bright grains and trodden soil are a little smoother than the shade between them
-        roughnessFactor = clamp(roughnessFactor + 0.06 - gGrain * 0.55 - gDirtW * (1.0 - gRockW) * 0.05, 0.6, 1.0);
+        roughnessFactor = clamp(roughnessFactor + 0.03 - gGrain * 0.42 - gDirtW * (1.0 - gRockW) * 0.07, 0.68, 1.0);
         ${court ? COURT_ROUGH : ''}` +
           '\nroughnessFactor = mix(roughnessFactor, 0.52, gWetW * (1.0 - gRockW));\nroughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, uWet);\nroughnessFactor = mix(roughnessFactor, 0.12, gPuddle);',
       )
