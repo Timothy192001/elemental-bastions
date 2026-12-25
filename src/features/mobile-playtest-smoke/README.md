@@ -35,7 +35,7 @@ file a player can read.
 
 ## Known
 
-- **Every visit to the walkable base leaves 70 to 95 MB behind** (heap and buffers, measured on Low), about 70 of them
+- **Every visit to the walkable base leaves 70 to 100 MB behind** (heap and buffers, measured on Low), about 70 of them
   with all plugins taken away too. `Game.skyUniforms.uNoise` is a texture the game and the city share. It is never freed, so each city
   renderer's own `dispose` listener stays on it and holds that renderer, its canvas, the city's page layer, and through
   the layer's click listener the whole closed city. The playtest prints it as `KNOWN` and fails above

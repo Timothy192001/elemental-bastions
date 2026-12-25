@@ -16,7 +16,7 @@ export const LIMITS = {
   draws: { city: 290, duel: 100, team: 190, siege: 155 },
   /** what one more lap from the base and back may leave behind (MB, heap and buffers, after a clean-up) */
   lapMemory: 12,
-  /** ... but one in and out of the walkable base leaves 70 to 95 since before this playtest (README.md, "Known").
+  /** ... but one in and out of the walkable base leaves 70 to 100 since before this playtest (README.md, "Known").
    *  A worse one fails; when it is mended, take this out. */
   cityLapKnown: 125,
   /** WebGL contexts at rest: a browser takes the oldest away past 8 on some phones */
