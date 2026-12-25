@@ -6,8 +6,8 @@ import { shortNumber } from '../../bases/ui/progress-hud/index.ts'
 import { buildWing, changeWords, holdings, wingCost } from './rules.ts'
 import { changeProfile, type Report } from './save.ts'
 
-/** How long the report stays (ms). */
-const STAYS = 9000
+/** How long the report stays (drawn seconds). */
+const STAYS = 9
 
 const CSS = `
 .ebhr-card{position:fixed;z-index:60;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 56px);transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:min(440px,calc(100vw - 24px));padding:9px 16px 10px;
@@ -48,6 +48,7 @@ export function standing(p: Profile, f: Report['faction']): string {
 }
 
 let hide: (() => void) | null = null
+let step: ((dt: number) => void) | null = null
 
 /** The report, below whatever bar is at the top of the page. */
 export function showReport(r: Report, p: Profile, under: Element | null): void {
@@ -59,17 +60,23 @@ export function showReport(r: Report, p: Profile, under: Element | null): void {
   if (bottom > 0 && bottom < innerHeight / 2) card.style.top = `${Math.round(bottom + 8)}px`
   card.append(make('b', '', r.title), make('strong', '', changeWords(r.gained).join(' · ')), make('span', '', `Your base now: ${standing(p, r.faction)}`))
   document.body.append(card)
-  const fade = setTimeout(() => card.classList.add('gone'), STAYS - 400)
-  const out = setTimeout(() => hide?.(), STAYS)
+  let left = STAYS
+  step = (dt) => {
+    left -= dt
+    if (left < 0.4) card.classList.add('gone')
+    if (left <= 0) hide?.()
+  }
   hide = () => {
-    clearTimeout(fade)
-    clearTimeout(out)
+    step = null
     card.remove()
     hide = null
   }
 }
 
 export const hideReport = (): void => hide?.()
+
+/** Every frame: it goes by itself, by what has been drawn (the city's first pictures can take seconds on a phone). */
+export const stepReport = (dt: number): void => step?.(dt)
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h8v7H3zM13 13h8v7h-8zM8 5h8v8H8z"/></svg>'
 

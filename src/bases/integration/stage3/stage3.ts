@@ -22,6 +22,7 @@ import { stacksOf } from '../../siege/defense/lanes/index.ts'
 import { TRAPS } from '../../siege/defense/traps/index.ts'
 import { createSiegeHud, type SiegeHud } from '../../siege/hud/index.ts'
 import { soldierLook, yukaSteering, type YukaLib } from '../../siege/squads/index.ts'
+import { followersOf, type Followers } from './followers.ts'
 import { FACE, FROM_BASE, TO_BASE, fixedCircles, type Circle } from './ground.ts'
 import { HudView, objective } from './hud-view.ts'
 import { SiegeMatch } from './match.ts'
@@ -114,6 +115,7 @@ export class Stage3 {
   private hud!: SiegeHud
   private sound!: SiegeAudio
   private cut: SiegeCutscene | null = null
+  private followers: Followers[] = []
   private readonly h: Stage3Host
   private readonly hudView: HudView
   private readonly fixed: Circle[]
@@ -180,6 +182,7 @@ export class Stage3 {
       keysFree: () => h.keysFree(),
     })
     this.hud.show(false)
+    this.followers = followersOf(m)
     this.walkUp()
   }
 
@@ -196,7 +199,7 @@ export class Stage3 {
     // (a defender watches the enemy come: somebody else walks at their head)
     const lead = this.side === 'attacker' ? hero : { x: 0, z: f.camp.maxZ + 8, yaw: 0, mv: { vx: 0, vz: 0 } }
     this.leader = this.side === 'attacker' ? null : lead
-    const army = m.figures().filter((q) => q.side === 'attacker' && q.key > 0).map((q) => ({ x: q.x, z: q.z }))
+    const army = [m.figures(), ...this.followers.map((q) => q.figures)].flat().filter((q) => q.side === 'attacker' && q.key > 0).map((q) => ({ x: q.x, z: q.z }))
     const end = { x: 0, z: this.side === 'attacker' ? hero.z : lead.z }
     this.cut = new SiegeCutscene({
       scene: h.scene, camera: h.camera, crowd: h.crowd, hero: lead, faction: m.o.attacker, baseName: this.baseName,
@@ -248,6 +251,7 @@ export class Stage3 {
     }
     const was = m.phase
     m.step(dt)
+    for (const f of this.followers) f.step(dt)
     if (m.phase !== was) this.turn(p)
     this.heat = Math.max(0, this.heat - dt * 0.25)
     for (const e of m.events) this.hear(e)
@@ -323,6 +327,11 @@ export class Stage3 {
       this.figure(f, dt)
       if (f.alive) shadow(f.x, f.z, f.scale, f.lift)
     }
+    // (in the walk-up they march with the rest of its army)
+    if (!this.cut) for (const q of this.followers) for (const f of q.figures) {
+      this.figure(f, dt)
+      if (f.alive) shadow(f.x, f.z, f.scale, f.lift)
+    }
     if (!playing) this.slowed = false
     if (this.hud.shown !== (playing && !this.cut)) this.hud.show(playing && !this.cut)
     if (this.hud.shown) this.hud.update(this.hudView.update(m))
@@ -347,7 +356,13 @@ export class Stage3 {
     if (dt > 0 && pace > 0.6) this.strides.set(f.key, (stride += gaitCycles(pace, dt, dur)))
     const idle = this.time + (Math.abs(f.key) % 97) * 0.37
     if (f.soldier) soldierLook(f.soldier, stride, idle, s)
-    else Object.assign(s, { downT: -1, sinceStagger: 99, staggerLen: 0, stride, idle })
+    else {
+      s.downT = -1
+      s.sinceStagger = 99
+      s.staggerLen = 0
+      s.stride = stride
+      s.idle = idle
+    }
     s.alive = f.alive
     s.deadT = f.deadT
     s.hitT = f.hitT
@@ -503,7 +518,7 @@ export class Stage3 {
       traps: m.traps.traps.map((t) => ({ kind: t.kind, x: t.x, z: t.z, phase: t.phase })),
       squads: [...m.bands.values()].map((b) => ({ id: b.id, side: b.q.side, n: b.q.members.length, x: +b.proxy.x.toFixed(1), z: +b.proxy.z.toFixed(1), task: m.commander.orders.get(b.id)?.task ?? null, shield: b.march.up, pool: Math.round(b.pool), channel: b.channel })),
       inner: m.inner && { zones: m.inner.zones.map((z) => ({ id: z.id, taken: z.taken, progress: +z.progress.toFixed(2) })), core: m.inner.core.hp, units: m.inner.units.filter((u) => u.soldiers).map((u) => ({ id: u.id, side: u.side, n: u.soldiers, x: -u.x, z: -u.z })) },
-      result: m.result, world: this.world.info(), kills: this.kills,
+      result: m.result, world: this.world.info(), kills: this.kills, followers: this.followers.map((f) => f.info?.() ?? { figures: f.figures.length }),
     }
   }
 }

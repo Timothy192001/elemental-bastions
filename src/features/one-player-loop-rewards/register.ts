@@ -5,7 +5,7 @@ import { city } from '../../bases/integration/city-details/index.ts'
 import { stage2 } from '../../bases/integration/stage2/index.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
 import { Loop } from './loop.ts'
-import { BaseParts, addStyles, hideReport, showReport } from './page.ts'
+import { BaseParts, addStyles, hideReport, showReport, stepReport } from './page.ts'
 import { keepReport, loadReport } from './save.ts'
 import { WayBack } from './way-back.ts'
 
@@ -25,7 +25,7 @@ function arrived(ctx: FeatureContext, raid: CityDefense | null): Element | null 
     const screen = document.querySelector('.ebst-root:not([hidden])')
     return screen && !document.querySelector('.ebag-root:not([hidden]),.ebwg-root:not([hidden]),.ebtr-root:not([hidden]),.ebbs-root:not([hidden])') ? screen.querySelector('.ebst-top') : false
   }
-  return ctx.mode === 'city' && !raid && !!city.info()?.ready && document.querySelector('.ebct-root .ebct-top')
+  return ctx.mode === 'city' && !raid && !!city.info()?.ready && !document.querySelector('.ebct-root .ebct-veil') && document.querySelector('.ebct-root .ebct-top')
 }
 
 function look(ctx: FeatureContext, raid: CityDefense | null): void {
@@ -67,6 +67,7 @@ const plugin: FeaturePlugin = {
       covered = !covered
       hideReport()
     }
+    stepReport(dt)
     if ((beat += dt) < LOOK) return
     beat = 0
     look(ctx, raid)
