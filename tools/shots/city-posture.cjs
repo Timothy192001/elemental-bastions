@@ -1,6 +1,6 @@
 // How the hero walks in the walkable city (npm run dev first): trunk, arms and soles, measured on the drawn body over
 // standing, walking (a gentle stick, 1.2 m/s), running (W), sprinting and stopping. PASS / FAIL.
-// (the arms of a run are motion-gait.ts's compact ones, elbows at 80-100 degrees)
+// (the arms are walk.ts's: elbows about 70-85 degrees at a jog, 85-95 at a sprint)
 // env: PORT (47321), FACTIONS (stone,tide,flame,gale), OUT=<folder> (side views), RAW=1 (every sample)
 const { chromium } = require('playwright')
 const fs = require('fs')
@@ -96,7 +96,7 @@ const r1 = (x) => Math.round(x * 10) / 10
     await page.evaluate(() => { window.__stick = 0.48 })
     check('walk', await run('walk', [], 5, 1.5, SPOT), [1, 4], 5, [22, 52], [-40, 22])
     await page.evaluate(() => { window.__stick = 0 })
-    check('run', await run('run', ['KeyW'], 4, 1.2, SPOT), [2, 6], 7, [80, 100], [-56, 26])
+    check('run', await run('run', ['KeyW'], 4, 1.2, SPOT), [2, 6], 7, [68, 87], [-56, 26])
     check('sprint', await run('sprint', ['ShiftLeft', 'KeyW'], 4, 1.2, SPOT), [4, 8], 8, [80, 100], [-56, 36])
     check('stop', await run('stop', [], 1.5, 0), [-1, 5], 8, [14, 100], [-56, 36])
     await page.close()
