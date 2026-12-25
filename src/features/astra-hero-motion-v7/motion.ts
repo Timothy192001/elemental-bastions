@@ -102,7 +102,8 @@ export class MotionLayer {
     let roll = (s.hitSide === 'left' ? 1 : s.hitSide === 'right' ? -1 : 0) * recoil * .095
     const open = f.open * (hold + .7 * wind + .45 * strike) + recoil * .065
 
-    const walking = !held && !casting && !s.blocking && !s.staggered && !s.stunned &&
+    // CityWalk already solved shoulders and trunk from knee lead. Only combat may overlay that pose.
+    const walking = !city && !held && !casting && !s.blocking && !s.staggered && !s.stunned &&
       recoil < .04 && strike < .02 && CITY_GAIT.states.test(g.state)
     const speed = a[i + SPEED] += ((walking ? clamp(s.speed, 0, 9) : 0) - a[i + SPEED]) * k
     const m = gaitMix(speed, this.mix)
@@ -118,7 +119,7 @@ export class MotionLayer {
       pitch += m.move * (.016 + .028 * m.jog + .055 * m.run) * forward
       yaw -= m.move * a[i + LEAD] * (.05 + .055 * m.run)
       roll -= m.move * a[i + LOAD] * (.028 - .012 * m.run)
-      arms = m.move * detail * ramp(forward, .25, .9) * (city ? .32 : .42 + .32 * m.run)
+      arms = m.move * detail * ramp(forward, .25, .9) * (.42 + .32 * m.run)
     }
     const ease = strike > .1 || recoil > .1 ? snap : k
     pitch = a[i + PITCH] += (clamp(pitch, -.13, .14) * detail - a[i + PITCH]) * ease

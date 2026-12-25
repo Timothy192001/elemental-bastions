@@ -32,10 +32,12 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
   // Shorten the heel recovery under the robe before foot locking. Only spend
   // clearance the swinging foot has above the ground, preserving its pitch.
   if (calm) {
+    // Allow more trailing knee flexion as the stride opens, still limited by sole clearance.
+    const recovery = 0.45 + 0.12 * ramp(speed, 1.8, 5.1)
     for (const { calf, foot, ball, hem } of legs) {
       const angle = Math.atan2(P[calf * 3 + 2] - P[foot * 3 + 2], P[calf * 3 + 1] - P[foot * 3 + 1])
       const room = Math.min(P[foot * 3 + 1] - rest.ankle, P[ball * 3 + 1] - rest.ball)
-      const lower = Math.min(Math.max(0, angle - 0.45) * 0.76, Math.max(0, room - 0.02) / (rest.leg * 0.55))
+      const lower = Math.min(Math.max(0, angle - recovery) * 0.76, Math.max(0, room - 0.02) / (rest.leg * 0.55))
       // Keep each knee on its own side of the rear seam, with soles level.
       const spread = calf === BONE.calfL ? 0.055 : -0.055
       turnBone(p, PARENT[calf], 0, 0, 1, spread)
@@ -111,21 +113,26 @@ export function clearSleeves(p: Pose, rest: RigRest, moving = 0): void {
     const reach = Math.abs(P[(arm + 2) * 3 + 2] - P[BONE.pelvis * 3 + 2]) / rest.leg
     const wrist = Math.max(chest, hip) + rest.leg * (0.333 + 0.047 * moving - 0.033 * ramp(reach, 0.13, 0.32))
     let lateral = P[arm * 3] * side
+    let adjusted = false
     for (let k = 0; k < 2; k++) {
       const b = (arm + k) * 3
       const x = (P[b + 3] - P[b]) * side
       const y = P[b + 4] - P[b + 1]
       const z = P[b + 5] - P[b + 2]
-      const length = Math.hypot(x, y, z)
+      const yz = y * y + z * z
+      const length = Math.sqrt(x * x + yz)
       const edge = k ? wrist : chest + rest.leg * 0.296 + moving * (Math.max(0, hip - chest) + rest.leg * 0.039)
       const dx = Math.min(length * 0.55, Math.max(x, edge - lateral))
-      const scale = Math.sqrt(Math.max(0, length * length - dx * dx)) / (Math.hypot(y, z) || 1)
+      lateral += dx
+      // Keep an already clear segment unless its parent changed the local frame.
+      if (!adjusted && dx === x) continue
+      adjusted = true
+      const scale = Math.sqrt(Math.max(0, length * length - dx * dx)) / (Math.sqrt(yz) || 1)
       const at = i + k * 3
       arms[at] = dx * side
       arms[at + 1] = y * scale
       arms[at + 2] = z * scale
       aim(p, arm + k, arm + k + 1, at, 1)
-      lateral += dx
     }
     // The clip's wrist counter-rotation assumes the old inward forearm.
     // Let the palm follow its new line, keeping the animated fingers.

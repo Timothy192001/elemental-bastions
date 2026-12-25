@@ -3,6 +3,7 @@
 // and clips on the real walk, with the plugins that also touch a hero's stride switched on.
 import assert from 'node:assert/strict'
 import * as THREE from 'three'
+import motion from '../../features/astra-hero-motion-v7/register.ts'
 import breathing from '../../features/hero-breathing-micro-motion/register.ts'
 import polish from '../../features/hero-locomotion-polish/register.ts'
 import telegraph from '../../features/hero-combat-telegraph-poses/register.ts'
@@ -53,12 +54,17 @@ for (let v = 0; v <= RUN; v += 0.05)
   }
 
 // ---- on the drawn skeletons, plugins and all
-const ctx = { mode: 'city', phase: 'menu', player: () => null, hook: () => undefined } as unknown as FeatureContext
-const off = [breathing, polish, telegraph].map((p) => p.mount?.(ctx))
+const ctx = { scene: new THREE.Scene(), element: 'fire', mode: 'city', phase: 'menu', player: () => null, hook: () => undefined } as unknown as FeatureContext
+const off = [motion, breathing, telegraph, polish].map((p) => p.mount?.(ctx))
 
 const Q = new THREE.Quaternion()
 const P = new THREE.Quaternion()
 class Hero extends TestHero {
+  constructor(lib: ReturnType<typeof fighter>, calm: boolean) {
+    super(lib, calm)
+    this.holder.name = 'base-hero-flame'
+  }
+
   readonly gait = new CityWalk()
   private readonly was = new Map<string, THREE.Quaternion>()
   /** the most any arm joint turned in this frame (degrees) */
@@ -119,6 +125,7 @@ for (const name of ['stone', 'earth', 'fire', 'air', 'water']) {
   const lib = fighter(name)
   const { leg } = lib.rest
   const bob: number[] = []
+  let jogCadence = 0
   for (const [gait, stick, sprint, elbows, swings, lean] of [
     ['walk', 0.3, false, [18, 36], [-22, 22], [1, 4]],
     ['brisk walk', 0.45, false, [18, 36], [-24, 24], [1, 4]],
@@ -131,6 +138,8 @@ for (const name of ['stone', 'earth', 'fire', 'air', 'water']) {
     const leans: number[] = []
     const hips: number[] = []
     let against = 0
+    const crossings: number[] = []
+    let lastLead = 0
     for (let i = 0; i < 120; i++) {
       h.go(stick, sprint)
       assert.ok(h.jolt < 12, `${name} ${gait}: no arm flips (${h.jolt.toFixed(1)} degrees in a frame)`)
@@ -138,7 +147,10 @@ for (const name of ['stone', 'earth', 'fire', 'air', 'water']) {
       all.r.push(h.arm('r'))
       leans.push(h.lean())
       hips.push(h.at('pelvis', true).y)
-      against += (all.l[i].swing - all.r[i].swing) * (h.at('calf_r', true).z - h.at('calf_l', true).z)
+      const lead = h.at('calf_r', true).z - h.at('calf_l', true).z
+      against += (all.l[i].swing - all.r[i].swing) * lead
+      if (i && lastLead <= 0 && lead > 0) crossings.push(i - lead / (lead - lastLead))
+      lastLead = lead
       if (stick === 1) for (const a of [0, 1] as const) assert.ok(armDepth(h.drive.body.graph.pose, lib.rest, a) < 0.005, `${name} ${gait}: arm clear of the body`)
     }
     const msg = `${name} ${gait}`
@@ -155,6 +167,12 @@ for (const name of ['stone', 'earth', 'fire', 'air', 'water']) {
       assert.ok(front - back > (stick === 1 ? 35 : 20), `${msg}: the arm really swings`)
     }
     assert.ok(against > 0, `${msg}: arms go against the legs`)
+    // One positive crossing per full stride, measured on the rendered knees.
+    if (stick === 1) {
+      const cadence = 120 * 60 * (crossings.length - 1) / (crossings[crossings.length - 1] - crossings[0])
+      if (!sprint) jogCadence = cadence
+      assert.ok(cadence > 165 && cadence < 200 && (!sprint || cadence > jogCadence + 5), msg + ' cadence ' + cadence)
+    }
     within(leans, lean[0], lean[1], `${msg} lean`)
     const [low, high] = span(hips)
     bob.push(high - low)
@@ -188,6 +206,7 @@ for (const name of ['stone', 'earth', 'fire', 'air', 'water']) {
   // ---- the legs stay the library's: nothing here moves a boot
   const a = new Hero(lib, true)
   const b = new TestHero(lib, true)
+  b.holder.name = a.holder.name
   for (let i = 0; i < 150; i++) {
     a.go(1, i > 80)
     b.frame(1, 0, i > 80)
