@@ -41,8 +41,18 @@ export function castFireAir(w: BendWorld, b: BendBody, id: BendMoveId, mark: Ben
     return mark !== 'ride' && mark !== 'go' && mark !== 'gather' && mark !== 'plant' && mark !== 'lunge'
   }
   const n = +mark.slice(1) || 0
-  for (const a of acts) act(w, b, id, a, n, yaw, bodies)
+  const k = el === 'air' ? (w.open?.wide ?? 1) : 1
+  for (const a of acts) act(w, b, id, wider(a, k), n, yaw, bodies)
   return true
+}
+
+/** The act with every size of its blow `k` times as big; what a jump clears it then catches all the same. */
+export function wider(a: Act, k: number): Act {
+  if (k === 1 || a.do === 'shield' || a.do === 'drive') return a
+  if (a.do === 'arc') return { ...a, half: a.half * k, low: false }
+  if (a.do === 'wall') return { ...a, half: a.half * k }
+  if (a.do === 'ring') return { ...a, r: a.r * k, low: false }
+  return { ...a, r: a.r * k }
 }
 
 function act(w: BendWorld, b: BendBody, id: BendMoveId, a: Act, n: number, yaw: number, bodies: readonly BendBody[]): void {
