@@ -39,7 +39,11 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: two profiles taken minutes apart differed by half on the same build -> run the old and the new build side by side (`tools/shots/phone-profile.cjs`, `ROOT`), and trust counts before milliseconds.
 
 ## Bodies in motion
+- 2026-12-25: Sample the slow forward walk as well as the jog and sprint. A held elbow can push the shoulder back even after the extra swing is gone. Compare final bones and planted feet at 30 and 60 Hz.
 
+- 2026-12-25: A late foot-driven shoulder correction fought CityWalk. Mount v7 with the named hero root in the skeleton test and check cadence across clip changes.
+
+- 2026-12-25: For city gait checks, pass held stick intent through the walker as well as measuring root travel. Inferring release from speed alone makes a slow walk idle and a held turn brake.
 - 2026-12-25: the base hero was posed twice a frame, and the second writer had no gait of its own past a walk: at speed the arms were half a pendulum and half a pump, on whatever roll the clips' arms had left -> one writer a limb (legs and trunk the library's, arms `src/bases/hero/walk.ts`), shoulder and elbow built afresh from a hinge, never turned on from a clip's (`src/bases/hero/walk.test.ts`).
 - 2026-12-25: bots tuned for a crowd (every blow checks you, each attack on a timer of its own) stunned a lone player for a third to half of a Duel, and it read as "my moves do no damage" -> one on one the foe takes turns and the player's stun is short, never adds up and is followed by immunity (`src/game/duel-pace.ts`); measure stunned time and first hit over whole rounds.
 - 2026-12-25: a round that only moved fighters back to their marks kept their speed, height, shots and the old camera -> put a fighter back with everything it carries (`putOnMark`, `clearRound`) and cut the camera there.
@@ -59,3 +63,4 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: Check the last writer in each mode. The starter yard uses its own courtyard-earth shader and BaseHero applies CityWalk after the motion graph, so tests of the default floor and graph alone miss both.
 - 2026-12-25: features that wrap `Scene.prototype.onBeforeRender` and let go in another order than they came leave a dead hook, which then wraps itself (stack overflow, no city after a War Gate fight) -> never save your own hook as "what was there before", and test two visits in one page.
 - 2026-12-25: `SiegeMatch.collide` makes about 4 KB of garbage a call, so using it for a whole army each tick fills memory -> keep flat rock numbers of your own (`src/features/large-attack-armies/army.ts`).
+- Measure the final written bones with player layers mounted. Keep gait corrections in the graph and CityWalk so combat poses cannot add a second arm swing or trunk lean.

@@ -14,7 +14,7 @@
     "build": "vite build",
     "test:menu": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test src/hub/hub.test.ts src/shop/shop.test.ts",
     "preview": "vite preview --host 0.0.0.0 --port 47321 --strictPort",
-    "test:features": "vitest run",
+    "test:features": "vitest run && node --experimental-transform-types --disable-warning=ExperimentalWarning src/features/astra-city-run-polish-v8/amplitude.test.ts && node --experimental-transform-types --disable-warning=ExperimentalWarning src/features/astra-city-run-polish-v8/city.test.ts",
     "pretest": "npm run test:features && npm run test:character && npm run test:menu",
     "test:character": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/combat/hit-reactions/hit-reactions.test.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning src/character/secondary-motion/secondary-motion.test.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning src/character/stances/stances.test.ts && node --experimental-transform-types --disable-warning=ExperimentalWarning src/features/realistic-ai-characters/realistic-ai-characters.test.ts",
     "start": "node server.mjs",

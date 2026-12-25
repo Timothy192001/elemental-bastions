@@ -540,7 +540,7 @@ export const LEGS = {
   carried: 2.2,
   /** hips lowered so that both legs reach: at most (m; running), how quickly down and up (s), and the share of a leg
    *  that counts */
-  drop: { most: 0.17, run: 0.047, down: 0.062, up: 0.21, reach: 0.966 },
+  drop: { most: 0.17, run: 0.035, down: 0.09, up: 0.24, reach: 0.975 },
   /** at rest the hips follow the feet a little (share, at most m) and lean over the one that stands during a step (m) */
   follow: { share: 0.5, most: 0.06, step: 0.022, time: 0.26 },
   /** a running foot lower than this lies along the ground it is about to stand on (m) */

@@ -23,7 +23,7 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
   const hip = BONE.pelvis * 3
   const pitch = Math.atan2(P[neck + 2] - P[hip + 2], P[neck + 1] - P[hip + 1])
   // Straighten at the belt without pitching the legs or sending the eyes up.
-  const lift = strideLift(pitch) - (calm ? 0 : 0.017 * ramp(speed, 1.8, 7) * Math.max(0, forward))
+  const lift = strideLift(pitch)
   turnBone(p, BONE.pelvis, 1, 0, 0, -lift)
   turnBone(p, BONE.thighL, 1, 0, 0, lift)
   turnBone(p, BONE.thighR, 1, 0, 0, lift)
@@ -50,10 +50,12 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
   }
   // Follow the opposite knee on Trial 2's actual blended stride, including phase changes
   // on push-off. Preserve the sideways guard.
-  const run = (calm ? gaitWeight(speed) : ramp(speed, 0.45, 1.9)) * ramp(forward, 0.25, 0.9)
+  const run = (calm ? gaitWeight(speed) : ramp(speed, 0.1, 0.6)) * ramp(forward, 0.25, 0.9)
   if (run < 0.001) return
   const relax = calm ? 0.36 - 0.18 * ramp(speed, 3.9, 5.15) : 0
-  strideArms(arms, (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg, relax, calm ? 1 : ramp(speed, 1.45, 3.65))
+  // Keep some shoulder travel in reserve for a sprint, even once the elbows are up.
+  const drive = calm ? 1 : ramp(speed, 1.45, 3.9)
+  strideArms(arms, (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg, relax, drive, calm ? 1 : 0.65 + 0.23 * ramp(speed, 4, 9))
   placeJoints(joints, p, rest, FINGER_START)
   aim(p, BONE.armL, BONE.foreL, 0, run)
   aim(p, BONE.foreL, BONE.handL, 3, run)
@@ -65,14 +67,14 @@ const arms = new Float64Array(12)
 
 /** Unit directions for the upper and lower arms, left then right. Both animation
  * paths measure the right knee's lead over the left in leg lengths. */
-export function strideArms(out: Float64Array, lead: number, relax = 0, drive = 1): void {
-  const swing = (0.32 + 0.4 * drive) * lead / Math.hypot(lead, 0.55)
+export function strideArms(out: Float64Array, lead: number, relax = 0, drive = 1, reach = 1): void {
+  const swing = reach * (0.26 + 0.26 * drive) * lead / Math.hypot(lead, 0.55)
   for (let i = 0; i < 12; i += 6) {
     const side = i === 0 ? 1 : -1
     // Drive the elbow back past the ribs, closing it as the hand comes forward.
-    const a = swing * side - 0.09 - 0.24 * drive
+    const a = swing * side - 0.05 - 0.16 * drive
     direction(out, i, 0.16 * side, a)
-    direction(out, i + 3, (0.08 - 0.27 * drive) * side, a + 0.32 + (Math.PI / 2 - 0.32) * drive - relax + swing * side * 0.19)
+    direction(out, i + 3, (0.08 - 0.27 * drive) * side, a + 0.32 + (1.49 - 0.32) * drive - relax + swing * side * 0.12)
   }
 }
 
@@ -111,21 +113,26 @@ export function clearSleeves(p: Pose, rest: RigRest, moving = 0): void {
     const reach = Math.abs(P[(arm + 2) * 3 + 2] - P[BONE.pelvis * 3 + 2]) / rest.leg
     const wrist = Math.max(chest, hip) + rest.leg * (0.333 + 0.047 * moving - 0.033 * ramp(reach, 0.13, 0.32))
     let lateral = P[arm * 3] * side
+    let adjusted = false
     for (let k = 0; k < 2; k++) {
       const b = (arm + k) * 3
       const x = (P[b + 3] - P[b]) * side
       const y = P[b + 4] - P[b + 1]
       const z = P[b + 5] - P[b + 2]
-      const length = Math.hypot(x, y, z)
+      const yz = y * y + z * z
+      const length = Math.sqrt(x * x + yz)
       const edge = k ? wrist : chest + rest.leg * 0.296 + moving * (Math.max(0, hip - chest) + rest.leg * 0.039)
       const dx = Math.min(length * 0.55, Math.max(x, edge - lateral))
-      const scale = Math.sqrt(Math.max(0, length * length - dx * dx)) / (Math.hypot(y, z) || 1)
+      lateral += dx
+      // Keep an already clear segment unless its parent changed the local frame.
+      if (!adjusted && dx === x) continue
+      adjusted = true
+      const scale = Math.sqrt(Math.max(0, length * length - dx * dx)) / (Math.sqrt(yz) || 1)
       const at = i + k * 3
       arms[at] = dx * side
       arms[at + 1] = y * scale
       arms[at + 2] = z * scale
       aim(p, arm + k, arm + k + 1, at, 1)
-      lateral += dx
     }
     // The clip's wrist counter-rotation assumes the old inward forearm.
     // Let the palm follow its new line, keeping the animated fingers.

@@ -80,8 +80,7 @@ assert.deepEqual([MotionDrive.prototype.update, MotionDrive.prototype.reset, Cit
 
 const layer = new MotionLayer()
 const slots = layer.slots
-const mix = layer.mix
-assert.ok(slots.byteLength + layer.joints.pos.byteLength + layer.joints.turn.byteLength + 4 * 8 < 6000)
+assert.ok(slots.byteLength < 6000)
 const test = new TestHero(lib, false)
 test.frame(0)
 const { body } = test.drive
@@ -98,7 +97,7 @@ for (const el of ['flame', 'stone', 'gale', 'tide'] as const) {
   layer.clear()
   const tick = (casting = false, detail = 1) => {
     copyPose(pose, original)
-    layer.apply(body, s, dt, el, casting, 1, detail)
+    layer.apply(body, s, dt, el, casting, detail)
     for (const bone of [BONE.spine1, BONE.spine2, BONE.spine3, BONE.armL, BONE.armR])
       assert.ok(angle(bone) <= .161)
     for (const bone of [BONE.pelvis, BONE.thighL, BONE.thighR, BONE.footL, BONE.footR])
@@ -125,7 +124,6 @@ for (const el of ['flame', 'stone', 'gale', 'tide'] as const) {
 }
 assert.equal(peaks.size, 4)
 assert.equal(slots, layer.slots)
-assert.equal(mix, layer.mix)
 layer.clear()
 assert.ok(slots.every(x => x === 0))
 
@@ -161,7 +159,7 @@ function run(count: number) {
     drive.place.z += dt * s.speed
     input.vz = s.speed
     body.graph.update(dt, input, drive.place)
-    layer.apply(body, s, dt, "flame", false, 1, 1)
+    layer.apply(body, s, dt, "flame", false, 1)
   }
 }
 run(24000)

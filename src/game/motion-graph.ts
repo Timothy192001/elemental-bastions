@@ -146,6 +146,7 @@ export interface FullGraph extends MotionGraph {
   readonly legs: Legs
 }
 
+const SPINE = [BONE.spine1, BONE.spine2, BONE.spine3]
 const X = new Float32Array(16)
 /** the longest step the graph takes at once (s) */
 const LONG = 0.1
@@ -260,6 +261,7 @@ class Graph implements FullGraph {
   private share = 1
   // ---- laid on top
   private readonly knock = new Playing()
+  private readonly timed = [this.knock, this.land, this.apex, this.jump]
   private knockK = 0
   private readonly shX: Spring = { x: 0, v: 0 }
   private readonly shZ: Spring = { x: 0, v: 0 }
@@ -1103,7 +1105,7 @@ class Graph implements FullGraph {
   /** The gaits' weights for a speed in the figure's space. */
   private weigh(vx: number, vz: number, sprint: number, rest = true): void {
     const { w, gaits } = this
-    const v = Math.hypot(vx, vz)
+    const v = Math.sqrt(vx * vx + vz * vz)
     w.fill(0)
     this.still = rest ? 1 - ramp(v, 0.06, 0.55) : 0
     const a = ((Math.atan2(vx, vz) / (Math.PI / 2)) % 4 + 4) % 4
@@ -1174,8 +1176,8 @@ class Graph implements FullGraph {
         less += w[i] * Math.max(0, 1 - Math.max(own < 1 ? 1 - own : 0, this.duty * 2))
       }
     }
-    const stride = Math.hypot(x, z)
-    const foot = Math.hypot(fx, fz)
+    const stride = Math.sqrt(x * x + z * z)
+    const foot = Math.sqrt(fx * fx + fz * fz)
     if (stride < 0.05 || foot < 0.05 || pace <= 0) {
       this.pace = 0
       return
@@ -1183,15 +1185,19 @@ class Graph implements FullGraph {
     // turning over as often as the real speed and a person's legs ask for; the feet's reach makes up the rest
     const slow = G.slow * ramp(v, 0, 0.8)
     // A slightly quicker cadence keeps the city stride shorter at the same ground speed.
-    const often = (G.often[0] * (this.calm ? 1.1 : 1) * v) / (v + G.often[1])
-    this.pace = v < 0.02 ? 0 : clamp(v / stride + (often - v / stride) * G.often[2], slow * pace, G.fast * pace)
+    const cityJog = this.calm ? ramp(v, 1.8, 3.9) : 0
+    const often = (G.often[0] * (this.calm ? 1.1 - 0.03 * cityJog : 1) * v) / (v + G.often[1])
+    // The longer sprint clip otherwise slows the feet as the city jog accelerates.
+    // Keep the walk timing, then let ground speed set the shared clock before foot locking.
+    const timing = G.often[2] + (1 - G.often[2]) * cityJog
+    this.pace = v < 0.02 ? 0 : clamp(v / stride + (often - v / stride) * timing, slow * pace, G.fast * pace)
     this.phase += this.pace * h
     this.phase -= Math.floor(this.phase)
     this.bounce = air > 0.01 && this.pace > 0 ? clamp((G.bounce[0] * less) / (this.pace * air), G.bounce[1], 1) : 1
     const per = this.pace > 1e-3 ? 1 / (this.pace * foot) : 0
     let tx = input.vx * per
     let tz = input.vz * per
-    const l = Math.hypot(tx, tz)
+    const l = Math.sqrt(tx * tx + tz * tz)
     if (l > G.stretch) {
       tx *= G.stretch / l
       tz *= G.stretch / l
@@ -1211,7 +1217,7 @@ class Graph implements FullGraph {
     const side = way < 0 ? -1 : 1
     let to = this.hipBack ? -side * H.back * Math.sin(Math.min(Math.PI - off, Math.PI / 2)) : side * H.side * Math.sin(Math.min(off, Math.PI / 2))
     to *= this.moving ? ramp(v, 0.5, 3) : 0
-    const z = this.sz.x / (Math.hypot(this.sx.x, this.sz.x) || 1)
+    const z = this.sz.x / (Math.sqrt(this.sx.x * this.sx.x + this.sz.x * this.sz.x) || 1)
     this.ahead = z > 0 ? z * z : 0
     if (this.over.on && this.moving) {
       // counted from where the hips are now: a chest that swings right round must not send them the other way about
@@ -1236,7 +1242,7 @@ class Graph implements FullGraph {
       // (a body the game throws into the air has its height from there)
       this.lift = this.actKind === 'flung' ? 0 : X[1]
     } else this.lift = 0
-    for (const p of [this.knock, this.land, this.apex, this.jump])
+    for (const p of this.timed)
       if (p.on) {
         p.t += p.rate * h
         p.gone = p.rate * h
@@ -1336,6 +1342,9 @@ class Graph implements FullGraph {
     let sum = 0
     if (rest < 0.999) {
       const u = this.phase - this.pace * back
+      // Keep the slow walk intact. Trim clip travel before leg IK so planted feet stay put.
+      const speed = Math.sqrt(this.sx.x * this.sx.x + this.sz.x * this.sz.x)
+      const travel = 1 - 0.15 * ramp(speed, 0.85, 1.5) - 0.06 * ramp(speed, 6, 8)
       for (let i = 0; i < GAITS; i++) {
         if (w[i] < 0.004) continue
         const g = gaits[i]
@@ -1345,11 +1354,12 @@ class Graph implements FullGraph {
         sampleFeet(this.feetA, g.path, at)
         s.hips[1] += this.feetA[14] / leg
         // a leap cut short does not go as high
-        s.hips[1] = g.low + (s.hips[1] - g.low) * this.bounce
+        s.hips[1] = g.low + (s.hips[1] - g.low) * this.bounce * travel
+        s.hips[0] *= travel
         sum += w[i]
         if (s !== o) mixPose(o, o, s, w[i] / sum)
       }
-      carryStride(o, this.lib.rest, Math.hypot(this.sx.x, this.sz.x), this.ahead, this.calm)
+      carryStride(o, this.lib.rest, speed, this.ahead, this.calm)
       this.swivel(o, this.hip.x - this.hip.v * back)
       // the arms and chest keep some of the fighting stance: a guard kept up sideways and backward
       const A = GRAPH.gait.arms
@@ -1366,7 +1376,7 @@ class Graph implements FullGraph {
   private swivel(o: Pose, a: number): void {
     if (Math.abs(a) < 1e-3) return
     turnBone(o, BONE.pelvis, 0, 1, 0, a)
-    for (const b of [BONE.spine1, BONE.spine2, BONE.spine3]) turnBone(o, b, 0, 1, 0, -a / 3)
+    for (const b of SPINE) turnBone(o, b, 0, 1, 0, -a / 3)
     const c = Math.cos(a)
     const s = Math.sin(a)
     const x = o.hips[0]
@@ -1473,7 +1483,8 @@ class Graph implements FullGraph {
     // (somebody who means to go round lies into the bend before it begins; how far round: + = to the left)
     const wide = v > 0.3 && Math.hypot(input.wishX, input.wishZ) > 0.3 ? wrap(Math.atan2(input.wishX, input.wishZ) - Math.atan2(ux, uz)) : 0
     const soon = Math.abs(wide) < 2 ? L.ahead * Math.sin(clamp(wide * 1.6, -Math.PI / 2, Math.PI / 2)) : 0
-    const side = softCap((across * A.side + soon) * ramp(v, 0.5, 3), A.sideMost)
+    // Leave room for the player layer to bank over the support foot.
+    const side = softCap((across * A.side + soon) * ramp(v, 0.5, 3), A.sideMost * (this.calm ? 0.3 : 0.7 - 0.3 * ramp(v, 7, 9)))
     // a jog sits up, a sprint lies into it (forward only), and a slope is leaned against
     to += posture(this.speed, clamp01(this.sprintW.x)) * Math.max(0, uz) * this.goW
     const e = 0.45
@@ -1526,7 +1537,7 @@ class Graph implements FullGraph {
     const qz = this.shZ.x
     if (Math.abs(qx) + Math.abs(qz) > 1e-4) {
       const a = Math.hypot(qx, qz)
-      for (const b of [BONE.spine1, BONE.spine2, BONE.spine3]) turnBone(p, b, qz / a, 0, -qx / a, a * 0.42)
+      for (const b of SPINE) turnBone(p, b, qz / a, 0, -qx / a, a * 0.42)
       turnBone(p, BONE.armL, qz / a, 0, -qx / a, -a * 0.8)
       turnBone(p, BONE.armR, qz / a, 0, -qx / a, -a * 0.8)
       const { leg } = this.lib.rest
@@ -1560,14 +1571,19 @@ class Graph implements FullGraph {
 
   /** The arms of somebody at ease hang, standing and at a walk; everybody else's are held. */
   get loose(): number {
-    if (!this.calm || this.over.on || this.act.on || this.air || this.way.on) return 0
+    if (this.over.on || this.act.on || this.air || this.way.on) return 0
+    // A held elbow pushes the shoulder back as it closes. Let the forward walk swing freely.
+    if (!this.calm) {
+      const speed = Math.sqrt(this.sx.x * this.sx.x + this.sz.x * this.sz.x)
+      return this.goW * ramp(this.ahead, 0.6, 1) * ramp(speed, 3, 1.5)
+    }
     const rest = this.moving ? this.still : 1
     return (this.w[0] + this.w[1] + this.w[2] + this.w[3]) * (1 - rest) + rest
   }
 
   /** Tip the whole body over its feet: the hips go along, the chest goes further. */
   private tilt(p: Pose, x: number, z: number): void {
-    const a = Math.hypot(x, z)
+    const a = Math.sqrt(x * x + z * z)
     if (a < 1e-4) return
     turnBone(p, BONE.pelvis, z / a, 0, -x / a, a * 0.5)
     turnBone(p, BONE.spine1, z / a, 0, -x / a, a * 0.25)
@@ -1578,7 +1594,7 @@ class Graph implements FullGraph {
 
   /** Tip one bone toward the body's left (x) and forward (z). */
   private tip(p: Pose, bone: number, x: number, z: number, k: number): void {
-    const a = Math.hypot(x, z)
+    const a = Math.sqrt(x * x + z * z)
     if (a * k > 1e-5) turnBone(p, bone, z / a, 0, -x / a, a * k)
   }
 

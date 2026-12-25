@@ -47,11 +47,15 @@ export interface WalkerState {
   turnRate: number
   /** m/s really covered over the ground: walking at a wall is standing */
   speed: number
+  /** Requested ground velocity after wall sliding, before acceleration. */
+  wantX: number
+  wantZ: number
+  sprint: boolean
   mv: MoveState
 }
 
 export function makeWalkerState(x = 0, z = 0, yaw = 0): WalkerState {
-  return { x, z, yaw, turnRate: 0, speed: 0, mv: makeMoveState() }
+  return { x, z, yaw, turnRate: 0, speed: 0, wantX: 0, wantZ: 0, sprint: false, mv: makeMoveState() }
 }
 
 /** The stick as a wish over the ground, seen from the camera (length kept, at most 1). */
@@ -69,6 +73,8 @@ function tick(w: WalkerState, shapes: readonly Shape[], wantX: number, wantZ: nu
   let walls: Contact[] = touching(shapes, w.x, w.z, WALKER.radius)
   // ask only for what the walls leave: along one it runs as fast as the stick points along it
   const [goX, goZ] = slideAlong(wantX, wantZ, walls)
+  w.wantX = goX
+  w.wantZ = goZ
   intent.wantX = goX
   intent.wantZ = goZ
   intent.faceX = Math.sin(w.yaw)
@@ -90,6 +96,7 @@ export function stepWalker(w: WalkerState, input: WalkerInput, camYaw: number, s
   const time = Math.min(WALKER.frameMost, dt)
   if (!(time > 0)) return
   const [wx, wz] = stickToWorld(input.moveX, input.moveY, camYaw)
+  w.sprint = input.sprint
   const v = WALKER.speed * (input.sprint ? WALKER.sprint : 1)
   const n = Math.ceil(time / WALKER.step - 1e-6)
   const yaw = w.yaw
