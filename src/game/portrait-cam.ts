@@ -9,7 +9,7 @@ export const PORTRAIT = {
   full: 0.75,
   none: 1,
   /** further back (share), and a taller view (degrees; the width comes with it) */
-  back: 1.16,
+  back: 1.12,
   fov: 8,
   /** of the further step back in flight and at a sprint, this share: the taller view shows more already */
   zoom: 0.45,
@@ -18,7 +18,7 @@ export const PORTRAIT = {
   /** one on one: turned this much further off the line to the foe (radians), so the player does not cover them */
   turn: 0.14,
   /** the player's middle stands between these heights of the picture (0 = the middle line, 1 = its top, -1 its foot) */
-  low: -0.12,
+  low: -0.06,
   high: 0.16,
   /** height of that middle over their feet (m) */
   middle: 1,

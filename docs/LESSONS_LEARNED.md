@@ -23,12 +23,14 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: a button placed a fixed way up from the page's edge ends up under a row that has grown to two lines -> lay it out from its neighbour, not from the edge (#241, `tools/shots/menu-overlap.cjs`).
 - 2026-12-24: controls that were clear at 844x390 lay over each other at 390x844, and buttons added soon after did it again -> measure both, on every screen you touch (#249, `tools/visual-critic/`).
 - 2026-12-24: a panel's `keydown` listener left on after closing blocks walking -> capture phase while open, removed on close; try WASD after closing.
+- 2026-12-25: a drag read from pointer events alone dies when the browser takes it for a gesture of its own (`pointercancel` within the stick's dead zone: nobody walks), and one release that never comes makes every later thumb a look -> follow the finger's touch events too, hold `touchmove` back, and let a new first finger drop the old ones (`src/bases/walker/controls.ts`, `tools/shots/base-touch.cjs` with `GRAB=1` / `LOST=1`).
 
 ## Speed
 
 - 2026-12-24: anything that changes a shader's program key in a match (number of lights, shadows on or off, a new material) freezes phones -> keep lights in the scene at intensity 0, compile in the warm-up (`tools/shots/tier-switch.cjs` must count 0).
 - 2026-12-24: two `onBeforeCompile` materials with the same function text share one program, and one of them gets the wrong look -> give each its own `customProgramCacheKey`.
 - 2026-12-24: triangles without area, once lit, are white-hot squares under the bloom -> drop them when building geometry (`solidOnly` in `src/game/bending-crag.ts`).
+- 2026-12-25: using low red values to identify hair gave dark skin a hair highlight -> use the material identity for sheen (astra-visual-unity-v5/unity.test.ts).
 - 2026-12-25: `textContent` or `hidden` set anew every frame, even to what it was, works out the styles of the whole page again, for the stylesheets have some 45 `:has()` rules: 4-6 ms a frame on a phone -> write only what changed (`game.ts` `setText`, `setHidden`), and read the window's size from `sizeW` / `sizeH`, never `innerWidth` in a frame (it forces that work at once).
 - 2026-12-25: a feature that adds a light as a fight begins changes every lit material's shader, and each is built again as it is first seen -> on phones a scene keeps the lights it was warmed up with.
 - 2026-12-25: a material with two sides that is `transparent` is drawn twice and looked up twice a draw -> `forceSinglePass: true` on anything with `depthWrite: false`.
@@ -54,3 +56,4 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: two files in `src` that both `declare global { ... lab }` break the typecheck -> set `window.lab` with a cast.
 - 2026-12-24: wrist clearance alone missed the fingers at the sash and high heels lifting the robe -> sample both hands and the bent legs over full strides after arm easing (`src/art/astra-3d/locomotion.test.ts`).
 - 2026-12-25: Check the last writer in each mode. The starter yard uses its own courtyard-earth shader and BaseHero applies CityWalk after the motion graph, so tests of the default floor and graph alone miss both.
+- 2026-12-25: `SiegeMatch.collide` makes about 4 KB of garbage a call, so using it for a whole army each tick fills memory -> keep flat rock numbers of your own (`src/features/large-attack-armies/army.ts`).
