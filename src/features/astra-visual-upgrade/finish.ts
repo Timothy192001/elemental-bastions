@@ -46,7 +46,7 @@ export function finish(root: THREE.Object3D, faction: FactionId, surfaces: Surfa
     if (!(o instanceof THREE.Mesh)) return
     if (defense && o.name === 'wall-defense-gate' && o.parent) gates.push(o.parent)
     const m = o.material
-    if (!(m instanceof THREE.MeshStandardMaterial) || seen.has(m) || !o.geometry.attributes.uv) return
+    if (!(m instanceof THREE.MeshStandardMaterial) || m.userData.astraCity || seen.has(m) || !o.geometry.attributes.uv) return
     if (m.name === 'coat' && m.map && m instanceof THREE.MeshPhysicalMaterial) {
       seen.add(m)
       undo.push(wovenRobe(m, surfaces.weave(), faction))
