@@ -650,7 +650,7 @@ class Graph implements FullGraph {
     this.footing(h, input)
     this.legs.update(p, h, place, this.want)
     if (this.calm && !this.air && !this.act.on && !this.over.on && !input.guard && !input.crouch)
-      clearSleeves(p, this.lib.rest)
+      clearSleeves(p, this.lib.rest, this.goW)
     this.lead()
   }
 
@@ -1182,7 +1182,8 @@ class Graph implements FullGraph {
     }
     // turning over as often as the real speed and a person's legs ask for; the feet's reach makes up the rest
     const slow = G.slow * ramp(v, 0, 0.8)
-    const often = (G.often[0] * v) / (v + G.often[1])
+    // A slightly quicker cadence keeps the city stride shorter at the same ground speed.
+    const often = (G.often[0] * (this.calm ? 1.1 : 1) * v) / (v + G.often[1])
     this.pace = v < 0.02 ? 0 : clamp(v / stride + (often - v / stride) * G.often[2], slow * pace, G.fast * pace)
     this.phase += this.pace * h
     this.phase -= Math.floor(this.phase)
@@ -1348,7 +1349,7 @@ class Graph implements FullGraph {
         sum += w[i]
         if (s !== o) mixPose(o, o, s, w[i] / sum)
       }
-      carryStride(o, this.lib.rest, Math.hypot(this.sx.x, this.sz.x), this.ahead)
+      carryStride(o, this.lib.rest, Math.hypot(this.sx.x, this.sz.x), this.ahead, this.calm)
       this.swivel(o, this.hip.x - this.hip.v * back)
       // the arms and chest keep some of the fighting stance: a guard kept up sideways and backward
       const A = GRAPH.gait.arms
