@@ -8,10 +8,13 @@ import { FaceClock, NO_CUE, apart, type BodyState, type Cue } from './mood.ts'
 type Vertices = THREE.BufferAttribute | THREE.InterleavedBufferAttribute
 type Parts = unknown
 
-/** Which part each vertex is of, by the vertices: a level without its bracers (gear.ts, hero/parts.ts) has only them. */
-const marks = new WeakMap<Vertices, Parts>()
+/**
+ * Of a body's full detail, by its vertices: which part each vertex is of (a level without its bracers, gear.ts and
+ * hero/parts.ts, does not say) and all its triangles (the face is measured on these: a far level has too few round the eyes).
+ */
+const marks = new WeakMap<Vertices, { parts: Parts; index: THREE.BufferAttribute | null }>()
 export function rememberParts(full: THREE.BufferGeometry): void {
-  if (full.userData.parts) marks.set(full.getAttribute('position'), full.userData.parts)
+  if (full.userData.parts) marks.set(full.getAttribute('position'), { parts: full.userData.parts, index: full.index })
 }
 
 /** The shapes of a kind of fighter, worked out with the first of them. */
@@ -77,7 +80,8 @@ export class HeroFace {
       const mesh = o as THREE.SkinnedMesh
       if (!mesh.isSkinnedMesh || mesh.name === 'crowd' || !mesh.geometry.index) return
       const at = mesh.geometry.getAttribute('position')
-      const source = sourceOf(mesh.geometry, mesh.geometry.userData.parts ?? marks.get(at))
+      const full = marks.get(at)
+      const source = sourceOf(mesh.geometry, mesh.geometry.userData.parts ?? full?.parts, full?.index ?? mesh.geometry.index)
       if (source && mesh.geometry.getAttribute('normal')) meshes.push({ mesh, at, source })
     })
     const skin = meshes.find((m) => m.source.has('Skin'))

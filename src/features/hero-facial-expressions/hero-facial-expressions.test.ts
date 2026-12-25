@@ -11,7 +11,7 @@ import { sculptHero } from '../../game/hero-face.ts'
 import { reader, splitGlb } from '../../game/motion-glb.ts'
 import type { FeatureContext } from '../types.ts'
 import { CHANNELS, applyMorphs, buildMorphs, measureFace, restWeights, sourceOf, type Weights } from './face-shape.ts'
-import { HeroFace } from './hero-face.ts'
+import { HeroFace, rememberParts } from './hero-face.ts'
 import { FACE, FaceClock, MOOD, NO_CUE, type Mood } from './mood.ts'
 import plugin, { createHeroFacialExpressions } from './register.ts'
 
@@ -262,6 +262,22 @@ const shown = (root: THREE.Object3D): THREE.BufferGeometry[] => root.children.ma
   assert.ok(gone === 0 && mine.every((g) => !g.index && !g.getAttribute('uv')), 'what others draw with stays on the card')
   assert.ok(wet.clearcoat === dry.c && wet.clearcoatRoughness === dry.r)
   assert.equal(HeroFace.find(new THREE.Group()), null)
+
+  // met from far off, with hardly a triangle left round the eyes (as in a match): measured on the full detail all the same
+  const away = new THREE.Group()
+  for (const m of first.filter((x) => !x.name.startsWith('Hood'))) {
+    const full = m.geometry.clone()
+    full.userData = m.geometry.userData
+    const coarse = new THREE.BufferGeometry()
+    for (const name in full.attributes) coarse.setAttribute(name, full.attributes[name])
+    coarse.setIndex([0, 1, 2])
+    coarse.userData = full.userData
+    rememberParts(full)
+    away.add(Object.assign(new THREE.SkinnedMesh(coarse, m.material.clone()), { name: m.name }))
+  }
+  const farFace = HeroFace.find(away)
+  assert.ok(farFace && farFace.info.meshes === 4, 'a face at any level of detail')
+  farFace!.dispose()
 }
 
 // ---- the plugin
@@ -341,6 +357,15 @@ assert.ok(plugin.id === 'hero-facial-expressions' && plugin.label && plugin.moun
   const fight = { update() { foe.animator.update(DT, s); me.animator.update(DT, s) } }
   run(fight, 1)
   assert.ok(feature.faces.length === 1 && feature.faces[0].root === me.place.children[0] && feature.faces[0].clock.mood === 'focus')
+  // a light blow: only the health tells of it; a burn is none
+  g.player.hp = 0.99
+  run(fight, 0.1)
+  assert.equal(feature.faces[0].clock.mood, 'focus')
+  g.player.hp = 0.95
+  run(fight, 0.1)
+  assert.equal(feature.faces[0].clock.mood, 'flinch')
+  run(fight, 1)
+  assert.equal(feature.faces[0].clock.mood, 'focus')
   g.victory = true
   run(fight, 1)
   assert.equal(feature.faces[0].clock.mood, 'smirk')

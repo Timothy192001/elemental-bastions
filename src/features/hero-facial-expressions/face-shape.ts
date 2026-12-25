@@ -452,11 +452,11 @@ export function applyMorphs(morphs: Morphs, w: Readonly<Weights>, base: Float32A
   }
 }
 
-/** A geometry as this file reads one; null when nothing of a face is in it. `parts`: `BodyParts` of body-parts.ts. */
-export function sourceOf(g: THREE.BufferGeometry, parts: unknown): FaceSource | null {
+/** A geometry as this file reads one; null when nothing of a face is in it. `parts`: `BodyParts` of body-parts.ts; `index`: the triangles of full detail. */
+export function sourceOf(g: THREE.BufferGeometry, parts: unknown, index = g.index): FaceSource | null {
   const p = parts as { names: readonly string[]; of: ArrayLike<number> } | undefined
   const position = g.getAttribute('position')
-  if (!p || !g.index || !position || p.of.length !== position.count || !p.names) return null
+  if (!p || !index || !position || p.of.length !== position.count || !p.names) return null
   const there = new Set<string>()
   const at = new Float32Array(position.count * 3)
   for (let i = 0; i < position.count; i++) {
@@ -466,5 +466,5 @@ export function sourceOf(g: THREE.BufferGeometry, parts: unknown): FaceSource | 
     there.add(p.names[p.of[i]])
   }
   if (!FACE_PARTS.some((n) => there.has(n))) return null
-  return { position: at, index: g.index.array, part: (i) => p.names[p.of[i]], has: (n) => there.has(n) }
+  return { position: at, index: index.array, part: (i) => p.names[p.of[i]], has: (n) => there.has(n) }
 }

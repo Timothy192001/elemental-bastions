@@ -99,7 +99,8 @@ export class FaceClock {
     if (!(dt > 0)) return w
     // (a body that has just come to somebody shows none of their old blows)
     const hits = s.hits + cue.blows
-    const fresh = this.hits !== null && hits > this.hits
+    // (nor is one that is told of twice two)
+    const fresh = this.hits !== null && hits > this.hits && !(this.struck < FACE.flinch / 2)
     this.hits = hits
     this.struck = fresh ? 0 : this.struck + dt
     const acting = s.comboStep >= 0 || s.blocking || s.charging || !!s.cast || !!s.bend

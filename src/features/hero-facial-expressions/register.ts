@@ -16,6 +16,8 @@ const FAR = 2
 /** How near the player's place a fighter's body stands to be theirs, and how far off it is another's (m). */
 const NEAR = 0.6
 const LOST = 4
+/** The share of their health a fighter loses at once for it to be a blow (and not a burn eating away at them). */
+const BLOW = 0.015
 /** s between two looks at how the fight goes */
 const LOOK = 0.2
 
@@ -46,6 +48,8 @@ export function createHeroFacialExpressions(): FeaturePlugin & { readonly faces:
   const city: Cue = { ...NO_CUE }
   const match: Cue = { ...NO_CUE }
   let health = 1
+  /** the player's in a match; null: not seen yet */
+  let hp: number | null = null
   let look = 0
   let seed = 1
   const at = new THREE.Vector3()
@@ -179,7 +183,10 @@ export function createHeroFacialExpressions(): FeaturePlugin & { readonly faces:
       if (p) {
         place.x = p.x
         place.z = p.z
-      }
+        // (combat/hit-reactions keeps light blows from `CaptainState.hits` while a body is posed)
+        if (hp !== null && hp - p.hp > p.maxHp * BLOW) match.blows++
+        hp = p.hp
+      } else hp = null
       if (lone && !ctx.paused && (lone.idle += dt) > 2) alone()
       if ((look -= dt) > 0) return
       look = LOOK
@@ -187,6 +194,7 @@ export function createHeroFacialExpressions(): FeaturePlugin & { readonly faces:
     },
 
     onModeChange() {
+      hp = null
       alone()
     },
 

@@ -101,9 +101,14 @@ async function city(browser) {
 }
 
 async function fight(browser) {
-  const page = await open(browser)
+  const page = await open(browser, 900)
   const shots = []
-  const shot = async (t) => shots.push([t, (await page.screenshot({ type: 'png' })).toString('base64')])
+  const shot = async (t) => {
+    // (the field alone: on a square this small the page's buttons lie over the face)
+    const style = await page.addStyleTag({ content: t === 'designer' ? '/**/' : 'body * { visibility: hidden !important } canvas { visibility: visible !important }' })
+    shots.push([t, (await page.screenshot({ type: 'png' })).toString('base64')])
+    await style.evaluate((e) => e.remove())
+  }
   await page.evaluate(() => window.__bastions.openDesigner())
   await page.waitForFunction(() => window.fe.faces.length === 1, null, { polling: 100 }).then(() => say('the designer\'s figure has a face', true), () => say('the designer\'s figure has a face', false))
   for (let i = 0; i < 12; i++) await page.mouse.move(120, 200), await page.mouse.wheel(0, -300)
@@ -111,11 +116,14 @@ async function fight(browser) {
   await shot('designer')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(500)
-  await page.evaluate((el) => { window.__bastions.menuMode('trial2') ; document.querySelector(`.ebq-panel [data-side="${el}"]`)?.click() }, element)
-  await page.evaluate((el) => window.__bastions.menuSide(el), element).catch(() => {})
-  await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => /^(start|begin|fight)/i.test(x.textContent.trim()) && x.getClientRects().length); b?.click() })
-  await page.waitForFunction(() => window.__bastions.state !== 'menu' && !window.__bastions.loadInfo().up && window.fe.faces.length === 1, null, { polling: 200 })
-  await page.evaluate(() => { window.__bastions.skipIntro?.() })
+  await page.evaluate(() => window.__bastions.menuMode('trial2'))
+  await page.waitForSelector('.ebq-start')
+  await page.evaluate((el) => { document.querySelector(`[data-key="side:${el}"]`)?.click(); document.querySelector('.ebq-start').click() }, element)
+  await page.waitForFunction(() => ['play', 'intro'].includes(window.__bastions.snapshot().state) && !window.__bastions.loadInfo().up, null, { polling: 200 })
+  await page.evaluate(() => { window.__bastions.skipIntro() })
+  await page.waitForFunction(() => window.fe.faces.length === 1, null, { polling: 200, timeout: 30000 }).catch(() => {})
+  // (a fight that has begun: nobody can be hurt before)
+  await page.evaluate(() => { const H = window.__bastions; for (let i = 0; i < 80 && H.duelInfo().phase !== 'fight'; i++) H.advanceSim(0.25); H.warpFoe(H.snapshot().player.x + 3, H.snapshot().player.z) })
   const me = () => page.evaluate(() => ({ ...window.fe.faces[0]?.info, mode: window.__bastions.snapshot().mode }))
   await page.waitForTimeout(2500)
   const m = await me()
@@ -128,17 +136,28 @@ async function fight(browser) {
       const e = r.parent.matrixWorld.elements
       const a = Math.atan2(e[8], e[10]) + 0.3
       window.__bastions.pinCamera([h.x + Math.sin(a) * 0.75, h.y + 0.08, h.z + Math.cos(a) * 0.75], [h.x, h.y + 0.05, h.z])
-      document.getElementById('hud').style.visibility = 'hidden'
     })
     await page.waitForTimeout(400)
   }
   await cam()
   await shot('fight')
-  await page.evaluate(() => { window.seen = []; const t = setInterval(() => window.seen.push(window.fe.faces[0]?.info.mood), 8); setTimeout(() => clearInterval(t), 4000); window.__bastions.hurtPlayer(12, 4) })
+  // (every step of the face's clock: a wince is over in a quarter of a second, two or three pictures here)
+  const hp = await page.evaluate(() => {
+    window.seen = []
+    const c = window.fe.faces[0].clock
+    const { step } = c
+    c.step = function (dt, s, cue) { const w = step.call(this, dt, s, cue); window.seen.push(`${c.mood} ${s.hits}`); return w }
+    const was = window.__bastions.snapshot().player.hp
+    // (a move of the foe's: the hook `hurtPlayer` goes past the way Trial 2 deals its blows)
+    window.__bastions.trial2Force('foe', 'water-jet', true)
+    for (let i = 0; i < 100 && window.__bastions.snapshot().player.hp === was; i++) window.__bastions.advanceSim(1 / 60)
+    return [was, window.__bastions.snapshot().player.hp]
+  })
   await page.waitForTimeout(150)
   await shot('struck')
   await page.waitForTimeout(3000)
-  say('a blow shows', await page.evaluate(() => window.seen.includes('flinch')), await page.evaluate(() => [...new Set(window.seen)].join()))
+  const moods = await page.evaluate(() => { delete window.fe.faces[0].clock.step; return [...new Set(window.seen)] })
+  say('a blow shows', moods.some((x) => x.startsWith('flinch')), `${hp} ${moods}`)
   await page.evaluate(() => window.__bastions.forceEnd('win'))
   await page.waitForFunction(() => window.fe.faces[0]?.info.mood === 'smirk', null, { polling: 50, timeout: 20000 }).then(() => say('a smile after the win', true), async () => say('a smile after the win', false, JSON.stringify(await me()) + JSON.stringify(await page.evaluate(() => window.__bastions.flairInfo().me))))
   await cam()
