@@ -93,6 +93,8 @@ export interface OpenHost {
   locked(): number
   /** a wall, a house or a trunk is there for something flying of this kind and half width */
   solid(kind: ThingKind, half: number, x: number, z: number): boolean
+  /** how much wider than usual the wind's moves are here */
+  wide?: number
   /** a move's blow lands; false: they caught it on their guard, or it did not count */
   strike(id: number, s: BendStrike): boolean
   /** the button of a move went down: true when it does something else here (a siege tool at a wall, a roll out of a stun) */
@@ -355,7 +357,7 @@ export class BendRunner {
     const s = this.sides[0]
     s.f.body.el = o.el
     s.f.state.stance = stancesOf(bendKit())[0]
-    this.world.open = { mark: -1, solid: host.solid }
+    this.world.open = { mark: -1, solid: host.solid, wide: host.wide }
     this.input.charges = true
     this.input.setActive(true)
     this.hud.show(true)

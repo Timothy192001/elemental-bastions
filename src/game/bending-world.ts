@@ -221,6 +221,8 @@ export interface BendOpen {
   mark: number
   /** whether something flying of this kind and half width meets a wall or a house at (x, z) */
   solid: (kind: ThingKind, half: number, x: number, z: number) => boolean
+  /** the wind's moves are this much wider than their table says (one on one: duel-pace.ts); left out: as it says */
+  wide?: number
 }
 
 /** Every size, speed and number of a blow. */
