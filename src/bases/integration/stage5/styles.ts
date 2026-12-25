@@ -27,8 +27,8 @@ const CSS = `
 .ebso-people .ebso-col{flex:1}
 .ebso-links{display:flex;gap:22px;pointer-events:auto}
 .ebso-root{position:fixed;inset:0;z-index:38;overflow:hidden;background:#14110e;color:#f3e6c8;font:400 14px/1.35 "Avenir Next","Segoe UI",sans-serif;
-  user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
-.ebso-root>canvas{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none}
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.ebso-root>canvas{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
 .ebso-bar{position:absolute;z-index:20;top:max(10px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));display:flex;gap:8px}
 .ebso-bar[hidden],.ebso-cards[hidden]{display:none}
 .ebso-root:has(.ebso-bar:not([hidden])) .ebvi-bar{max-width:calc(100% - 270px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px))}

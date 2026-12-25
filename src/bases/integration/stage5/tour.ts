@@ -104,7 +104,7 @@ export class Tour {
     this.veil.append(make('b', '', 'Visiting'), make('i'), this.line)
     root.append(this.canvas, this.bar, this.hint, this.veil)
     document.body.append(root)
-    this.controls = new WalkerControls(root)
+    this.controls = new WalkerControls(root, { ring: true })
     this.controls.enable(false)
     this.visits = createVisits({
       source: o.source, atPeace: o.atPeace, parent: root,

@@ -2,9 +2,10 @@
 // building's screen opens over the city.
 const CSS = `
 .ebct-root{position:fixed;inset:0;z-index:38;overflow:hidden;background:#14110e;color:#f3e6c8;font:400 14px/1.35 "Avenir Next","Segoe UI",sans-serif;
-  user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 .ebct-root[hidden],.ebct-root [hidden]{display:none}
 .ebct-root canvas{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none}
+.ebct-root>canvas{touch-action:none}
 .ebct-top{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:8px;pointer-events:none;
   padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 18px max(12px,env(safe-area-inset-left));background:linear-gradient(#060a10bf,transparent)}
 .ebct-top h2{flex:1;min-width:0;margin:0 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:600 clamp(17px,2.6vh,24px)/1.1 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;text-shadow:0 1px 4px rgba(0,0,0,.7)}

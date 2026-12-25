@@ -2,11 +2,13 @@
 // Left thumb on the left part of the screen walks, a drag anywhere else looks; WASD or the arrows walk, a mouse drag
 // (or a captured mouse) looks, E or Enter uses the prompt; left stick, right stick and A on a controller.
 //
-// A finger comes in as a pointer (so a panel that keeps its presses to itself still does) and is followed by its touch
-// events too, as the match's stick is: a phone that takes a drag for a gesture of its own cancels the pointer after a few
-// pixels, and then nobody walks and nobody looks. Held back in `touchmove`, the drag stays ours.
+// A finger is told of twice, as a pointer and as a touch, and neither can be relied on alone. Which comes first is the
+// browser's affair; one that takes a drag for a gesture of its own cancels the pointer after a few pixels; and a panel
+// may keep the pointer to itself and let the touch through. So whichever comes first makes the `Finger`, the other joins
+// it, and it walks or looks until either says that it lifted. Held back in `touchmove`, the drag stays ours.
 import { BUTTON, PAD, deadzone, isDown, lookCurve } from '../../game/gamepad.ts'
 import { STICK, moveVector } from '../../game/stick.ts'
+import { ThumbRing } from './thumb-ring.ts'
 import { type WalkerInput, noInput } from './walker.ts'
 
 export const HANDS = {
@@ -18,7 +20,7 @@ export const HANDS = {
   /** px of look a second with the right stick all the way over */
   padYaw: PAD.lookYaw,
   padPitch: PAD.lookYaw * 0.6,
-  /** a touch this near to where a pointer just came down is the same finger (px) */
+  /** a touch and a pointer that came down this near to each other are the same finger (px) */
   same: 30,
 } as const
 
@@ -42,6 +44,24 @@ export function thumbStick(dx: number, dy: number): { x: number; y: number; spri
 export interface ControlOptions {
   /** true: a click captures the mouse and it looks without a button held */
   captureMouse?: boolean
+  /** true: a ring shows under the walking thumb while it is down (`el` has to be positioned, and no canvas) */
+  ring?: boolean
+}
+
+/** A press on one of these is its own. */
+const PRESSED = 'button, a, input, select, textarea'
+
+/** What is down on the field: a finger, or the mouse with a button held. */
+interface Finger {
+  /** its pointer and its touch, each once it is known */
+  pointer: number | null
+  touch: number | null
+  /** the browser let go of its pointer: only the touch tells of it now */
+  cancelled: boolean
+  /** it came down where a thumb walks */
+  left: boolean
+  readonly from: readonly [number, number]
+  readonly at: [number, number]
 }
 
 export class WalkerControls {
@@ -50,13 +70,12 @@ export class WalkerControls {
   private readonly el: HTMLElement
   private readonly capture: boolean
   private readonly keys = new Set<string>()
-  private walkId = -1
-  private walkFrom = [0, 0]
-  private walkAt = [0, 0]
-  /** the pointers that look, and where each was */
-  private readonly looks = new Map<number, [number, number]>()
-  /** the fingers that walk or look, by pointer: the id of its touch, once that is known */
-  private readonly fingers = new Map<number, number | null>()
+  private readonly fingers = new Set<Finger>()
+  /** the one that walks; every other looks */
+  private walk: Finger | null = null
+  /** where each touch that is not (or not yet) a finger of ours came down, and whether that was on the bare field */
+  private readonly touches = new Map<number, { x: number; y: number; bare: boolean }>()
+  private readonly ring: ThumbRing | null
   private lookX = 0
   private lookY = 0
   private wheel = 0
@@ -66,7 +85,13 @@ export class WalkerControls {
   constructor(el: HTMLElement, o: ControlOptions = {}) {
     this.el = el
     this.capture = o.captureMouse ?? false
-    el.style.touchAction = 'none'
+    this.ring = o.ring ? new ThumbRing(el) : null
+    for (const { style } of [el, ...el.querySelectorAll('canvas')]) {
+      style.touchAction = 'none'
+      style.userSelect = 'none'
+      style.setProperty('-webkit-user-select', 'none')
+      style.setProperty('-webkit-touch-callout', 'none')
+    }
     el.addEventListener('pointerdown', this.down)
     el.addEventListener('pointermove', this.move)
     el.addEventListener('pointerup', this.up)
@@ -100,6 +125,7 @@ export class WalkerControls {
     window.removeEventListener('keydown', this.keyDown)
     window.removeEventListener('keyup', this.keyUp)
     window.removeEventListener('blur', this.release)
+    this.ring?.dispose()
   }
 
   /** Off while a building's panel is open. */
@@ -120,8 +146,9 @@ export class WalkerControls {
     if (!this.on) return out
     ;[out.moveX, out.moveY] = keyStick(this.keys)
     out.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
-    if (this.walkId >= 0) {
-      const t = thumbStick(this.walkAt[0] - this.walkFrom[0], this.walkAt[1] - this.walkFrom[1])
+    if (this.walk) {
+      const { from, at } = this.walk
+      const t = thumbStick(at[0] - from[0], at[1] - from[1])
       out.moveX += t.x
       out.moveY += t.y
       out.sprint ||= t.sprint
@@ -152,31 +179,113 @@ export class WalkerControls {
 
   private release = (): void => {
     this.keys.clear()
-    this.looks.clear()
+    // (a thumb that stays down goes on when it next moves, if we are on then)
+    for (const f of this.fingers) if (f.touch !== null) this.touches.set(f.touch, { x: f.from[0], y: f.from[1], bare: true })
     this.fingers.clear()
-    this.walkId = -1
+    this.walk = null
+    this.ring?.hide()
     this.lookX = this.lookY = this.wheel = 0
     this.used = false
   }
 
+  /** Something came down on the field at `x, y`. */
+  private press(x: number, y: number, thumb: boolean): Finger {
+    const r = this.el.getBoundingClientRect()
+    const f: Finger = {
+      pointer: null, touch: null, cancelled: false, left: thumb && x - r.left < r.width * HANDS.walkSide, from: [x, y], at: [x, y],
+    }
+    this.fingers.add(f)
+    this.lead(f)
+    return f
+  }
+
+  /** A finger has just come down: on the left it walks, if nobody does. */
+  private lead(f: Finger): void {
+    if (f.left) this.walk ??= f
+    this.mark()
+  }
+
+  private mark(): void {
+    if (!this.ring) return
+    if (!this.walk) return this.ring.hide()
+    const { from, at } = this.walk
+    const r = this.el.getBoundingClientRect()
+    this.ring.show(from[0] - r.left, from[1] - r.top, at[0] - from[0], at[1] - from[1], HANDS.stick)
+  }
+
+  /** A finger or the mouse is at `x, y` now (told twice, by pointer and touch, it counts once). */
+  private drag(f: Finger, x: number, y: number): void {
+    if (f === this.walk) {
+      f.at[0] = x
+      f.at[1] = y
+      return this.mark()
+    }
+    this.lookX += x - f.at[0]
+    this.lookY += y - f.at[1]
+    f.at[0] = x
+    f.at[1] = y
+  }
+
+  private lift(f: Finger | undefined): void {
+    if (!f || !this.fingers.delete(f)) return
+    if (f === this.walk) this.walk = null
+    this.mark()
+  }
+
+  private byPointer(id: number): Finger | undefined {
+    for (const f of this.fingers) if (f.pointer === id) return f
+    return undefined
+  }
+
+  private byTouch(id: number): Finger | undefined {
+    for (const f of this.fingers) if (f.touch === id) return f
+    return undefined
+  }
+
+  /** The finger at `x, y` of which the other kind of event has not been heard. */
+  private half(missing: 'pointer' | 'touch', x: number, y: number): Finger | undefined {
+    let best: Finger | undefined
+    let near: number = HANDS.same
+    for (const f of this.fingers) {
+      if (f[missing] !== null) continue
+      const d = Math.hypot(x - f.at[0], y - f.at[1])
+      if (d >= near) continue
+      best = f
+      near = d
+    }
+    return best
+  }
+
   private down = (e: PointerEvent): void => {
     if (!this.on) return
+    const mouse = e.pointerType === 'mouse'
+    const { clientX: x, clientY: y } = e
+    const known = mouse ? undefined : this.half('pointer', x, y)
     // The first finger on the glass: any other we still know of has left it, and its release never came. Kept, it would
-    // be the walking thumb for good, and every thumb after it would only look.
-    if (e.pointerType === 'touch' && e.isPrimary) for (const id of [...this.fingers.keys()]) this.lift(id)
+    // be the walking thumb for good, and every thumb after it would only look. (One whose pointer was taken away is told
+    // of by its touch, and one whose pointer is still to come has only just come down.)
+    if (!mouse && e.isPrimary) {
+      for (const f of [...this.fingers]) if (f !== known && f.pointer !== null && !(f.cancelled && f.touch !== null)) this.lift(f)
+    }
     // a button over the field (the prompt) keeps its own press: captured here, it would never be clicked
-    if (e.target instanceof Element && e.target.closest('button, a, input, select, textarea')) return
-    if (e.pointerType === 'mouse' && this.capture) {
+    if (e.target instanceof Element && e.target.closest(PRESSED)) return
+    if (mouse && this.capture) {
       // (some browsers refuse, or give nothing back: a drag still looks)
       void Promise.resolve(this.el.requestPointerLock()).catch(() => {})
     }
-    const r = this.el.getBoundingClientRect()
-    if (e.pointerType !== 'mouse' && this.walkId < 0 && e.clientX - r.left < r.width * HANDS.walkSide) {
-      this.walkId = e.pointerId
-      this.walkFrom = [e.clientX, e.clientY]
-      this.walkAt = [e.clientX, e.clientY]
-    } else this.looks.set(e.pointerId, [e.clientX, e.clientY])
-    if (e.pointerType === 'touch') this.fingers.set(e.pointerId, null)
+    const f = known ?? this.press(x, y, !mouse)
+    f.pointer = e.pointerId
+    // (its touch came first, on something that is not the bare field but lets the press through)
+    if (!mouse && f.touch === null) {
+      for (const [id, t] of this.touches) {
+        if (Math.hypot(t.x - x, t.y - y) >= HANDS.same) continue
+        f.touch = id
+        this.touches.delete(id)
+        break
+      }
+    }
+    // (it may have come down as a look, while one that never lifted was still the walking thumb)
+    this.lead(f)
     try {
       this.el.setPointerCapture(e.pointerId)
     } catch {
@@ -191,71 +300,72 @@ export class WalkerControls {
       this.lookY += e.movementY
       return
     }
-    this.drag(e.pointerId, e.clientX, e.clientY)
+    const f = this.byPointer(e.pointerId)
+    if (f) this.drag(f, e.clientX, e.clientY)
   }
 
-  /** A finger or the mouse is at `x, y` now (told twice, by pointer and touch, it counts once). */
-  private drag(id: number, x: number, y: number): void {
-    if (id === this.walkId) {
-      this.walkAt = [x, y]
-      return
-    }
-    const was = this.looks.get(id)
-    if (!was) return
-    this.lookX += x - was[0]
-    this.lookY += y - was[1]
-    was[0] = x
-    was[1] = y
-  }
-
-  private lift(id: number): void {
-    if (id === this.walkId) this.walkId = -1
-    this.looks.delete(id)
-    this.fingers.delete(id)
-  }
-
-  private up = (e: PointerEvent): void => this.lift(e.pointerId)
+  private up = (e: PointerEvent): void => this.lift(this.byPointer(e.pointerId))
 
   /** The browser let go of a pointer: a finger is followed by its touch all the same, and that says when it lifts. */
   private lost = (e: PointerEvent): void => {
-    if (typeof this.fingers.get(e.pointerId) !== 'number') this.lift(e.pointerId)
+    // A finger is captured by what it came down on until we take it over: that one's loss, heard here on its way up, is
+    // our gain.
+    if (e.type === 'lostpointercapture' && e.target !== this.el) return
+    const f = this.byPointer(e.pointerId)
+    if (f && f.touch !== null) f.cancelled = true
+    else this.lift(f)
   }
 
   private touchStart = (e: TouchEvent): void => {
+    // whoever is no longer on the glass has left it, whether we were told or not
+    const down = new Set(Array.from(e.touches, (t) => t.identifier))
+    for (const f of [...this.fingers]) if (f.touch !== null && !down.has(f.touch)) this.lift(f)
+    for (const id of [...this.touches.keys()]) if (!down.has(id)) this.touches.delete(id)
     for (const t of Array.from(e.changedTouches)) {
-      let id = -1
-      let near: number = HANDS.same
-      for (const [finger, touch] of this.fingers) {
-        const at = finger === this.walkId ? this.walkAt : this.looks.get(finger)
-        if (touch !== null || !at) continue
-        const d = Math.hypot(t.clientX - at[0], t.clientY - at[1])
-        if (d >= near) continue
-        id = finger
-        near = d
+      const { identifier: id, clientX: x, clientY: y } = t
+      const known = this.on ? this.half('touch', x, y) : undefined
+      if (known) {
+        known.touch = id
+        this.lead(known)
+        continue
       }
-      if (id >= 0) this.fingers.set(id, t.identifier)
+      const { target } = t
+      if (target instanceof Element && target.closest(PRESSED)) continue
+      // A panel over the field may keep its presses to itself, and does so by the pointer: on one, wait for that.
+      const bare = target === this.el || (target instanceof HTMLCanvasElement && target.parentNode === this.el)
+      if (this.on && bare) this.press(x, y, true).touch = id
+      else this.touches.set(id, { x, y, bare })
     }
   }
 
   private touchMove = (e: TouchEvent): void => {
     for (const t of Array.from(e.changedTouches)) {
-      const id = this.fingerOf(t)
-      if (id === null) continue
+      const { identifier: id, clientX: x, clientY: y } = t
+      const was = this.touches.get(id)
+      let f = this.byTouch(id)
+      if (!f && !was?.bare) continue
       if (e.cancelable) e.preventDefault()
-      this.drag(id, t.clientX, t.clientY)
+      if (!this.on) continue
+      if (!f && was) {
+        // Down since before the gates opened, or a panel closed. (One that looks must not swing the view by all it did
+        // meanwhile.)
+        this.touches.delete(id)
+        f = this.press(was.x, was.y, true)
+        f.touch = id
+        if (f !== this.walk) {
+          f.at[0] = x
+          f.at[1] = y
+        }
+      }
+      if (f) this.drag(f, x, y)
     }
   }
 
   private touchEnd = (e: TouchEvent): void => {
-    for (const t of Array.from(e.changedTouches)) {
-      const id = this.fingerOf(t)
-      if (id !== null) this.lift(id)
+    for (const { identifier: id } of Array.from(e.changedTouches)) {
+      this.touches.delete(id)
+      this.lift(this.byTouch(id))
     }
-  }
-
-  private fingerOf(t: Touch): number | null {
-    for (const [finger, touch] of this.fingers) if (touch === t.identifier) return finger
-    return null
   }
 
   private menu = (e: Event): void => e.preventDefault()

@@ -24,6 +24,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: controls that were clear at 844x390 lay over each other at 390x844, and buttons added soon after did it again -> measure both, on every screen you touch (#249, `tools/visual-critic/`).
 - 2026-12-24: a panel's `keydown` listener left on after closing blocks walking -> capture phase while open, removed on close; try WASD after closing.
 - 2026-12-25: a drag read from pointer events alone dies when the browser takes it for a gesture of its own (`pointercancel` within the stick's dead zone: nobody walks), and one release that never comes makes every later thumb a look -> follow the finger's touch events too, hold `touchmove` back, and let a new first finger drop the old ones (`src/bases/walker/controls.ts`, `tools/shots/base-touch.cjs` with `GRAB=1` / `LOST=1`).
+- 2026-12-25: the touch was only taken in if its pointer had come first; told the other way round, a cancelled pointer left nobody walking -> whichever event comes first makes the finger and the other joins it, ids are never compared with 0, and a `lostpointercapture` that bubbles up from a child is no release; test both orders (`src/bases/walker/controls.test.ts`, `ORDER=touch` in `tools/shots/base-touch.cjs`).
 
 ## Speed
 
