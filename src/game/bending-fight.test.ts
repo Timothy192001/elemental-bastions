@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { BENDING, planBook, press, type BendCtx } from './bending.ts'
-import { BEND_MOVES, BEND_ORDER, FREE_DASH, clipAt, defaultPlan, markDelay, planTime, type BendMoveId } from './bending-moves.ts'
-import { SHAPE, freezeOn, newBendWorld, stepBendWorld, type BendHit, type BendWorld } from './bending-world.ts'
+import { BEND_KITS, BEND_MOVES, BEND_ORDER, FREE_DASH, canCharge, clipAt, defaultPlan, markDelay, planTime, type BendMoveId } from './bending-moves.ts'
+import { FULL_CHARGE, chargeElement } from './hold-charge.ts'
+import { SHAPE, elOf, freezeOn, newBendWorld, stepBendWorld, type BendHit, type BendWorld } from './bending-world.ts'
 import { FIGHT, aimYaw, blowStop, carryFighter, hopRide, newBendFighter, newCarry, resetBendFighter, shoved, stepFighter, takeBlow, turnTo, type BendFighter } from './bending-fight.ts'
 import { SIM, newSim, newWish, simCtx, stepSim, type SimWish } from './bending-sim.ts'
 
@@ -297,6 +298,63 @@ function run(w: BendWorld, f: BendFighter, sec: number, o: { wish?: [number, num
       assert.deepEqual([...names], [side > 0 ? 'Break_Free_Dash' : 'Break_Free_Dash~mirror'])
     } else assert.ok(Math.abs(f.body.x) < 0.3 && ![...names].some((n) => /Dash/.test(n)))
   }
+}
+
+// ---- a charged move (hold-charge.ts) ----------------------------------------------------------------------------
+{
+  /** one throw at a foe who stands `at` metres ahead: what it did, and the biggest thing it made */
+  const thrown = (id: BendMoveId, charge: number, at: number): { most: number; sum: number; size: number; shocks: number } => {
+    const w = newBendWorld(5)
+    const f = newBendFighter(1, 0)
+    const foe = newBendFighter(2, 1)
+    foe.body.z = at
+    const bodies = [f.body, foe.body]
+    press(f.state, id, 0, 0, charge)
+    const out = { most: 0, sum: 0, size: 0, shocks: 0 }
+    const c = newCarry()
+    for (let t = 0; t < 4.5; t += DT) {
+      stepFighter(w, f, DT, ok, 0, bodies)
+      carryFighter(w, f, DT, 0, 0, foe.body, c)
+      f.body.z = Math.min(at - 1, f.body.z + c.vz * DT)
+      for (const e of w.fx) if (e.move === 'ground-pound') out.shocks++
+      w.fx.length = 0
+      stepBendWorld(w, DT, bodies)
+      for (const thing of w.things) if (thing.by === 1) out.size = Math.max(out.size, thing.boost?.size ?? 1)
+      for (const h of w.hits.splice(0)) {
+        if (h.to !== 2 || h.move === 'ground-pound') continue
+        out.most = Math.max(out.most, h.damage)
+        out.sum += h.damage
+      }
+    }
+    return out
+  }
+  for (const kit of ['earth', 'water', 'fire', 'air'] as const) {
+    let struck = 0
+    for (const id of BEND_KITS[kit].order) {
+      if (!canCharge(id)) continue
+      const el = chargeElement(elOf(id))
+      const at = [2.4, 4.5, 8, 12].find((d) => thrown(id, 0, d).most > 0)
+      if (at === undefined) continue
+      struck++
+      const [tap, half, full] = [0, 0.5, 1].map((k) => thrown(id, k, at))
+      assert.equal(tap.shocks, 0, `${id}: a tap is the move as it always was`)
+      assert.ok(half.shocks > 0 && full.shocks > 0, `${id}: a charge sends out a shock`)
+      assert.ok(half.most > tap.most * 1.2 && full.most > half.most * 1.1, `${id}: ${tap.most} < ${half.most} < ${full.most}`)
+      const k = full.most / tap.most
+      assert.ok(k > FULL_CHARGE[el].damage * 0.8 && k < FULL_CHARGE[el].damage * 1.35, `${id}: x${k.toFixed(2)} at a full charge`)
+      if (full.size > 1) assert.ok(Math.abs(full.size - FULL_CHARGE[el].size) < 1e-9, `${id}: x${full.size} as big`)
+    }
+    assert.ok(struck >= 6, `${kit}: only ${struck} moves reached the foe`)
+  }
+  // the next move, and a follow-up, are not charged by the one before
+  const f = newBendFighter(1, 0)
+  press(f.state, 'slab-shot', 0, 0, 1)
+  run(newBendWorld(1), f, 0.1)
+  assert.equal(f.state.charge, 1)
+  resetBendFighter(f)
+  press(f.state, 'slab-shot')
+  run(newBendWorld(1), f, 0.1)
+  assert.equal(f.state.charge, 0)
 }
 
 console.log('bending-fight: all good')

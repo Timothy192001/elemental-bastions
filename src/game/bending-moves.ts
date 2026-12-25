@@ -756,6 +756,10 @@ export function inStance(id: BendMoveId, stance: BendStance): BendMoveId | null 
 /** The buttons that also tear free of the ice: the fourth of the shared row, in either stance. */
 export const freeOf = (kit: BendButtons): [BendMoveId, BendMoveId] => [FAMILY[kit.stances[0]][3], FAMILY[kit.stances[1]][3]]
 
+/** What answers a blow or carries the body goes off at the press; everything else can be held and charged. */
+const AT_ONCE = new Set<BendMoveId>([...WALL_MOVES, 'dodge', 'break-free', 'earth-block', 'stone-ride', 'air-scooter', 'air-shield', 'air-glide', 'air-deflect'])
+export const canCharge = (id: BendMoveId): boolean => !AT_ONCE.has(id)
+
 /** The moves that ride something: the slab of rock, the ball of wind. */
 export const isRide = (id: BendMoveId | null): boolean => id === 'stone-ride' || id === 'air-scooter'
 

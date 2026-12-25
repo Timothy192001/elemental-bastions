@@ -10,11 +10,12 @@ import * as THREE from 'three'
 import { chipShape, columnShape, lumpShape, stoneLook, triangles } from './bending-earth-geo.ts'
 import type { BendBodies, BendKit, BendLook } from './bending-look.ts'
 import { SIGN } from './bending-signature-moves.ts'
-import { SKIN, WET, flowSkins, waterSkins, type Skins } from './bending-signature-skins.ts'
-import { BEAT, dragonAt, dragonFly, lanceSpots, mountainAt, serpentAt, serpentFly } from './bending-signature-world.ts'
+import { SKIN, WET, flowSkins, waterSkins, type Skins, type Zoom } from './bending-signature-skins.ts'
+import { BEAT, clapSize, dragonAt, dragonFly, lanceSpots, mountainAt, serpentAt, serpentFly } from './bending-signature-world.ts'
 import { SPECK, Specks, iceMesh, patchMesh, waterShared, type IceMesh, type WaterShared } from './bending-water-geo.ts'
 import { endShare, endTime, mulberry, type BendFx, type BendThing } from './bending-world.ts'
 import { BOLTLIGHT } from './fire-visuals.ts'
+import { blast } from './impact-visuals.ts'
 import { SHOCK_AIR, SHOCK_FIRE, SHOCK_SPARK } from './shock-rings.ts'
 import { surfaceAt } from './terrain.ts'
 
@@ -214,15 +215,43 @@ export class BendSignatureVisuals implements BendLook {
     return o
   }
 
+  /** The thing being drawn comes from a charged move: everything it is made of is that much bigger. */
+  private zoom: Zoom | null = null
+  private readonly bigger: Zoom = { k: 1, x: 0, y: 0, z: 0, lift: 0, fat: false }
+  private zoomed(x: number, y: number, z: number): THREE.Vector3 {
+    const o = this.zoom
+    if (!o || o.fat) return this.p.set(x, y, z)
+    return this.p.set(o.x + (x - o.x) * o.k, o.y + (y - o.y) * o.k + o.lift, o.z + (z - o.z) * o.k)
+  }
+  private setZoom(t: BendThing | null): void {
+    this.zoom = this.flow.zoom = this.wet.zoom = null
+    const k = t?.boost?.size
+    if (!t || !k) return
+    const o = Object.assign(this.bigger, { k, x: t.x, y: surfaceAt(t.x, t.z), z: t.z, lift: 0, fat: false })
+    if (t.move === 'serpent-tide') o.fat = true
+    else if (t.move === 'twin-dragons') o.fat = t.n === 0 && t.phase !== 'end'
+    else if (t.move === 'ball-lightning') o.y += SIGN.orb.y
+    else if (t.move === 'thunderclap') o.k = clapSize(t)
+    else if (t.move === 'falling-mountain' && t.n === 1 && t.phase !== 'end') {
+      // it grows round itself, not away from where it will land; and it comes down from as high as it was held
+      const p = mountainAt(t, t.t)
+      o.y = o.y * (1 - p.u) + surfaceAt(t.tx ?? p.x, t.tz ?? p.z) * p.u + p.y
+      o.x = p.x
+      o.z = p.z
+      o.lift = SIGN.mountain.lift * (k - 1) * (1 - p.u)
+    }
+    this.zoom = this.flow.zoom = this.wet.zoom = o
+  }
+
   private stone(set: Stones, x: number, y: number, z: number, sx: number, sy: number, sz: number, q: THREE.Quaternion, hurt: number, shift: number, soil: number): void {
-    set.put(this.m.compose(this.p.set(x, y, z), q, this.s.set(sx, sy, sz)), hurt, shift, soil)
+    set.put(this.m.compose(this.zoomed(x, y, z), q, this.s.set(sx, sy, sz).multiplyScalar(this.zoom?.k ?? 1)), hurt, shift, soil)
   }
 
   /** A crystal of ice from its foot (x, y, z) along `tip` (radians off straight up, toward `turn`). */
   private crystal(x: number, y: number, z: number, lean: number, turn: number, spin: number, wide: number, long: number, frost: number, seed: number, crack = 0): void {
     if (this.iceN >= MAX.ice) return
     this.q.setFromEuler(this.e.set(lean, turn, 0, 'YXZ')).multiply(this.q2.setFromAxisAngle(UP, spin))
-    this.m.compose(this.p.set(x, y, z), this.q, this.s.set(wide, long, wide * 0.8))
+    this.m.compose(this.zoomed(x, y, z), this.q, this.s.set(wide, long, wide * 0.8).multiplyScalar(this.zoom?.k ?? 1))
     this.m.toArray(this.ice.mesh.instanceMatrix.array, this.iceN * 16)
     this.ice.look.setXYZW(this.iceN++, frost, crack, 0, (seed % 8) + 16)
   }
@@ -230,6 +259,7 @@ export class BendSignatureVisuals implements BendLook {
   /** Frost (0), foam (1) or shade (2) on the grass. */
   private patch(x: number, z: number, r: number, alpha: number, kind: number, seed: number, y = surfaceAt(x, z)): void {
     if (this.patchN >= MAX.patches) return
+    r *= this.zoom?.k ?? 1
     const d = 0.6
     this.a.set(surfaceAt(x - d, z) - surfaceAt(x + d, z), 2 * d, surfaceAt(x, z - d) - surfaceAt(x, z + d)).normalize()
     this.m.compose(this.p.set(x, y + 0.05, z), this.q.setFromUnitVectors(UP, this.a), this.s.set(r * 2, 1, r * 2))
@@ -295,6 +325,7 @@ export class BendSignatureVisuals implements BendLook {
     const { fx, smoke, earth, fire, air, water } = this.kit
     const g = surfaceAt(e.x, e.z)
     const beat = e.type === 'hit' || e.type === 'block' ? -1 : e.n
+    if (e.big && beat === BEAT.main) blast(e.el, e.x, g + 0.05, e.z, Math.min(2.6, e.big))
     switch (e.move) {
       case 'stone-jaws':
         if (beat === BEAT.begin) {
@@ -544,6 +575,7 @@ export class BendSignatureVisuals implements BendLook {
       if (t.kind !== 'sign' || t.pt < 0) continue
       const m = this.memo(t)
       this.drawn++
+      this.setZoom(t)
       switch (t.move) {
         case 'stone-jaws': this.jaws(t, m); break
         case 'falling-mountain': this.mountain(t, m); break
@@ -563,6 +595,7 @@ export class BendSignatureVisuals implements BendLook {
       m.y = t.y
       m.z = t.z
     }
+    this.setZoom(null)
     for (const [id, m] of this.memos) if (m.used !== this.tick) this.memos.delete(id)
     this.flush()
     this.specks.flush(this.clock)

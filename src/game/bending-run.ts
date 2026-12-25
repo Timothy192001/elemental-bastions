@@ -14,12 +14,12 @@ import type { CueAt } from './element-sfx.ts'
 import type { PadStyle } from './gamepad.ts'
 import type { Difficulty } from './bot-skill.ts'
 import type { MoveState } from './move.ts'
-import { BENDING, armoured, followNow, guardTakes, guarding, hudState, press, struck, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
+import { BENDING, armoured, denies, followNow, guardTakes, guarding, hudState, isHeld, press, released, struck, untouchable, type BendCtx, type BendState, type PlanBook } from './bending.ts'
 import { BEND_FOLLOW } from './bending-follow.ts'
 import { progression } from '../progression/index.ts'
-import { BEND_MOVES, BEND_KITS, clipAt, isRide, kitFor, stancesOf, type BendKitId, type BendMoveId, type BendPlan, type BendStance } from './bending-moves.ts'
-import { clearBendWorld, coverBetween, groundPound, heightNow, hurtCover, isCover, keepOut, meltPrison, newBendWorld, stepBendWorld, stopMove, type BendBody, type BendEl, type BendHit, type BendSource, type BendWorld, type ThingKind } from './bending-world.ts'
-import { FIGHT, aimYaw, askedMove, carryFighter, guardBlow, guardCovers, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
+import { BEND_MOVES, BEND_KITS, canCharge, clipAt, isRide, kitFor, stancesOf, type BendKitId, type BendMoveId, type BendPlan, type BendStance } from './bending-moves.ts'
+import { clearBendWorld, coverBetween, elOf, groundPound, heightNow, hurtCover, isCover, keepOut, meltPrison, newBendWorld, stepBendWorld, stopMove, type BendBody, type BendEl, type BendHit, type BendSource, type BendWorld, type ThingKind } from './bending-world.ts'
+import { FIGHT, aimYaw, askedMove, carryFighter, guardBlow, guardCovers, hopRide, newBendFighter, newCarry, resetBendFighter, stepFighter, strideNow, takeBlow, turnTo, type BendCarry, type BendFighter, type BlowEffect } from './bending-fight.ts'
 import { newAiOut, newBendAi, stepBendAi, type AiOut, type AiSide, type AiView, type BendAi } from './bending-ai.ts'
 import type { BendField } from './bot-react.ts'
 import { bendCues } from './bending-sfx.ts'
@@ -34,6 +34,7 @@ import { SeismicSlamVisuals } from './seismic-slam-visuals.ts'
 import { BendHud, type PillarView } from './bending-hud.ts'
 import { OPEN, nextElement, pickMark, type Mark } from './bend-open.ts'
 import { DUEL } from './duel.ts'
+import { HoldCharge, chargeElement, chargeNow, showCharge, tellThrown, type ChargeLeave } from './hold-charge.ts'
 import { heightAt } from './terrain.ts'
 import type { CamPost } from './bending-cam.ts'
 
@@ -221,6 +222,10 @@ export interface BendStats {
 }
 
 export class BendRunner {
+  /** the player's held button (hold-charge.ts): a tap throws, holding plants the feet and charges */
+  private readonly held = new HoldCharge<BendMoveId>()
+  /** the way they face while they charge (radians) */
+  private heldYaw = 0
   readonly world: BendWorld = newBendWorld(1)
   readonly input = new BendInput()
   private hud: BendHud
@@ -319,6 +324,7 @@ export class BendRunner {
     this.hits.clear()
     this.wearKit(kitFor(o.el))
     document.body.classList.remove('ebe-open')
+    this.input.charges = true
     this.input.setActive(true)
     this.hud.show(true)
     this.input.firstPages()
@@ -352,6 +358,7 @@ export class BendRunner {
     s.f.body.el = o.el
     s.f.state.stance = stancesOf(bendKit())[0]
     this.world.open = { mark: -1, solid: host.solid, wide: host.wide }
+    this.input.charges = true
     this.input.setActive(true)
     this.hud.show(true)
     this.input.firstPages()
@@ -372,6 +379,7 @@ export class BendRunner {
   setElement(kit: BendKitId, stance: BendStance): void {
     const s = this.sides[0]
     if (!s) return
+    this.dropCharge()
     s.f.body.el = kit
     this.wearKit(kit)
     this.hud.show(true)
@@ -382,6 +390,7 @@ export class BendRunner {
   reset(clear = true): void {
     const s = this.sides[0]
     if (!s) return
+    this.dropCharge()
     const stance = s.f.state.stance
     if (clear) {
       clearBendWorld(this.world)
@@ -417,6 +426,7 @@ export class BendRunner {
     if (this.open) return this.reset()
     const o = this.begun
     if (!o || !this.on) return
+    this.dropCharge()
     this.stopped += this.world.stops[this.sides[0].actor.id] ?? 0
     clearBendWorld(this.world)
     for (const l of this.looks) l.clear()
@@ -436,6 +446,7 @@ export class BendRunner {
 
   /** The duel is over: the buttons and the HUD go, what stands on the field stays for the last picture. */
   leave(): void {
+    this.dropCharge()
     this.input.setActive(false)
     this.hud.show(false)
   }
@@ -491,7 +502,7 @@ export class BendRunner {
       }
       st.stance = this.input.stance
       ctx.riding = stick.riding
-      this.wishPlayer(w, st, ctx, stick)
+      this.wishPlayer(w, st, ctx, stick, live, dt)
     }
     else if (this.ai && live) stepBendAi(this.ai, this.viewFor(s, foe!), dt, w)
     else {
@@ -504,7 +515,9 @@ export class BendRunner {
       w.punch = w.jump = w.guard = false
     }
     ctx.guard = w.guard
-    if (w.press) press(st, w.press, w.pressX, w.pressZ)
+    if (w.press) press(st, w.press, w.pressX, w.pressZ, stick ? this.loosed : 0)
+    const charging = !!stick && this.held.charging
+    if (charging) st.rest = 0 // (nobody gets their breath back with a boulder over their head)
     const mark = foe ? null : this.findMark(a, st)
     if (foe) {
       AIM.x = foe.actor.x
@@ -512,8 +525,10 @@ export class BendRunner {
       AIM.vx = foe.actor.mv.vx + foe.carry.vx
       AIM.vz = foe.actor.mv.vz + foe.carry.vz
     } else if (mark) Object.assign(AIM, { x: mark.x, z: mark.z, vx: mark.vx, vz: mark.vz })
-    const way = foe || mark ? aimYaw(st.id ?? st.want, a.x, a.z, AIM, s.lead) : this.open!.camYaw()
+    const way = foe || mark ? aimYaw(st.id ?? st.want ?? (stick ? this.held.id : null), a.x, a.z, AIM, s.lead) : this.open!.camYaw()
+    const shocked = s.f.shocked
     const out = stepFighter(this.world, s.f, dt, ctx, way, this.bodies)
+    if (stick && s.f.shocked && (!shocked || out.started)) chargeNow.match.blows++
     if (stick) this.input.stance = st.stance // (a move of the other one takes its stance along)
     if (!live) b.immune = true // nothing that is still in the air counts any more
     if (out.started && stick) {
@@ -556,7 +571,42 @@ export class BendRunner {
     d.y = c.y
     d.yaw = c.free ? null : b.yaw
     d.started = out.started
+    if (stick) this.tellCharge(st, d, a, way, dt)
     return d
+  }
+
+  /** The held button as it stands: the feet are planted and they face the foe while it charges; the bar and the glow hear of it. */
+  private tellCharge(st: BendState, d: BendDrive, a: BendActor, way: number, dt: number): void {
+    const view = chargeNow.match
+    if (d.started && st.charge > 0) tellThrown(view, chargeElement(elOf(d.started)), st.charge)
+    if (!this.held.charging || !this.held.id) return showCharge(view, false)
+    if (!view.on) this.heldYaw = a.yaw
+    this.heldYaw = turnTo(this.heldYaw, way, FIGHT.turn * dt)
+    d.free = d.ride = d.sprint = d.jump = d.punch = false
+    d.vx = d.vz = 0
+    d.y = -1
+    d.yaw = this.heldYaw
+    showCharge(view, true, chargeElement(elOf(this.held.id)), this.held.level, this.heldYaw)
+  }
+
+  private dropCharge(): void {
+    this.held.cancel()
+    this.loosed = 0
+    showCharge(chargeNow.match, false)
+  }
+
+  /** the charge of the press this tick gives */
+  private loosed = 0
+
+  /** Whether the move under the player's button may charge now. */
+  private mayCharge(id: BendMoveId, st: BendState, ctx: BendCtx): ChargeLeave {
+    if (!ctx.live || ctx.stun > 0 || isHeld(st, ctx)) return 'no'
+    const charging = this.held.charging
+    if (!ctx.grounded || ctx.riding) return charging ? 'no' : 'wait'
+    if (charging) return 'yes'
+    if (!released(st) || guarding(st)) return 'wait'
+    const why = denies(st, id, ctx)
+    return !why ? 'yes' : why === 'cooldown' && st.cd[id] < BENDING.buffer ? 'wait' : 'no'
   }
 
   /** An open field: whom the moves go for now (one under way keeps its mark). */
@@ -705,9 +755,25 @@ export class BendRunner {
     }
   }
 
-  private wishPlayer(w: AiOut, st: BendState, ctx: BendCtx, stick: BendStick): void {
+  private wishPlayer(w: AiOut, st: BendState, ctx: BendCtx, stick: BendStick, live: boolean, dt: number): void {
     const p = this.input.take()
     const jump = p.jump || stick.jump
+    this.loosed = 0
+    const loose = (o: { id: BendMoveId; charge: number } | null): void => {
+      if (!o) return
+      p.moves.push(o.id)
+      this.loosed = o.charge
+    }
+    // anything else they do lets go of the charge
+    if (!live || p.moves.length || p.punch || jump || this.input.blocking) this.held.cancel()
+    for (const h of this.input.takeHolds()) {
+      if (!h.id) this.held.cancel()
+      else if (!h.down) loose(this.held.up(h.id))
+      // what answers a blow, what tears free and what flows on into a follow-up does not wait to see whether it is held
+      else if (!canCharge(h.id) || isHeld(st, ctx) || (st.id === h.id && followNow(st))) p.moves.push(h.id)
+      else if (live) this.held.down(h.id)
+    }
+    if (this.held.id) loose(this.held.step(dt, this.mayCharge(this.held.id, st, ctx)))
     w.x = w.pressX = stick.x
     w.z = w.pressZ = stick.z
     w.sprint = stick.sprint

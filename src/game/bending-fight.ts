@@ -7,9 +7,10 @@ import { BENDING, armoured, chillBy, guardTakes, guarding, isHeld, newBend, newB
 import { FIRE_AIR, FIRE_AIR_FOLLOW, isFireAir, type FireAirId } from './bending-fireair-moves.ts'
 import { BEND_KITS, BEND_MOVES, FPS, freeOf, isRide, markFrame, pathAt, type BendMark, type BendMoveId, type BendPlan, type PathAt } from './bending-moves.ts'
 import { SLAM } from './seismic-slam-move.ts'
+import { boostOf, chargeElement } from './hold-charge.ts'
 import { SIGNATURES, isSignature } from './bending-signature-moves.ts'
 import { castFollow } from './bending-combos.ts'
-import { SHAPE, castMark, driveRide, forward, freezeOn, meltPrison, readyWalls, rideAt, stopMove, type BendBody, type BendHit, type BendSource, type BendWorld } from './bending-world.ts'
+import { SHAPE, castMark, chargeShock, driveRide, elOf, forward, freezeOn, meltPrison, readyWalls, rideAt, stopMove, type BendBody, type BendHit, type BendSource, type BendWorld } from './bending-world.ts'
 
 export const FIGHT = {
   /** both fighters start a round with this much health, this far either side of the middle (m) */
@@ -77,12 +78,14 @@ export interface BendFighter {
   air: number
   /** in ice at the last tick (tells when it melted by itself) */
   iced: boolean
+  /** the shock of the charged move under way has gone out */
+  shocked: boolean
 }
 
 export function newBendFighter(id: number, side: number, book: PlanBook = planBook()): BendFighter {
   return {
     body: { id, side, x: 0, z: 0, y: 0, r: 0.55, tall: 1.8, yaw: 0, alive: true, immune: false, frozen: false },
-    state: newBend(book), step: newBendStep(), rideYaw: 0, lean: 0, hopY: 0, hopV: 0, spin: 0, lunge: 0, aimed: 0, walkX: 0, walkZ: 0, legs: 0, air: 0, iced: false,
+    state: newBend(book), step: newBendStep(), rideYaw: 0, lean: 0, hopY: 0, hopV: 0, spin: 0, lunge: 0, aimed: 0, walkX: 0, walkZ: 0, legs: 0, air: 0, iced: false, shocked: false,
   }
 }
 
@@ -94,6 +97,9 @@ export function resetBendFighter(f: BendFighter): void {
   f.body.immune = f.body.frozen = false
   f.body.alive = true
 }
+
+/** What a move does before it goes off: the shock of a charge waits for the blow. */
+const BEFORE: readonly BendMark[] = ['gather', 'plant', 'lunge', 'crack', 'raise', 'immune', 'vulnerable', 'swirl', 'gauntlets']
 
 const PI2 = Math.PI * 2
 
@@ -143,6 +149,7 @@ export function stepFighter(w: BendWorld, f: BendFighter, dt: number, ctx: BendC
   if (out.started) {
     f.rideYaw = f.aimed = s.yaw
     f.lean = 0
+    f.shocked = false
     f.hopY = f.hopV = f.lunge = 0
   }
   if (s.id && s.plan) {
@@ -161,6 +168,11 @@ export function stepFighter(w: BendWorld, f: BendFighter, dt: number, ctx: BendC
   b.immune = untouchable(s)
   b.frozen = s.frozen > 0
   for (const m of out.marks) {
+    if (s.charge > 0 && !m.follow && m.id === s.id && !BEFORE.includes(m.mark) && !f.shocked) {
+      f.shocked = true
+      chargeShock(w, b, m.id, s.charge, bodies)
+    }
+    w.boost = s.charge > 0 && !m.follow && m.id === s.id ? boostOf(chargeElement(elOf(m.id)), s.charge) : null
     if (m.follow) castFollow(w, b, m.id, m.mark, m.n, s.yaw, bodies)
     else castMark(w, b, m.id, m.mark, s.yaw, bodies)
     if (m.id === 'break-free' && m.mark === 'burst') {
@@ -169,6 +181,7 @@ export function stepFighter(w: BendWorld, f: BendFighter, dt: number, ctx: BendC
       b.immune = true
     }
   }
+  w.boost = null
   // whatever a move was still holding when it ran out falls apart
   if (out.ended) stopMove(w, b.id, out.ended)
   if (f.iced && s.frozen <= 0) meltPrison(w, b.id, false)
