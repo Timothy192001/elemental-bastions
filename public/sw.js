@@ -1,5 +1,9 @@
 // Offline cache. Bump VERSION when you ship a new build so phones drop old files.
+<<<<<<< HEAD
 const VERSION = 'elemental-bases-menu-art-v1'
+=======
+const VERSION = 'elemental-bases-menu-art-v2'
+>>>>>>> origin/main
 
 // The character models (~16 MB of .glb) live in their own cache that outlives VERSION: a new build used to
 // throw them away and phones downloaded all of them again, though they rarely change. Each model is checked
