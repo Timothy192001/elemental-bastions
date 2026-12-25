@@ -66,3 +66,6 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - Measure the final written bones with player layers mounted. Keep gait corrections in the graph and CityWalk so combat poses cannot add a second arm swing or trunk lean.
 - 2026-12-25: 2v2 and 3v3 fighters come from a hook and have none of the Duel's pace: they struck in the first half second and used a move every three seconds. A new way of making fighters needs the opening grace, the wind-up and the rest as well (`src/features/arena-combat-balance/`).
 - 2026-12-25: `finishIntro` puts the camera where it goes without a foe to frame, and the framing then pulled it 2 m aside in 0.15 s -> look at the camera's place per frame across a change of phase, not only at the pictures.
+- 2026-12-25: a phone that takes the walkable base's WebGL picture closed the base into the main menu -> `src/features/loop-qa-polish` opens it again. Never open the base in the very frame it closed: other features still have to tidy up their draw hooks.
+- 2026-12-25: a mode with no soldiers (`bots.cap` 0) divided by it, and every troop count of a duel was NaN -> check a divisor that comes from a mode's table.
+- 2026-12-25: a feature's `*.test.ts` that no script runs fails unseen -> name it in `package.json` or in a `tests/*.vitest.ts`.

@@ -124,7 +124,7 @@ export class ArenaBalance {
   private strike(): number {
     if (this.striking) return this.worth // (the same tick: two at once are struck by one move)
     this.striking = true
-    const now = this.ctx.hook<MoveInfo>('trial2Info').me?.move
+    const now = this.ctx.hook<MoveInfo | null>('trial2Info')?.me?.move
     // (a shot of the last move's may land when that is over, or in the middle of a dodge)
     const move = now && now !== 'dodge' ? now : this.move || 'move'
     if (move !== this.move || this.sinceMove > FLOW.same) {
@@ -265,10 +265,11 @@ export class ArenaBalance {
     this.fresh()
     this.foes.clear()
     if (!on) return
-    const { setup } = ctx.hook<{ setup: { difficulty?: string; duel?: { dojo?: string | null } } }>('snapshot')
-    this.foes.skill = setup.difficulty ?? 'samurai'
+    // (null where there is no whole game behind the hooks: then it is a plain fight)
+    const setup = ctx.hook<{ setup?: { difficulty?: string; duel?: { dojo?: string | null } } } | null>('snapshot')?.setup
+    this.foes.skill = setup?.difficulty ?? 'samurai'
     // (a practice dummy does what it was set to)
-    this.foes.on = !setup.duel?.dojo
+    this.foes.on = !setup?.duel?.dojo
   }
 
   private fresh(): void {

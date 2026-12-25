@@ -223,6 +223,16 @@ type Waits = Body & { moveCd: number; moveThinkT: number }
   assert.ok(Object.getOwnPropertyDescriptor(DUEL_ELEMENT.air, 'power')?.writable)
 }
 
+// a fight begins though the game's hooks have nothing to say (tests/one-player-loop mounts every feature like that)
+{
+  const ctx = { mode: 'duel', phase: 'play', element: 'air', player: () => null, hook: () => null } as unknown as FeatureContext
+  const a = new ArenaBalance(ctx)
+  a.update()
+  assert.ok(a.foes.on && a.foes.skill === 'samurai')
+  assert.equal(DUEL_ELEMENT.air.power > 0, true)
+  a.dispose()
+}
+
 // words that must not be in this folder (put together here, so that they are not), and nothing of the orders' drawer
 {
   const never = new RegExp(['ava' + 'tar', 'be' + 'nd'].join('|'), 'i')
