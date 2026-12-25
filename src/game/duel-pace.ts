@@ -155,6 +155,9 @@ export function stepFoePace(p: FoePace, dt: number, now: { held: boolean; busy: 
   if (!p.live) p.rest = Math.max(0, p.rest - dt)
 }
 
+/** Anything that can hurt, a wall put up in defence included, waits for this. (No pace: not a Duel's foe.) */
+export const graceOver = (p: FoePace | null): boolean => !p || p.grace <= 0
+
 /** May it begin an attack of this kind now? */
 export function mayAttack(p: FoePace, kind: AttackKind): boolean {
   return p.grace <= 0 && p.rest <= 0 && p.live === null && p.tell < 0 && p.cool[kind] <= 0

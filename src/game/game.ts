@@ -352,7 +352,7 @@ import { recordRival } from './account-panel.ts' // combat-depth 32
 import { STANDOFF, canChallenge, judge, makePlan, streakCut, winDamage, type StandPlan, type StandResult, type StandSkill } from './standoff.ts' // combat-depth 34
 import { StandoffHud } from './standoff-hud.ts' // combat-depth 34
 import { DUEL, newDuel, parseFoe, ringPush, roundLabel, stepDuel, timeLeft, toWin, type DuelFoe, type DuelState } from './duel.ts' // combat-depth 35
-import { DUEL_ELEMENT, answered, attackBegan, blowLead, duelHealth, duelMarks, mayAttack, mayChain, newFoePace, newMercy, openRound, putOnMark, showElement, startStep, stepFoePace, stepMercy, walkIn, type AttackKind, type FoePace, type Mercy } from './duel-pace.ts'
+import { DUEL_ELEMENT, answered, attackBegan, blowLead, duelHealth, duelMarks, graceOver, mayAttack, mayChain, newFoePace, newMercy, openRound, putOnMark, showElement, startStep, stepFoePace, stepMercy, walkIn, type AttackKind, type FoePace, type Mercy } from './duel-pace.ts'
 import { DuelHud } from './duel-hud.ts' // combat-depth 35
 // Trial 2 (Stone and Tide): the bending moves
 import { BendRunner, type BendStick, type BendStrike, type OpenTarget } from './bending-run.ts'
@@ -6734,6 +6734,8 @@ export class Game {
 
   /** A bot's skill move (8.9): faces its target and goes through the kit like the player's. False if it had no target. */
   private botKit(f: Fighter, target: Fighter, move: BotKitMove): boolean {
+    // Duel: a wall hurts whoever touches it, so the opening grace holds for walls put up in defence too
+    if (!graceOver(this.paceOf(f))) return false
     const el = f.bendEl
     f.yaw = Math.atan2(target.x - f.x, target.z - f.z)
     // (a wall it already has standing goes at them)

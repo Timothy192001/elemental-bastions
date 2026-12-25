@@ -12,7 +12,7 @@ import { press } from './bending.ts'
 import type { Difficulty } from './bot-skill.ts'
 import { DUEL } from './duel.ts'
 import {
-  DUEL_ELEMENT, DUEL_PACE, DUEL_START, MERCY, answered, attackBegan, blowLead, duelHealth, duelMarks, mayAttack, mayChain, newFoePace, newMercy,
+  DUEL_ELEMENT, DUEL_PACE, DUEL_START, MERCY, answered, attackBegan, blowLead, duelHealth, duelMarks, graceOver, mayAttack, mayChain, newFoePace, newMercy,
   openRound, putOnMark, restFor, showElement, startStep, stepFoePace, stepMercy, walkIn, type AttackKind, type Carried, type FoePace,
 } from './duel-pace.ts'
 import { MIGHT } from './element-might.ts'
@@ -185,9 +185,12 @@ function greedy(p: FoePace, sec: number, seed: number, idle = 0): Went[] {
   assert.ok(!mayAttack(p, 'chain') && p.grace === DUEL_PACE.grace && p.live === null && p.rest === 0)
   for (let t = 0; t < 5; t += DT) stepFoePace(p, DT, { held: true, busy: false, stunned: false }, 0.5)
   assert.equal(p.grace, DUEL_PACE.grace)
+  // walls wait for it as well (touching one hurts); whoever is no Duel's foe is not held back
+  assert.ok(!graceOver(p) && graceOver(null))
 
   // a chain goes on without a rest, but not after a pause
   for (let t = 0; t < 1.3; t += DT) stepFoePace(p, DT, { held: false, busy: false, stunned: false }, 0.5)
+  assert.ok(graceOver(p))
   attackBegan(p, 'chain')
   stepFoePace(p, 0.4, { held: false, busy: true, stunned: false }, 0.5)
   assert.ok(mayChain(p) && !mayAttack(p, 'chain') && !mayAttack(p, 'heavy'))
