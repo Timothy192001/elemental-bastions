@@ -40,6 +40,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 
 ## Bodies in motion
 
+- 2026-12-25: For city gait checks, pass held stick intent through the walker as well as measuring root travel. Inferring release from speed alone makes a slow walk idle and a held turn brake.
 - 2026-12-25: the base hero was posed twice a frame, and the second writer had no gait of its own past a walk: at speed the arms were half a pendulum and half a pump, on whatever roll the clips' arms had left -> one writer a limb (legs and trunk the library's, arms `src/bases/hero/walk.ts`), shoulder and elbow built afresh from a hinge, never turned on from a clip's (`src/bases/hero/walk.test.ts`).
 - 2026-12-25: bots tuned for a crowd (every blow checks you, each attack on a timer of its own) stunned a lone player for a third to half of a Duel, and it read as "my moves do no damage" -> one on one the foe takes turns and the player's stun is short, never adds up and is followed by immunity (`src/game/duel-pace.ts`); measure stunned time and first hit over whole rounds.
 - 2026-12-25: a round that only moved fighters back to their marks kept their speed, height, shots and the old camera -> put a fighter back with everything it carries (`putOnMark`, `clearRound`) and cut the camera there.
