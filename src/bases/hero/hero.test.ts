@@ -1,3 +1,4 @@
+import { CityWalk, naturalArms } from './walk.ts'
 // Run: node --experimental-strip-types --disable-warning=ExperimentalWarning src/bases/hero/hero.test.ts
 import assert from 'node:assert/strict'
 import * as THREE from 'three'
@@ -101,5 +102,32 @@ for (const name of fs.readdirSync(new URL('./', import.meta.url))) {
   assert.equal(BANNED.exec(name + '\n' + text)?.[0], undefined, `${name} uses only our own words`)
 }
 assert.ok(BANNED.test('a water bender') && !BANNED.test('Quarry Robe'))
+
+// ---- natural human city walk arm kinematics (relaxed idle, opposite-phase walk swing, clean sprint)
+const armDirs = new Float64Array(12)
+// Idle: arms hang nearly straight down with soft ~16 deg elbow bend, clear of torso (no chicken-wing flare)
+naturalArms(armDirs, 0, 0, 0)
+const idleUpperPitchL = Math.atan2(armDirs[2], -armDirs[1]) * (180 / Math.PI)
+const idleOutL = Math.atan2(armDirs[0], Math.hypot(armDirs[1], armDirs[2])) * (180 / Math.PI)
+const idleElbowL = Math.acos(Math.max(-1, Math.min(1, armDirs[0] * armDirs[3] + armDirs[1] * armDirs[4] + armDirs[2] * armDirs[5]))) * (180 / Math.PI)
+assert.ok(idleUpperPitchL > -5 && idleUpperPitchL < 5, `idle upper arm hangs near vertical (${idleUpperPitchL})`)
+assert.ok(idleOutL >= 7 && idleOutL <= 14, `idle arm clears robe without flaring (${idleOutL})`)
+assert.ok(idleElbowL >= 12 && idleElbowL <= 24, `idle elbow has soft natural curve (${idleElbowL})`)
+
+// Walk with right leg leading (+lead): left arm swings forward (+), right arm swings back (-), relaxed elbow
+naturalArms(armDirs, 0.35, 1, 0)
+const walkSwingL = Math.atan2(armDirs[2], -armDirs[1]) * (180 / Math.PI)
+const walkSwingR = Math.atan2(armDirs[8], -armDirs[7]) * (180 / Math.PI)
+const walkOutL = Math.atan2(armDirs[0], Math.hypot(armDirs[1], armDirs[2])) * (180 / Math.PI)
+const walkElbowL = Math.acos(Math.max(-1, Math.min(1, armDirs[0] * armDirs[3] + armDirs[1] * armDirs[4] + armDirs[2] * armDirs[5]))) * (180 / Math.PI)
+assert.ok(walkSwingL > 8 && walkSwingL < 26, `walk left arm swings naturally forward (${walkSwingL})`)
+assert.ok(walkSwingR < -6 && walkSwingR > -24, `walk right arm swings naturally back (${walkSwingR})`)
+assert.ok(walkOutL >= 8 && walkOutL <= 15, `walk arm stays beside body, no chicken-wing (${walkOutL})`)
+assert.ok(walkElbowL >= 16 && walkElbowL <= 36, `walk elbow stays relaxed (${walkElbowL})`)
+
+// CityWalk starts at idle weight 0
+const cw = new CityWalk()
+assert.equal(cw.moveWeight, 0)
+assert.equal(cw.sprintWeight, 0)
 
 console.log('base hero: ok')

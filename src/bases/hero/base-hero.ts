@@ -15,6 +15,7 @@ import type { FactionId } from '../core/index.ts'
 import { HeroPaint } from './paint.ts'
 import { leaveOff } from './parts.ts'
 import { heroLook, type HeroCustomization, type HeroLook } from './starter.ts'
+import { CityWalk } from './walk.ts'
 
 export interface BaseHeroOptions {
   /** the running game's stage, when there is one: the hero then shares its clips instead of working them out again */
@@ -33,6 +34,7 @@ export class BaseHero {
   /** what swings loose: skirt, hems, hood, sash and hair (null if this body has nothing loose) */
   readonly cloth: SecondaryRig | null
   readonly stance: StancePlayer
+  readonly walk = new CityWalk()
   look: HeroLook
   private readonly paint: HeroPaint
   private readonly wind = { x: 0, z: 0 }
@@ -71,7 +73,10 @@ export class BaseHero {
     lod.set(level)
     animator.update(dt, this.state)
     const body = animator.motion?.body
-    if (body) this.stance.update(dt, body, this.state.speed > 0.6)
+    if (body) {
+      this.walk.update(dt, body, this.state)
+      this.stance.update(dt, body, this.state.speed > 0.6)
+    }
     animator.groundBoots(dt, this.state)
     const e = this.root.matrixWorld.elements
     const g = AIR.calm + AIR.gust * gustAt(e[12], e[14], this.time)
