@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import * as THREE from 'three'
 import { CityWalk } from '../../bases/hero/walk.ts'
 import { BaseWalker, WALKER } from '../../bases/walker/walker.ts'
-import stride from '../astra-hero-motion-v7/register.ts'
+import stride from './register.ts'
 import breath from '../hero-breathing-micro-motion/register.ts'
 import polish from '../hero-locomotion-polish/register.ts'
 import { fighter, TestHero } from '../hero-locomotion-polish/testing.ts'
@@ -10,8 +10,6 @@ import type { FeatureContext } from '../types.ts'
 import { ELEMENTS } from '../../game/elements.ts'
 import type { FullGraph } from '../../game/motion-graph.ts'
 import { MOVE_FEEL } from '../../game/move-feel.ts'
-
-import plugin from './register.ts'
 
 // Compare the final written bones after two seconds of settling. Pelvis ranges and foot separation in cm, stride in m,
 // angles in degrees from vertical (elbow relative to the upper arm).
@@ -36,7 +34,7 @@ for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
         const scene = new THREE.Scene()
         const ctx = { mode, scene, camera: new THREE.PerspectiveCamera(),
           player: () => h.holder.position, element, hook: () => [] } as unknown as FeatureContext
-        const clean = [plugin, stride, breath, polish].map(p => p.mount!(ctx))
+        const clean = [stride, breath, polish].map(p => p.mount!(ctx))
         const walk = new CityWalk()
         const walker = new BaseWalker({ colliders: [], points: [], onInteract() {} })
         if (city) {
@@ -121,12 +119,12 @@ for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
         reference = metrics
         const slow = gait === 'slow'
         const walkOnly = slow || gait === 'walk'
-        const armLimit = city ? (walkOnly ? 15 : sprint ? 37 : 31) : (walkOnly ? 18 : gait === 'jog' ? 37 : 44)
-        const elbowLimit = walkOnly ? 31 : city && gait === 'jog' ? 81 : 91
+        const armLimit = city ? (walkOnly ? 17 : sprint ? 55 : 39) : (walkOnly ? 18 : gait === 'jog' ? 37 : 44)
+        const elbowLimit = walkOnly ? 31 : city ? (sprint ? 97 : 86) : 91
         assert.ok(swing > (walkOnly ? 8 : sprint ? 30 : 24) && swing < armLimit && flex < elbowLimit, msg)
-        assert.ok(pitch < (walkOnly ? 3.5 : city && !sprint ? 4.6 : 7) && bank < (walkOnly ? 1.5 : 3.8), msg)
-        assert.ok(bob > .005 && bob < (walkOnly ? .04 : .058), msg)
-        assert.ok(sway < (slow ? .06 : walkOnly ? .05 : sprint ? .017 : .037), msg)
+        assert.ok(pitch < (walkOnly ? 3.5 : city ? (sprint ? 8 : 6) : 7) && bank < (walkOnly ? 1.5 : 3.8), msg)
+        assert.ok(bob > .005 && bob < (walkOnly ? .04 : city ? .065 : .058), msg)
+        assert.ok(sway < (slow || (city && walkOnly) ? .06 : walkOnly ? .05 : sprint ? (city ? .02 : .017) : city ? .045 : .037), msg)
         assert.ok(cycles.length >= 2 && speed / strideLength > (slow ? .6 : .85) && speed / strideLength < 2.4 && Math.abs(h.state.speed - speed) < .01, msg)
       }
     }

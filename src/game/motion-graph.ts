@@ -650,6 +650,7 @@ class Graph implements FullGraph {
     const p = copyPose(this.pose, this.now)
     this.finish(p, h, input, place)
     this.footing(h, input)
+    this.want.give = this.calm
     this.legs.update(p, h, place, this.want)
     if (this.calm && !this.air && !this.act.on && !this.over.on && !input.guard && !input.crouch)
       clearSleeves(p, this.lib.rest, this.goW)
@@ -1185,12 +1186,8 @@ class Graph implements FullGraph {
     // turning over as often as the real speed and a person's legs ask for; the feet's reach makes up the rest
     const slow = G.slow * ramp(v, 0, 0.8)
     // A slightly quicker cadence keeps the city stride shorter at the same ground speed.
-    const cityJog = this.calm ? ramp(v, 1.8, 3.9) : 0
-    const often = (G.often[0] * (this.calm ? 1.1 - 0.03 * cityJog : 1) * v) / (v + G.often[1])
-    // The longer sprint clip otherwise slows the feet as the city jog accelerates.
-    // Keep the walk timing, then let ground speed set the shared clock before foot locking.
-    const timing = G.often[2] + (1 - G.often[2]) * cityJog
-    this.pace = v < 0.02 ? 0 : clamp(v / stride + (often - v / stride) * timing, slow * pace, G.fast * pace)
+    const often = (G.often[0] * (this.calm ? 1.1 : 1) * v) / (v + G.often[1])
+    this.pace = v < 0.02 ? 0 : clamp(v / stride + (often - v / stride) * G.often[2], slow * pace, G.fast * pace)
     this.phase += this.pace * h
     this.phase -= Math.floor(this.phase)
     this.bounce = air > 0.01 && this.pace > 0 ? clamp((G.bounce[0] * less) / (this.pace * air), G.bounce[1], 1) : 1
@@ -1202,8 +1199,10 @@ class Graph implements FullGraph {
       tx *= G.stretch / l
       tz *= G.stretch / l
     }
-    springTo(this.tx, tx, 0.038, h)
-    springTo(this.tz, tz, 0.038, h)
+    // (the restraint of a match's stride, here and below, is not the base hero's: theirs is the clips' own)
+    const reach = this.calm ? 0.06 : 0.038
+    springTo(this.tx, tx, reach, h)
+    springTo(this.tz, tz, reach, h)
     this.want.ux = (x * hc + z * hs) / stride
     this.want.uz = (z * hc - x * hs) / stride
   }
@@ -1344,7 +1343,7 @@ class Graph implements FullGraph {
       const u = this.phase - this.pace * back
       // Keep the slow walk intact. Trim clip travel before leg IK so planted feet stay put.
       const speed = Math.sqrt(this.sx.x * this.sx.x + this.sz.x * this.sz.x)
-      const travel = 1 - 0.15 * ramp(speed, 0.85, 1.5) - 0.06 * ramp(speed, 6, 8)
+      const travel = this.calm ? 1 : 1 - 0.15 * ramp(speed, 0.85, 1.5) - 0.06 * ramp(speed, 6, 8)
       for (let i = 0; i < GAITS; i++) {
         if (w[i] < 0.004) continue
         const g = gaits[i]
@@ -1484,7 +1483,7 @@ class Graph implements FullGraph {
     const wide = v > 0.3 && Math.hypot(input.wishX, input.wishZ) > 0.3 ? wrap(Math.atan2(input.wishX, input.wishZ) - Math.atan2(ux, uz)) : 0
     const soon = Math.abs(wide) < 2 ? L.ahead * Math.sin(clamp(wide * 1.6, -Math.PI / 2, Math.PI / 2)) : 0
     // Leave room for the player layer to bank over the support foot.
-    const side = softCap((across * A.side + soon) * ramp(v, 0.5, 3), A.sideMost * (this.calm ? 0.3 : 0.7 - 0.3 * ramp(v, 7, 9)))
+    const side = softCap((across * A.side + soon) * ramp(v, 0.5, 3), A.sideMost * (this.calm ? 1 : 0.7 - 0.3 * ramp(v, 7, 9)))
     // a jog sits up, a sprint lies into it (forward only), and a slope is leaned against
     to += posture(this.speed, clamp01(this.sprintW.x)) * Math.max(0, uz) * this.goW
     const e = 0.45

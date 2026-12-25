@@ -33,21 +33,21 @@ export const CITY_GAIT = {
   /** at ease */
   stand: { middle: -1.1, swing: 0, elbow: 16, close: 0, ends: 0, out: 9.4, fore: 3.1, cross: 0 },
   /** loose pendulums, the elbow a little soft */
-  walk: { middle: 1.1, swing: 16.5, elbow: 19.5, close: 6.9, ends: 2.3, out: 10.8, fore: 3.1, cross: 0 },
+  walk: { middle: 1.1, swing: 19.5, elbow: 19.5, close: 6.9, ends: 2.3, out: 10.8, fore: 3.1, cross: 0 },
   /** compact: the elbow stays bent and the hand goes from the hip to the ribs */
-  jog: { middle: -12, swing: 22, elbow: 74, close: 5, ends: 0, out: 18, fore: 4, cross: 5 },
+  jog: { middle: -15, swing: 24, elbow: 77, close: 5, ends: 0, out: 17, fore: 3, cross: 6 },
   /** a sprinter's drive from the shoulder */
-  run: { middle: -13, swing: 28, elbow: 84, close: 4, ends: 0, out: 18, fore: 5, cross: 9 },
+  run: { middle: -17, swing: 38, elbow: 90, close: 4, ends: 0, out: 17.5, fore: 5, cross: 9 },
   /** m/s between which each comes in: the library's legs change from one to the next there too */
   walkAt: [0.14, 0.85],
-  jogAt: [1.78, 3.75],
-  runAt: [3.95, 5.1],
+  jogAt: [1.75, 3.1],
+  runAt: [4.1, 5.05],
   /** arms take this long to go over from one gait to another (s): on a dead stop they come down, they do not drop */
-  ease: 0.29,
+  ease: 0.42,
   /** the knees' lead (leg lengths) at which an arm is most of the way there; a longer stride does not throw it further */
-  lead: 0.51,
+  lead: 0.42,
   /** degrees the chest goes further ahead than the library has it, and how much of that the head takes back */
-  lean: { jog: 1.5, run: 1, level: 0.8 },
+  lean: { jog: 2, run: 1.5, level: 0.8 },
   /** the library has the arms again while it does more than carry the body (a cast, a fall ...); s to hand over */
   states: /^(idle|loco|start|stop|pivot|land)$/,
   fade: 0.15,
@@ -96,9 +96,7 @@ function segmentDir(o: Float64Array, i: number, side: number, ahead: number): vo
  */
 export function naturalArms(out: Float64Array, lead: number, m: GaitMix): void {
   const a = armSwing(m)
-  // Ease through mid-swing instead of racing between two near-flat extremes.
-  const reach = CITY_GAIT.lead * 0.78 + 0.06 * m.jog + 0.18 * m.run
-  const s = lead / Math.sqrt(lead * lead + reach * reach)
+  const s = Math.tanh(lead / CITY_GAIT.lead)
   for (let i = 0; i < 12; i += 6) {
     const side = i === 0 ? 1 : -1
     const n = s * side
@@ -147,9 +145,9 @@ function put(o: Float32Array, i: number, x: number, y: number, z: number, w: num
 const STRAIGHT = 0.35
 
 /** Puts the arms of `naturalArms` on a pose, by `w` (0..1). Shoulders, elbows and wrists only. */
-export function poseArms(p: Pose, rest: RigRest, m: GaitMix, w = 1, lead?: number): void {
+export function poseArms(p: Pose, rest: RigRest, m: GaitMix, w = 1): void {
   const { pos, turn } = placeJoints(JOINTS, p, rest, BONE.armR + 1)
-  naturalArms(ARMS, lead ?? (pos[BONE.calfR * 3 + 2] - pos[BONE.calfL * 3 + 2]) / (rest.leg || 1), m)
+  naturalArms(ARMS, (pos[BONE.calfR * 3 + 2] - pos[BONE.calfL * 3 + 2]) / (rest.leg || 1), m)
   for (let n = 0; n < LIMBS.length; n++) {
     const limb = LIMBS[n]
     const arm = limb[0], fore = limb[1], hand = limb[2], i = limb[3]
@@ -180,7 +178,6 @@ export class CityWalk {
   private readonly want: GaitMix = { move: 0, jog: 0, run: 0 }
   private readonly eased: Record<keyof GaitMix, Spring> = { move: { x: 0, v: 0 }, jog: { x: 0, v: 0 }, run: { x: 0, v: 0 } }
   private fade = 1
-  private lead = 0
 
   /** True when the pose was changed (and written again). */
   update(dt: number, body: MotionBody, state: CaptainState): boolean {
@@ -202,11 +199,7 @@ export class CityWalk {
     turnBone(p, BONE.spine1, 1, 0, 0, lean * 0.6)
     turnBone(p, BONE.spine2, 1, 0, 0, lean * 0.4)
     turnBone(p, BONE.neck, 1, 0, 0, -lean * L.level)
-    const P = placeJoints(JOINTS, p, rest, BONE.calfR + 1).pos
-    const lead = (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg
-    // The arms trail a foot plant slightly, filtering abrupt IK corrections.
-    this.lead += (lead - this.lead) * (1 - Math.exp(-dt / 0.025))
-    poseArms(p, rest, m, w, this.lead)
+    poseArms(p, rest, m, w)
     // (`loose`: these elbows are bent as they should be; the floor for the clips' stiff ones is not to close them further)
     body.write(p, graph.loose + (1 - graph.loose) * w)
     return true
