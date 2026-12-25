@@ -20,7 +20,7 @@ import {
 import { newTrainingGround, roomQueued, roomUsed, soldiersOf, tickTraining, troopCount, type TrainingGround } from '../../training/index.ts'
 import type { ProgressHudState } from '../../ui/progress-hud/index.ts'
 import type { GateStatus } from '../../war-gate/index.ts'
-import type { Profile } from './profile.ts'
+import { extraRoom, type Profile } from './profile.ts'
 
 // ---- the purse ------------------------------------------------------------------------------------------------------
 
@@ -72,7 +72,7 @@ export const rosterOf = (p: Profile, f: FactionId): ArmyRoster => p.rosters[f] ?
 export function campOf(p: Profile, f: FactionId): TrainingGround {
   const [guard, caller] = soldiersOf(f)
   const { troops } = rosterOf(p, f)
-  const cap = getBuildingStats('training-ground', p.levels['training-ground']).troopCapacity
+  const cap = getBuildingStats('training-ground', p.levels['training-ground']).troopCapacity + extraRoom(p)
   return {
     ...(p.camps[f] ?? newTrainingGround(f)),
     cap,
