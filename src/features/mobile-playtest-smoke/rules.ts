@@ -30,7 +30,8 @@ export const BUTTONS: Readonly<Record<'city' | 'duel' | 'siege', readonly string
   // (`ebgd-`: the guide of a new player, who has not seen the base before)
   city: ['.eb-hud-menu-btn', '[data-do=leave]', '.ebgd-does>button', '.ebgd-main'],
   duel: [...HANDS, '#ebb-surge-btn'],
-  siege: [...HANDS, '.ebsg-card', '.ebsg-lane', '.ebsg-order', '.ebsg-stance', '.ebsg-trap'],
+  // (orders are one button since `orders-drawer`: the squads, roads, traps and stances wait inside it)
+  siege: [...HANDS, '.ebod-open'],
 }
 
 /** One way out of the base and back: the modes a plugin is told of, in order. */
