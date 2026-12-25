@@ -345,6 +345,8 @@ export function armyCaps(mode: ModeDef, setup: MatchSetup, player: ElementId): R
 
 /** How much bigger than 'standard' a bastion's army is (reinforcement pace, troops and tickets scale with it). */
 export function armyScale(caps: Record<ElementId, number>, mode: ModeDef): number {
+  // (a duel fields no soldiers at all: 0 / 0 made every troop count NaN)
+  if (mode.bots.cap <= 0) return 1
   return Math.max(1, Math.max(...ORDER.map((id) => caps[id])) / mode.bots.cap)
 }
 

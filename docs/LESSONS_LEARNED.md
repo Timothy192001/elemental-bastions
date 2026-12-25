@@ -64,3 +64,6 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: features that wrap `Scene.prototype.onBeforeRender` and let go in another order than they came leave a dead hook, which then wraps itself (stack overflow, no city after a War Gate fight) -> never save your own hook as "what was there before", and test two visits in one page.
 - 2026-12-25: `SiegeMatch.collide` makes about 4 KB of garbage a call, so using it for a whole army each tick fills memory -> keep flat rock numbers of your own (`src/features/large-attack-armies/army.ts`).
 - Measure the final written bones with player layers mounted. Keep gait corrections in the graph and CityWalk so combat poses cannot add a second arm swing or trunk lean.
+- 2026-12-25: a phone that takes the walkable base's WebGL picture closed the base into the main menu -> `src/features/loop-qa-polish` opens it again. Never open the base in the very frame it closed: other features still have to tidy up their draw hooks.
+- 2026-12-25: a mode with no soldiers (`bots.cap` 0) divided by it, and every troop count of a duel was NaN -> check a divisor that comes from a mode's table.
+- 2026-12-25: a feature's `*.test.ts` that no script runs fails unseen -> name it in `package.json` or in a `tests/*.vitest.ts`.

@@ -51,7 +51,7 @@ const asked = new Set<string>()
 function stage(p: StandInPage) {
   const ctx = {
     scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), hud: p.hud, phase: 'menu', mode: 'menu', element: 'earth', paused: false,
-    renderer: { domElement: (globalThis as unknown as { document: { createElement(t: string): unknown } }).document.createElement('canvas'), info: { render: {}, memory: {}, programs: [] }, capabilities: {}, getPixelRatio: () => 1 },
+    renderer: { domElement: (globalThis as unknown as { document: { createElement(t: string): unknown } }).document.createElement('canvas'), info: { render: {}, memory: {}, programs: [] }, capabilities: {}, getPixelRatio: () => 1, compile() {} },
     player: () => null,
     hook(name: string) {
       asked.add(name)
