@@ -204,7 +204,7 @@ export function createBaseGuide(props: BaseGuideProps): BaseGuide {
   function moveMark(view: GuideView): void {
     const zone = okT > 0 ? undefined : shown?.zone
     const to = zone ? nearestOf(props.points, zone, view.x, view.z) : null
-    mark.hidden = !to
+    if (mark.hidden === !!to) mark.hidden = !to
     if (!to) return
     const d = Math.hypot(to.x - view.x, to.z - view.z)
     placeMarker(view.camera, to.x, (view.groundY ?? 0) + 2.6, to.z, w, h, room, spot)

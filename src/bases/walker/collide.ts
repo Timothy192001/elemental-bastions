@@ -183,11 +183,14 @@ export function moveCircle(shapes: readonly Shape[], x: number, z: number, dx: n
 export function castLine(shapes: readonly Shape[], x: number, z: number, dx: number, dz: number, most: number, y = 0, rise = 0): number {
   let best = most
   for (const s of shapes) {
+    // (the camera asks every wall of a city each frame, several times over: read the corners in place)
     for (let i = 0; i < s.pts.length; i++) {
-      const [ax, az] = s.pts[i]
-      const [bx, bz] = s.pts[(i + 1) % s.pts.length]
-      const ex = bx - ax
-      const ez = bz - az
+      const a = s.pts[i]
+      const b = s.pts[(i + 1) % s.pts.length]
+      const ax = a[0]
+      const az = a[1]
+      const ex = b[0] - ax
+      const ez = b[1] - az
       const den = dx * ez - dz * ex
       if (Math.abs(den) < 1e-9) continue
       const t = ((ax - x) * ez - (az - z) * ex) / den

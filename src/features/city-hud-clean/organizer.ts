@@ -256,7 +256,7 @@ export class CityHudOrganizer {
     root.classList.toggle(ACTIVE_CLASS, !defending)
     root.classList.toggle(SHOW_NAV_CLASS, this.showNav)
 
-    if (this.menuBtn) {
+    if (this.menuBtn && this.menuBtn.hidden !== defending) {
       this.menuBtn.hidden = defending
     }
     if (defending) {

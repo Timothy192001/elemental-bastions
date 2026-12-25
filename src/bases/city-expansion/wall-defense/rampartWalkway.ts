@@ -293,6 +293,8 @@ export class RampartSpace {
   /** open, or about to be: ways are planned through it */
   gateWay = false
   private readonly near: Shape[] = []
+  private readonly all: Solid[] = []
+  private seen: { feet: number; open: boolean; extra: Solid[]; list: Shape[] } | null = null
 
   constructor(plan: RampartPlan, o: SpaceOptions = {}) {
     this.plan = plan
@@ -336,11 +338,15 @@ export class RampartSpace {
     return feet > this.plan.height * 0.5
   }
 
-  private *solids(open = this.gatePassable): Generator<Solid> {
-    yield* this.own
-    yield* this.extra
-    if (open) yield* this.gateLeaves
-    else yield this.gateShut
+  /** Every solid as it stands, in one list used again by the next call: asked several times a frame, by every shot too. */
+  private solids(open = this.gatePassable): readonly Solid[] {
+    const { all } = this
+    all.length = 0
+    for (const s of this.own) all.push(s)
+    for (const s of this.extra) all.push(s)
+    if (open) for (const s of this.gateLeaves) all.push(s)
+    else all.push(this.gateShut)
+    return all
   }
 
   /** What stops a body whose feet are at `feet`. The list is used again by the next call. */
@@ -357,8 +363,12 @@ export class RampartSpace {
 
   /** The same solids for a camera behind somebody at `feet`: by how high they really stand, seen from there. */
   cameraShapes(feet: number): Shape[] {
+    // (the same list while they stay as high as they were: along a walk it would be some hundred copies a frame)
+    const { seen, extra, gatePassable: open } = this
+    if (seen && seen.feet === feet && seen.open === open && seen.extra === extra) return seen.list
     const list: Shape[] = []
     for (const s of this.solids()) if (s.top > feet && s.y0 < feet + 2.2) list.push({ ...s.shape, height: s.top - feet })
+    this.seen = { feet, open, extra, list }
     return list
   }
 

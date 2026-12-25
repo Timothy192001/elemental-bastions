@@ -1,4 +1,5 @@
 import { lookFor } from './map-look.ts'
+import { splitInstances } from './instance-cells.ts'
 import { ridgeRockColliders, ridgeRocks } from './ridge-rocks.ts'
 import * as THREE from 'three'
 import { seeThroughWorld } from './see-through.ts'
@@ -1132,9 +1133,9 @@ function addRidgeRocks(scene: THREE.Scene): void {
   mesh.userData.onTerrain = true
   // Mark so the lift pass skips it (instances are already at terrain height).
   mesh.name = 'ridge-rocks'
-  mesh.computeBoundingSphere()
-  useScannedRock(mesh, 'rock_07', 1, 0xffffff)
-  scene.add(mesh)
+  const cells = splitInstances(mesh)
+  useScannedRock(cells, 'rock_07', 1, 0xffffff)
+  scene.add(...cells)
 }
 
 export function buildWorld(scene: THREE.Scene): World {

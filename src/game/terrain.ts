@@ -166,7 +166,7 @@ function shapeHeight(x: number, z: number, h: number): number {
         const abx = sh.bx - sh.ax
         const abz = sh.bz - sh.az
         const t = Math.max(0, Math.min(1, ((x - sh.ax) * abx + (z - sh.az) * abz) / (abx * abx + abz * abz)))
-        const d = Math.hypot(x - (sh.ax + abx * t), z - (sh.az + abz * t))
+        const d = len2(x - (sh.ax + abx * t), z - (sh.az + abz * t))
         cut = Math.max(cut, cutDepth(d, sh.half, sh.side, sh.depth))
       } else if (sh.t === 'fill') {
         const m = Math.max(Math.abs(x - sh.x) - sh.hx, Math.abs(z - sh.z) - sh.hz)
@@ -188,7 +188,7 @@ function shapeHeight(x: number, z: number, h: number): number {
         raise = Math.max(raise, rock, ramp)
       } else if (sh.t === 'hill') {
         // a round hill with a flat top for the fort (the inner 45%), sloping smoothly to its foot
-        const d = Math.hypot(x - sh.x, z - sh.z) / sh.r
+        const d = len2(x - sh.x, z - sh.z) / sh.r
         if (d < 1) raise = Math.max(raise, sh.h * (d <= 0.45 ? 1 : smooth01((1 - d) / 0.55)))
       }
     }
@@ -212,7 +212,7 @@ function shapeHeight(x: number, z: number, h: number): number {
 /** In the moat's water (not the dry city floor), at least `inset` metres from either shore. */
 export function inMoat(x: number, z: number, inset = 0): boolean {
   if (LAGOON.r <= 0) return false
-  const d = Math.hypot(x - LAGOON.x, z - LAGOON.z)
+  const d = len2(x - LAGOON.x, z - LAGOON.z)
   return d < LAGOON.r - inset && d > LAGOON_DRY.r + inset
 }
 
@@ -221,6 +221,11 @@ function hash2(ix: number, iz: number): number {
   h = Math.imul(h ^ (h >>> 13), 1274126177)
   h ^= h >>> 16
   return (h >>> 0) / 4294967295
+}
+
+/** A length (`Math.hypot` leaves garbage behind at every call, and the ground is asked for thousands of times a frame). */
+function len2(x: number, z: number): number {
+  return Math.sqrt(x * x + z * z)
 }
 
 function smooth01(t: number): number {
@@ -244,7 +249,7 @@ function segDist(x: number, z: number, r: Ridge): number {
   const abx = r.bx - r.ax
   const abz = r.bz - r.az
   const t = Math.max(0, Math.min(1, ((x - r.ax) * abx + (z - r.az) * abz) / (abx * abx + abz * abz)))
-  return Math.hypot(x - (r.ax + abx * t), z - (r.az + abz * t))
+  return len2(x - (r.ax + abx * t), z - (r.az + abz * t))
 }
 
 /** Look plan Step 86: the map's crater bowl and lake, if it has them (`applyMapTerrain`). */
@@ -254,7 +259,7 @@ const bowlAt = (r: number, a: number) => (BOWL.def ? bowlHeight(BOWL.def, r, a) 
 
 /** Hills and ridges only (no flattening). */
 export function naturalHeight(x: number, z: number): number {
-  let h = BOWL.def ? bowlHeight(BOWL.def, Math.hypot(x, z), Math.atan2(x, z)) : 0
+  let h = BOWL.def ? bowlHeight(BOWL.def, len2(x, z), Math.atan2(x, z)) : 0
   for (const l of TERRAIN.hills) h += l.amp * valueNoise(x / l.wave + TERRAIN.seed.x, z / l.wave + TERRAIN.seed.z)
   for (const r of RIDGES) {
     // outside the ridge's box grown by its width, the point is further than `width` from it: skip the distance
@@ -302,7 +307,7 @@ export function heightAt(x: number, z: number): number {
   }
   // Hazard pools lie flat at the height of their centre.
   for (const hz of HAZARDS) {
-    const d = Math.hypot(x - hz.x, z - hz.z)
+    const d = len2(x - hz.x, z - hz.z)
     if (d < hz.r + 4) {
       const t = blendOut(d, hz.r + 0.5, 3.5)
       const c = naturalHeight(hz.x, hz.z)
@@ -333,7 +338,7 @@ export function edgeCircles(): { x: number; z: number; r: number }[] {
 export function ridgeColliders(): { x: number; z: number; r: number }[] {
   const out: { x: number; z: number; r: number }[] = []
   for (const r of RIDGES) {
-    const len = Math.hypot(r.bx - r.ax, r.bz - r.az)
+    const len = len2(r.bx - r.ax, r.bz - r.az)
     const n = Math.max(2, Math.ceil(len / TERRAIN.ridgeStep))
     for (let i = 0; i <= n; i++) {
       const t = i / n
@@ -347,7 +352,7 @@ export function ridgeColliders(): { x: number; z: number; r: number }[] {
 export function slopeAt(x: number, z: number, step = 0.5): number {
   const dx = (heightAt(x + step, z) - heightAt(x - step, z)) / (2 * step)
   const dz = (heightAt(x, z + step) - heightAt(x, z - step)) / (2 * step)
-  return Math.hypot(dx, dz)
+  return len2(dx, dz)
 }
 
 /** How far the drawn ground may be off `heightAt` for feet to follow it, fading out up to the second (a step in the ground: the edge of a wall, a moat) (m). */
