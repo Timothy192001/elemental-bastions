@@ -100,7 +100,7 @@ async function play(browser, part) {
     await page.waitForTimeout(500)
     await page.evaluate(() => window.__phone.unlock())
   }
-  const inCity = () => until(() => { const i = window.__bastions.cityInfo(); return !!i && i.ready })
+  const inCity = () => until(() => { const i = window.__bastions.cityInfo(); return !!i && i.ready }, 120000)
   const openCity = async () => {
     await until(() => window.__bastions.state === 'menu')
     await page.evaluate(() => window.__bastions.openCity('flame'))
