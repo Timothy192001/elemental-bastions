@@ -10,7 +10,7 @@ const waterCaustics = /* glsl */ `
     float d = seam(q + drift * 0.3);
     float line = 1.0 - smoothstep(0.0, 0.09, d);
     float glint = line * (0.5 + 0.5 * sin(9.0 * r + 4.0 * t + swell * 6.0));
-    return vec4(mix(uColor, uHighlight, glint), 0.11 + line * 0.36 + glint * 0.55);
+    return vec4(mix(uColor, uHighlight, glint) * (1.0 + 0.78 * glint * glint), 0.11 + line * 0.36 + glint * 0.55);
   }
 `
 

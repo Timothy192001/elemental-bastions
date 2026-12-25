@@ -1196,8 +1196,8 @@ class Graph implements FullGraph {
       tx *= G.stretch / l
       tz *= G.stretch / l
     }
-    springTo(this.tx, tx, 0.06, h)
-    springTo(this.tz, tz, 0.06, h)
+    springTo(this.tx, tx, 0.038, h)
+    springTo(this.tz, tz, 0.038, h)
     this.want.ux = (x * hc + z * hs) / stride
     this.want.uz = (z * hc - x * hs) / stride
   }

@@ -27,7 +27,7 @@ export type ShadowTier = 'low' | 'medium' | 'high'
 export const FIRST_STEP: Readonly<Record<ShadowTier, number>> = { high: 0, medium: 1, low: 3 }
 
 export const SHADOW = {
-  day: 1.6,
+  day: 1.32,
   /** The box's middle lies this share of its half-side ahead of the player, the way the camera looks. */
   ahead: 0.4,
   /** The light stands this far off (metres). */
@@ -188,7 +188,7 @@ export class ShadowQuality {
       c.far = SHADOW.off + reach * 2.5
       c.updateProjectionMatrix()
       const texel = (reach * 2) / map
-      s.normalBias = Math.min(0.09, Math.max(0.02, texel * 1.3))
+      s.normalBias = Math.min(0.09, Math.max(0.02, texel * 1.1))
       s.bias = -0.0003
     }
     const flat = ahead ? Math.hypot(ahead.x, ahead.z) : 0

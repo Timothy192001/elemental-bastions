@@ -66,7 +66,10 @@ const GradeShader = {
       vec3 col = c.rgb;
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l), col, uSat);
-      col = (col - 0.5) * uContrast + 0.5;
+      // Preserve dark folds and roll bright trim into white without clipping channels.
+      col = (col - 0.36) * uContrast + 0.36;
+      vec3 shoulder = max(col - 0.78, 0.0);
+      col -= shoulder * shoulder / (0.42 + shoulder);
       col *= uTint;
       // cool shadows, warm highlights (weights from the brightness before the grade)
       float hi = smoothstep(0.25, 0.85, l);

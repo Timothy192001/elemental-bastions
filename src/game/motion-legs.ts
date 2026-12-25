@@ -532,9 +532,6 @@ export const LEGS = {
   over: [0.03, 0.12, 0.09],
   /** ... and set down once it is this near (m) */
   near: 0.02,
-  /** a foot set down still gives this much (s of its last speed, at most so many metres) */
-  give: 0.018,
-  giveMost: 0.011,
   /** steps in place: how far off a standing foot may be (m, radians), at first and once at rest; how long and high they are */
   stand: { off: 0.11, twist: 0.52, fine: 0.045, fineTwist: 0.2, calm: 0.7, time: 0.19, perMetre: 0.35, low: 0.03, high: 0.1 },
   /** the same while a move holds the body: the clip's own footing counts */
@@ -543,7 +540,7 @@ export const LEGS = {
   carried: 2.2,
   /** hips lowered so that both legs reach: at most (m; running), how quickly down and up (s), and the share of a leg
    *  that counts */
-  drop: { most: 0.17, run: 0.035, down: 0.09, up: 0.24, reach: 0.975 },
+  drop: { most: 0.17, run: 0.047, down: 0.062, up: 0.21, reach: 0.966 },
   /** at rest the hips follow the feet a little (share, at most m) and lean over the one that stands during a step (m) */
   follow: { share: 0.5, most: 0.06, step: 0.022, time: 0.26 },
   /** a running foot lower than this lies along the ground it is about to stand on (m) */
@@ -610,9 +607,6 @@ class Foot {
   /** seconds since it was last let go, and how long it still has to be lifted because it was pulled off */
   since = 9
   hurry = 0
-  /** what is left of its speed when it was set down (m/s, world) */
-  gx = 0
-  gz = 0
   /** the ground under it: height (m), and its rise along the world's x and z */
   gy = 0
   readonly rx: Spring = { x: 0, v: 0 }
@@ -837,7 +831,7 @@ export class Legs {
     f.p = -1
     f.late = false
     f.since = 9
-    f.hurry = f.gx = f.gz = f.vx = f.vz = 0
+    f.hurry = f.vx = f.vz = 0
     for (const s of [f.ox, f.oz, f.oa, f.oy, f.hang, f.rx, f.rz]) s.x = s.v = 0
     if (held) this.slope(f, x, z, place)
     f.rx.x = f.riseX
@@ -887,21 +881,12 @@ export class Legs {
   private setDown(f: Foot, place: MotionPlace): void {
     f.held = true
     f.late = false
-    // a little of its last speed is given away over the next moments, or the knee would stop dead
-    f.gx = f.vx
-    f.gz = f.vz
-    const v = Math.hypot(f.gx, f.gz)
-    const most = LEGS.giveMost / LEGS.give
-    if (v > most) {
-      f.gx *= most / v
-      f.gz *= most / v
-    }
     this.slope(f, f.x, f.z, place)
   }
 
   private hold(f: Foot, i: number, w: LegsWant, wx: number, wz: number, wa: number, sole: number, stretched: number): void {
     const { dt, cs, sn, spin, carried } = this.now
-    // what the clip slides it by itself, and the last of its landing
+    // Only authored footwork can shift the anchor. Absorb landing vertically.
     if (w.kind === CLIP) {
       const ox = w.own[i * 2]
       const oz = w.own[i * 2 + 1]
@@ -909,11 +894,6 @@ export class Legs {
       f.z += -ox * sn + oz * cs
       f.yaw += w.spin[i]
     }
-    const e = Math.exp(-dt / LEGS.give)
-    f.x += f.gx * LEGS.give * (1 - e)
-    f.z += f.gz * LEGS.give * (1 - e)
-    f.gx *= e
-    f.gz *= e
     springTo(f.oy, 0, 0.1, dt)
     const off = Math.hypot(f.x - wx, f.z - wz)
     const twist = Math.abs(wrap(f.yaw - wa))
@@ -993,7 +973,6 @@ export class Legs {
     if (f.p >= 1) {
       f.p = -1
       f.held = true
-      f.gx = f.gz = 0
       f.oy.x = f.oy.v = 0
       this.slope(f, f.x, f.z, place)
     }

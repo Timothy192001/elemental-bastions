@@ -15,14 +15,14 @@ export const SUN_SHADOW = {
   /** the box's centre is pushed this far (m) ahead of the player along the camera's view */
   ahead: 12,
   /** a duel's box (two fighters, close): tighter, so crisper, and further ahead */
-  duel: { span: 24, spanPhone: 22, ahead: 13 },
+  duel: { span: 20, spanPhone: 18, ahead: 10 },
   /** menu and intro: a wide box round the middle of the map */
   wide: 110,
   /** blob shadows (Low): radius (m) of a standing fighter of size 1, darkness, and how they fade in the air */
   blob: { radius: 0.7, alpha: 0.72, fadeHeight: 3.5, grow: 0.35 },
   /** look plan Step 16.2: with real shadows on, a smaller, fainter contact shadow right under the feet
    *  (where the shadow map is too coarse to ground a fighter); gone once the feet leave the ground */
-  contact: { radiusK: 0.7, alpha: 0.4, fadeHeight: 1.2 },
+  contact: { radiusK: 0.78, alpha: 0.49, fadeHeight: 1.2 },
 }
 
 /** Where the shadow box is centred: ahead of the player along the camera's forward (sin yaw, cos yaw). */

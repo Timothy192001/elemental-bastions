@@ -48,3 +48,4 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: a test whose imports use constructor parameter properties fails under `--experimental-strip-types` -> run that one with `--experimental-transform-types`.
 - 2026-12-24: two files in `src` that both `declare global { ... lab }` break the typecheck -> set `window.lab` with a cast.
 - 2026-12-24: wrist clearance alone missed the fingers at the sash and high heels lifting the robe -> sample both hands and the bent legs over full strides after arm easing (`src/art/astra-3d/locomotion.test.ts`).
+- 2026-12-25: Check the last writer in each mode. The starter yard uses its own courtyard-earth shader and BaseHero applies CityWalk after the motion graph, so tests of the default floor and graph alone miss both.

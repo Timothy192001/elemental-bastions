@@ -12,7 +12,7 @@ const windRibbon = /* glsl */ `
     float silk = 1.0 - smoothstep(0.01, 0.04 + arc * 0.11, line);
     float thread = 1.0 - smoothstep(0.0, 0.025, abs(line - 0.19));
     float alpha = (silk + 0.4 * thread) * (0.2 + 0.8 * arc) * smoothstep(0.12, 0.46, r);
-    return vec4(mix(uColor, uHighlight, silk * arc), alpha);
+    return vec4(mix(uColor, uHighlight, silk * arc) * (1.0 + 0.65 * thread + 0.32 * arc), alpha);
   }
 `
 

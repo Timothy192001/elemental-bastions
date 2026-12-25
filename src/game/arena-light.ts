@@ -10,11 +10,11 @@ export const ARENA_LIGHT = {
   bounce: { value: new THREE.Color(0, 0, 0) },
   /** the bounce falls off by this height (m); share of the sky's light left at the very ground, all of it from here (m) */
   reach: 1.1,
-  floor: 0.42,
+  floor: 0.32,
   open: 0.55,
   /** the sun's edge: strength, how narrow, how much of it is the material's own colour */
-  rim: 0.85,
-  narrow: 4.5,
+  rim: 1.18,
+  narrow: 3.65,
   own: 0.55,
 }
 
@@ -33,6 +33,31 @@ export function surfacesOf(name: string): Surfaces {
 }
 
 const f = (v: number): string => v.toFixed(3)
+
+// Surface weights are uniforms so equipment swaps reuse the warmed program.
+// Threads fade at a pixel footprint of half a period to avoid moving moire.
+const FINISH = /* glsl */ `
+{
+  float edge = 1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0);
+  float grain = 0.0;
+  #ifdef USE_MAP
+    vec2 thread = vMapUv * vec2(156.0,194.0);
+    vec2 visibleThread = 1.0-smoothstep(vec2(0.16),vec2(0.5),fwidth(thread));
+    vec2 yarn = sin(thread*6.2831853)*visibleThread;
+    grain = yarn.x*yarn.y;
+    #ifdef USE_NORMALMAP_TANGENTSPACE
+      normal = normalize(normal + tbn * vec3(yarn * (0.11*uFinish.x+0.048*uFinish.y),0.0));
+    #endif
+  #endif
+  diffuseColor.rgb *= 1.0 + grain*(0.19*uFinish.x+0.08*uFinish.y);
+  roughnessFactor = mix(roughnessFactor,0.84+0.11*grain,0.56*uFinish.x);
+  roughnessFactor = mix(roughnessFactor,0.32+0.09*grain,0.72*uFinish.y);
+  metalnessFactor = max(metalnessFactor,0.72*uFinish.y);
+  float fibre = max(uFinish.z, uEbKind.x*(1.0-smoothstep(0.035,0.13,diffuseColor.r)));
+  roughnessFactor = mix(roughnessFactor,0.54-0.17*edge,fibre);
+  diffuseColor.rgb *= 1.0+fibre*(0.64*edge*edge-0.09);
+  roughnessFactor = mix(roughnessFactor,0.145,uFinish.w);
+}`
 
 const LIGHT = /* glsl */ `
 {
@@ -55,7 +80,7 @@ const LIGHT = /* glsl */ `
     reflectedLight.directSpecular += directLight.color * mix(vec3(0.5), diffuseColor.rgb, ${f(ARENA_LIGHT.own)}) * ebEdge * ${f(ARENA_LIGHT.rim)} * RECIPROCAL_PI;
     float ebWrap = max(0.0, (ebNLs + 0.45) / 1.45) - ebNL;
     float ebSheen = pow(1.0 - ebNv, 2.2) * (0.25 + 0.75 * ebNL);
-    reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * (max(0.0, uEbKind.x) * ebWrap * vec3(0.55, 0.23, 0.165) + uEbKind.y * ebSheen * 0.32) * RECIPROCAL_PI;
+    reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * (max(0.0, uEbKind.x) * ebWrap * vec3(0.72, 0.31, 0.19) + uEbKind.y * ebSheen * 0.46) * RECIPROCAL_PI;
     float ebNh = max(dot(normal, normalize(ebL + ebV)), 0.0);
     reflectedLight.directSpecular += directLight.color * ebNL * (uEbKind.z * pow(ebNh, 36.0) * 0.12 + uEbKind.w * pow(ebNh, 220.0) * 0.35);
   #endif
@@ -68,11 +93,18 @@ export function addArenaLight(mat: THREE.MeshStandardMaterial, ground: { value: 
   const prev = mat.onBeforeCompile
   const prevKey = mat.customProgramCacheKey()
   const uKind = { value: new THREE.Vector4(...kind) }
+  const finish = { value: new THREE.Vector4(
+    /cloth|fabric|^(coat|under|wrap|hood|robe|tunic)/.test(mat.name) ? 1 : 0,
+    /^(trim|metal|gold|buckle)|gear_metal/.test(mat.name) ? 1 : 0,
+    /hair|beard/.test(mat.name) ? 1 : 0,
+    mat.userData.heroEyes ? 1 : 0,
+  ) }
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r)
     sh.uniforms.uEbBounce = ARENA_LIGHT.bounce
     sh.uniforms.uEbGround = ground
     sh.uniforms.uEbKind = uKind
+    sh.uniforms.uFinish = finish
     sh.vertexShader = ('uniform float uEbGround;\nvarying float vEbHigh;\n' + sh.vertexShader).replace(
       '#include <project_vertex>',
       `#include <project_vertex>
@@ -83,8 +115,9 @@ export function addArenaLight(mat: THREE.MeshStandardMaterial, ground: { value: 
       #endif`,
     )
     sh.fragmentShader =
-      'uniform vec3 uEbBounce;\nuniform vec4 uEbKind;\nvarying float vEbHigh;\n' +
-      sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + LIGHT)
+      'uniform vec3 uEbBounce;\nuniform vec4 uEbKind; uniform vec4 uFinish;\nvarying float vEbHigh;\n' +
+      sh.fragmentShader.replace('#include <lights_physical_fragment>', FINISH + '\n#include <lights_physical_fragment>')
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + LIGHT)
   }
   mat.customProgramCacheKey = () => prevKey + '|eb-arena'
   mat.needsUpdate = true

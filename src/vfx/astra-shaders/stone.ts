@@ -14,7 +14,7 @@ const earthShockwave = /* glsl */ `
     float gap = min(spoke, crosscut + 0.07 * max(grit, 0.0));
     float crack = (1.0 - smoothstep(0.003, 0.028, gap)) * (1.0 - smoothstep(-0.07, 0.0, d));
     float strength = (1.0 - vLife * vLife) * (rim + crack);
-    return vec4(mix(uColor, uHighlight, rim), strength);
+    return vec4(mix(uColor, uHighlight, rim) * (0.74 + 0.68 * rim + 0.38 * grit), strength);
   }
 `
 

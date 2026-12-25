@@ -91,7 +91,8 @@ export const COURT_COLOR = /* glsl */ `
     gCourt *= step(0.004, cm.r);
     gDamp = cm.g;
     // no two stretches of a floor wear alike
-    cc *= mix(0.74, 1.14, cBig) * mix(0.9, 1.08, cFine);
+    float crevice = 1.0 - smoothstep(0.18, 0.73, nh.z);
+    cc *= mix(0.65, 1.24, cBig) * mix(0.79, 1.2, cFine) * (1.0 - 0.32 * crevice);
     // (the scans' own hues run strong: a third of the way to grey, then the map's tint)
     cc = mix(cc, vec3(dot(cc, vec3(0.3, 0.59, 0.11))), 0.35) * uCourtTint;
     cc = mix(cc, dot(cc, vec3(0.3, 0.59, 0.11)) * paintHue, uCourtMix.z);
@@ -104,10 +105,10 @@ export const COURT_COLOR = /* glsl */ `
     // wet ground: darker, its hue muted (the sun and the sky shine on it instead)
     vec3 soaked = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), 0.35) * vec3(0.27, 0.255, 0.225);
     diffuseColor.rgb = mix(diffuseColor.rgb, soaked, gDamp);
-    gCourtN = vec3(nh.xy * 2.0 - 1.0, 0.0);
+    gCourtN = vec3((nh.xy * 2.0 - 1.0) * (1.12 + 0.17 * crevice), 0.0);
     gCourtN.z = sqrt(max(0.05, 1.0 - dot(gCourtN.xy, gCourtN.xy)));
     // the worn tops of the stones are smoother than their edges and the soil on them
-    gCourtRough = mix(0.62, 0.93, clamp((1.0 - nh.z) * 1.1 + gFill * 0.8 + moss, 0.0, 1.0));
+    gCourtRough = mix(0.48, 0.96, clamp((1.0 - nh.z) * 1.1 + gFill * 0.8 + moss, 0.0, 1.0));
   }`
 
 export const COURT_ROUGH = /* glsl */ `

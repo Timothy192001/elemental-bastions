@@ -487,18 +487,18 @@ export class FxBus {
           if (a <= 0.004) discard;
           #ifdef FX_LIT
             // lit from above in screen space whatever the puff's turn: the sky side is brighter
-            vec3 col = vColor * (0.35 + 0.65 * tex.rgb) * mix(0.8, 1.06, clamp(0.5 + c.y * 1.4, 0.0, 1.0));
+            vec3 col = vColor * (0.35 + 0.65 * tex.rgb) * mix(0.57, 1.27, clamp(0.5 + c.y * 1.4, 0.0, 1.0));
           #else
             // glows: the bright core runs a little hotter towards white
             vec3 col = vColor * tex.rgb + vec3(0.12) * tex.r * tex.r * vColor.r;
             if (vGain < -0.5) {
               float hot = smoothstep(0.22, 0.55, q.x);
-              gl_FragColor = vec4((col + vec3(0.68, 0.31, 0.045) * hot) * a * hot, 0.0);
+              gl_FragColor = vec4((col + vec3(1.12, 0.49, 0.085) * hot) * a * hot, 0.0);
               return;
             }
             // light is only added; a flame is laid over what is behind it, or on a sunlit meadow it is a pale smear
             // (hot down its middle, a shade further gone at its edges)
-            vec3 burn = mix(vColor * vec3(1.05, 0.5, 0.16), vColor * vec3(1.35, 1.2, 0.95), smoothstep(0.62, 1.0, tex.r));
+            vec3 burn = mix(vColor * vec3(1.05, 0.5, 0.16), vColor * vec3(1.68, 1.33, 1.04), smoothstep(0.62, 1.0, tex.r));
             gl_FragColor = vGain > 0.5 ? vec4(burn * a, a * 0.82) : vec4(col * a * a, 0.0);
             return;
           #endif
@@ -1056,9 +1056,9 @@ export class FxBus {
   /** A drift of mist (use on a normal-blend bus): pale, hangs in the air, spreads and thins. */
   mist(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number): void {
     const p = plumes()
-    if (p) return p.smoke(x, y, z, vx, vy, vz, life * 1.2, (size / 60) * 2.6, Math.min(y, heightAt(x, z)), 0xeaf2f5, 0.075, 0.15)
+    if (p) return p.smoke(x, y, z, vx, vy, vz, life * 1.2, (size / 60) * 2.6, Math.min(y, heightAt(x, z)), 0xbce4f8, 0.115, 0.18)
     this.groundY = 0
-    this.spawnOne(MODE_MIST, x, y, z, vx, vy, vz, life, size, 0xd4e8ee)
+    this.spawnOne(MODE_MIST, x, y, z, vx, vy, vz, life, size, 0xb4def2)
   }
 
   // ---- Earth (MASTER_PLAN 6.3). Use on the normal-blend bus. ----
@@ -1066,7 +1066,7 @@ export class FxBus {
   /** Dust that rolls out low along the ground, slows, sinks and settles. `hex` brown-grey. */
   dust(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, hex = 0x8a7a66, floor = y - 0.3): void {
     const p = plumes()
-    if (p) return p.smoke(x, y, z, vx, vy, vz, life * 1.2, (size / 60) * POWER.earth.size * 2, floor, sandy(hex), 0.36, 0.1)
+    if (p) return p.smoke(x, y, z, vx, vy, vz, life * 1.2, (size / 60) * POWER.earth.size * 2, floor, sandy(hex), 0.43, 0.14)
     this.groundY = 0
     this.nextFloor = floor
     this.spawnOne(MODE_DUST, x, y, z, vx, vy, vz, life, size * POWER.earth.size, hex, Math.random() * 6.28)
@@ -1175,8 +1175,8 @@ export class FxBus {
         px += (this.vx[i] + perpX) * step
         py += (this.vy[i] + Math.sin(this.phase[i]) * 1.4) * step
         pz += (this.vz[i] + perpZ) * step
-        this.sizes[i] = baseSz * (1.05 - ageNorm * 0.35)
-        this.alphas[i] = fade * 0.75
+        this.sizes[i] = baseSz * (1.24 - ageNorm * 0.47)
+        this.alphas[i] = fade * 0.89
       } else if (m === MODE_WATER_UP) {
         this.vy[i] -= 18.0 * step
         px += this.vx[i] * step
@@ -1323,14 +1323,15 @@ export class FxBus {
         this.sizes[i] = baseSz * (0.5 + ageNorm * 1.1)
         this.alphas[i] = (1 - ageNorm) * 0.55
       } else if (m === MODE_MIST) {
-        this.vx[i] *= 0.95
-        this.vz[i] *= 0.95
-        this.vy[i] = this.vy[i] * 0.95 + 0.08 * step
+        const linger = Math.exp(-2.7 * step)
+        this.vx[i] *= linger
+        this.vz[i] *= linger
+        this.vy[i] = this.vy[i] * linger + 0.15 * step
         px += this.vx[i] * step
         py += this.vy[i] * step
         pz += this.vz[i] * step
         this.sizes[i] = baseSz * (0.7 + ageNorm * 1.4)
-        this.alphas[i] = Math.min(1, ageNorm * 5) * (1 - ageNorm) * 0.38
+        this.alphas[i] = Math.min(1, ageNorm * 5) * (1 - ageNorm) * 0.46
       } else if (m === MODE_GLINT) {
         this.vy[i] -= 4 * step
         px += this.vx[i] * step

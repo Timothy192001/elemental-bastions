@@ -18,11 +18,11 @@ export const ATMOSPHERE = {
   // Far haze: beyond the fog start the colour drifts toward this blue-grey (display values, 0..1),
   // up to hazeShare of the way at the fog end.
   haze: [0.6, 0.68, 0.78] as [number, number, number],
-  hazeShare: 0.45,
+  hazeShare: 0.62,
   // Look plan Step 12.1: the far fog takes the sun's colour looking toward the sun (this much at most) and
   // leans further to the blue-grey haze looking away from it (this much more). Lit materials only: they
   // already carry the sun (directional light 0), so no new uniform and no new shader key.
-  sunWarm: 0.45,
+  sunWarm: 0.56,
   sunPower: 3,
   awayCool: 0.25,
   // Step 12.3: no fog at all on anything this close, whatever the weather (distance fog starts further out)
@@ -73,7 +73,9 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
     float bank = exp(-0.095 * max(0.0, vFogWorld.y + cameraPosition.y));
     float optical = fogDensity * max(0.0, distance(vFogWorld, cameraPosition) - 9.0) * (0.8 + 0.48 * bank);
     float fogFactor = 1.0 - exp(-optical * optical);
-    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+    // Keep the roofs legible above the denser air at street level.
+    vec3 airTint = mix(vec3(0.83,0.96,1.12), vec3(1.05,0.99,0.92), bank);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * airTint, fogFactor);
   #else
     vec3 fogRel = vFogWorld - cameraPosition;
     float fogDist = length( fogRel );
