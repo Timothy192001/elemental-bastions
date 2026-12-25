@@ -140,7 +140,7 @@ class Walk {
       if (!this.gone) city.close()
     })
     document.body.append(root)
-    this.controls = new WalkerControls(root)
+    this.controls = new WalkerControls(root, { ring: true })
     this.controls.enable(false)
     this.prompt = new WalkerPrompt(root, () => this.walker?.tap())
     root.addEventListener('pointerdown', this.press, true)
