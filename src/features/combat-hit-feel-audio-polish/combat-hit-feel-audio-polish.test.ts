@@ -3,6 +3,7 @@ import { FACTION_IDS } from '../../bases/core/index.ts'
 import type { CityDefense } from '../../bases/integration/city-defense/index.ts'
 import { RATE } from '../../audio/dsp.ts'
 import { TAKES, bakeCue } from './cues.ts'
+import { Footfalls, type Body } from './footfalls.ts'
 import { RaidReader, type RaidTold } from './raid.ts'
 import { Recovery, WAKE, watchPage, type Page, type Sleeper } from './recovery.ts'
 import { CAP, CUES, JOLT, JoltGate, RAID, Spring, VoiceCap, loudAt } from './rules.ts'
@@ -357,7 +358,38 @@ const away = (ctx: Sleeper | null = new ContextStub()) => {
     turn(600)
     return (node.memoryUsage().heapUsed - heap) / 600
   }).sort((a, b) => a - b)
-  assert.ok(left[4] < 600, `${left[4]} bytes a frame`)
+  assert.ok(Math.abs(left[4]) < 600, `${left[4]} bytes a frame`)
   assert.ok(ms < 0.2, `${ms} ms a frame`)
   console.log(`combat-hit-feel-audio-polish ok: ${left[4].toFixed(0)} bytes and ${ms.toFixed(4)} ms a frame with sixty raiders`)
+}
+
+// ---- the feet, looked at every frame (what is heard of them: tests/audio-foley-polish.vitest.ts) ----
+
+{
+  const joint = () => ({ matrixWorld: { elements: new Array<number>(16).fill(0.5) } })
+  const boots = [0, 1].map(() => ({ ball: joint() }))
+  const touched = { boots }
+  const body = { root: joint(), animator: { touching: () => touched } } as unknown as Body
+  const feet = new Footfalls(rig().bus as unknown as Bus, () => body)
+  feet.update(1 / 60, true)
+  // (so little time that it never looks for the body again, which is twice a second)
+  const DT = 1e-6
+  const turn = (n: number, v: number) => {
+    for (let i = 0; i < n; i++) {
+      for (const o of [body.root, boots[0].ball, boots[1].ball]) o.matrixWorld.elements[12] += v * DT
+      feet.update(DT, true)
+    }
+  }
+  const left = [0, 7].map((v) => {
+    turn(20000, v)
+    return Array.from({ length: 9 }, () => {
+      const heap = node.memoryUsage().heapUsed
+      turn(3000, v)
+      return (node.memoryUsage().heapUsed - heap) / 3000
+    }).sort((a, b) => a - b)[4]
+  })
+  // (40 on a quiet machine; on a busy one the code is made fast later. Asking for the ground's height was 920)
+  assert.ok(left.every((b) => Math.abs(b) < 400), `${left} bytes a frame for the feet, standing and running`)
+  feet.dispose()
+  console.log(`the feet: ${left.map((b) => b.toFixed(0)).join(' and ')} bytes a frame, standing and running`)
 }

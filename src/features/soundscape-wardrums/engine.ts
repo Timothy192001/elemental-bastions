@@ -1,15 +1,16 @@
-// Plays recipes.ts with Web Audio. The game's own AudioContext and mixer cannot be reached from a feature, so this has a
-// context of its own, made and woken by the player's taps (src/audio/unlock.ts, as the game's), with a gain per group
-// that follows the game's sliders, switches and mute through the game's own rule (mix.ts), and a limiter.
-import { audioContextClass, unlockOnGesture, type GesturePage } from '../../audio/unlock.ts'
+// Plays recipes.ts with Web Audio, on the game's own AudioContext and through its one limiter: a second context beside it
+// would add up with it past full scale, and be one more for an iPhone to put to sleep. A gain per group follows the
+// game's sliders, switches and mute through the game's own rule (mix.ts); the city's sound mixer gives the drums a level
+// that is not the Music slider's, so they join the mixer behind its groups.
 import { groupLevel, type MixVolumes } from '../../game/mix.ts'
+import type { Mixer } from '../../game/mixer.ts'
 import { lengthOf, type Recipe } from './recipes.ts'
 
 export type Group = 'music' | 'effects' | 'ambience'
 const GROUPS: readonly Group[] = ['music', 'effects', 'ambience']
 
 /** Loudness of each group before the player's slider: all of it lies under the game's own sound. */
-export const TRIM: Readonly<Record<Group, number>> = { music: 0.11, effects: 0.18, ambience: 0.13 }
+export const TRIM: Readonly<Record<Group, number>> = { music: 0.096, effects: 0.158, ambience: 0.114 }
 /** Sounds at once; one more is left out. */
 export const MOST = 18
 
@@ -22,9 +23,10 @@ export interface Shot {
   pan?: number
 }
 
-/** The page: gestures, and whether it is looked at. */
-export interface Page extends GesturePage {
-  readonly hidden: boolean
+/** As much of the game's `AudioBus` as is used. */
+export interface Bus {
+  getContext(): AudioContext | null
+  getMixer(): Mixer | null
 }
 
 interface Graph {
@@ -40,43 +42,29 @@ export class DrumEngine {
   private graph: Graph | null = null
   private level: Record<Group, number> = { music: 0, effects: 0, ambience: 0 }
   private voices = 0
-  private readonly stopListening: () => void
-  private readonly page: Page
-  private readonly make: () => AudioContext | null
+  private readonly bus: Bus
   private gone = false
   /** sounds played (for checks) */
   readonly played: Record<string, number> = {}
 
-  constructor(page: Page, make: () => AudioContext | null = newContext) {
-    this.page = page
-    this.make = make
-    this.stopListening = unlockOnGesture(page, () => this.open(), () => this.graph?.ctx ?? null)
-    page.addEventListener('visibilitychange', this.onHide)
+  constructor(bus: Bus) {
+    this.bus = bus
   }
 
-  // (unlock.ts wakes it when the page is back)
-  private readonly onHide = (): void => {
-    const ctx = this.graph?.ctx
-    if (this.page.hidden && ctx?.state === 'running') void ctx.suspend().catch(() => undefined)
-  }
-
-  /** Inside a gesture. */
-  private open(): AudioContext | null {
-    if (this.graph || this.gone) return this.graph?.ctx ?? null
-    const ctx = this.make()
-    if (!ctx) return null
-    const limiter = ctx.createDynamicsCompressor()
-    limiter.threshold.value = -10
-    limiter.ratio.value = 12
-    limiter.connect(ctx.destination)
+  /** The game opens its sound at the first tap; from then on this has a place in it. */
+  private open(): Graph | null {
+    if (this.graph || this.gone) return this.graph
+    const ctx = this.bus.getContext()
+    const mixer = ctx && this.bus.getMixer()
+    if (!mixer) return null
     const groups = {} as Record<Group, GainNode>
     for (const g of GROUPS) {
       groups[g] = ctx.createGain()
       groups[g].gain.value = this.level[g] * TRIM[g]
-      groups[g].connect(limiter)
+      // (where the mixer's own groups meet, ahead of the limiter)
+      groups[g].connect(mixer['pre'])
     }
-    this.graph = { ctx, groups, air: noise(ctx, false), grit: noise(ctx, true) }
-    return ctx
+    return (this.graph = { ctx, groups, air: noise(ctx, false), grit: noise(ctx, true) })
   }
 
   /** The player's sliders, switches and mute. */
@@ -91,7 +79,7 @@ export class DrumEngine {
   }
 
   get running(): boolean {
-    return this.graph?.ctx.state === 'running'
+    return this.open()?.ctx.state === 'running'
   }
 
   get now(): number {
@@ -170,17 +158,9 @@ export class DrumEngine {
   dispose(): void {
     if (this.gone) return
     this.gone = true
-    this.stopListening()
-    this.page.removeEventListener('visibilitychange', this.onHide)
-    const { graph } = this
+    for (const g of GROUPS) this.graph?.groups[g].disconnect()
     this.graph = null
-    if (graph && graph.ctx.state !== 'closed') void graph.ctx.close().catch(() => undefined)
   }
-}
-
-function newContext(): AudioContext | null {
-  const Ctx = audioContextClass()
-  return Ctx && new Ctx()
 }
 
 /** Two seconds of noise. `grit`: some fifty snaps a second, each dying away at once. */

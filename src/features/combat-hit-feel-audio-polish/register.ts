@@ -1,6 +1,7 @@
 // Hit feel and sound polish for the Duel and for attacking or defending a base: a short clean sound of the element on every
-// blow of the player's or on them, a clang on a guard, a small knock of the picture where the game makes none, all of it
-// capped; and a game that comes back whole when the app was left or the phone locked. No buttons, nothing on the page.
+// blow of the player's or on them, a push under every move they let go, a clang on a guard, a small knock of the picture
+// where the game makes none, all of it capped; footsteps that go with the feet; and a game that comes back whole when the
+// app was left or the phone locked. No buttons, nothing on the page.
 // See README.md.
 import * as THREE from 'three'
 import { toFaction, type FactionId } from '../../bases/core/index.ts'
@@ -10,16 +11,23 @@ import { AudioBus } from '../../game/audio.ts'
 import type { ElementId } from '../../game/elements.ts'
 import { GameFeel } from '../../game/feel.ts'
 import { KICK, kickOnScreen, type HitTier } from '../../game/hit-feel.ts'
+import { MotionStage } from '../../game/motion-stage.ts'
 import { getSettings, onSettingsChange } from '../../game/settings.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
+import { Footfalls, type Body } from './footfalls.ts'
 import { Recovery, watchPage, type Page } from './recovery.ts'
 import { RaidReader, type RaidTold } from './raid.ts'
-import { JOLT, JoltGate, Spring, loudAt, type Jolt } from './rules.ts'
+import { CastGate, JOLT, JoltGate, Spring, loudAt, type Jolt } from './rules.ts'
 import { HitSound } from './sound.ts'
 
 /** How loud: one on one the game has sounds of its own for all of it, and this is only their edge. */
 const LOUD = { duel: 0.5, siege: 0.9, raid: 1 } as const
 const DUELS: ReadonlySet<string> = new Set(['duel', 'trial', 'trial2'])
+
+/** The steps of the walkable city, asked for by their path: gone (or no Vite, in a plain node test), there are none to match. */
+const cityStep = Object.values(import.meta.env
+  ? import.meta.glob<{ WeightSound?: ConstructorParameters<typeof Footfalls>[2] }>('../hero-impact-weight/sound.ts', { eager: true })
+  : {})[0]?.WeightSound ?? null
 
 type AnyFn = (...args: never[]) => unknown
 
@@ -51,13 +59,29 @@ function behind<T extends object, K extends keyof T>(ctx: FeatureContext, proto:
   return found
 }
 
+/** The player's own body in a match: the hook that says what it does is handed it. */
+function bodyOf(ctx: FeatureContext): Body | null {
+  let body: Body | null = null
+  const stop = follow(MotionStage.prototype, 'info', (_s, [bodies]) => void (body = bodies.find((b) => b.name === 'me')?.cap ?? null))
+  try {
+    ctx.hook('motionInfo')
+  } catch {
+    // (then the game's own prints are heard)
+  } finally {
+    stop()
+  }
+  return body
+}
+
 /** What `siegeMatch` answers, as much as is used. */
 interface SiegeNow { o: { attacker: FactionId; defender: FactionId; player?: 'attacker' | 'defender' } }
 
 export class HitPolish {
   readonly gate = new JoltGate()
   readonly spring = new Spring()
+  readonly casts = new CastGate()
   readonly sound: HitSound | null
+  readonly steps: Footfalls | null
   readonly recovery: Recovery
   private readonly ctx: FeatureContext
   private readonly feel: GameFeel | null
@@ -69,12 +93,14 @@ export class HitPolish {
   /** share of a jolt the settings leave */
   private shake = 1
   private broken = false
+  private stepless = false
   private clock = 0
 
   constructor(ctx: FeatureContext, page: Page) {
     this.ctx = ctx
     const bus = behind(ctx, AudioBus.prototype, 'getMixer', 'audioDebug')
     this.sound = bus && new HitSound(bus)
+    this.steps = bus && new Footfalls(bus, () => bodyOf(ctx), cityStep)
     this.feel = behind(ctx, GameFeel.prototype, 'info', 'punchInfo')
     this.recovery = new Recovery({
       // every reader of keys, sticks and buttons lets go when the window loses its focus, which a phone does not always say
@@ -86,6 +112,7 @@ export class HitPolish {
         this.spring.rest()
         this.gate.clear()
         this.sound?.cap.clear()
+        this.steps?.sound.clear()
       },
       sound: () => bus?.getContext() ?? null,
     })
@@ -103,6 +130,10 @@ export class HitPolish {
       // (without a place: the player's own)
       follow(AudioBus.prototype, 'impact', (_a, [kind, , , at]) => {
         if (!at && kind !== 'clean') this.safe(() => this.caught(kind === 'parried'))
+      }),
+      // a move of the player's own is let go (what is further off than two metres has a place)
+      follow(AudioBus.prototype, 'element', (_a, [cue, size = 1, at]) => {
+        if (!at) this.safe(() => this.letGo(cue, size))
       }),
       // the hero's blows on a siege's soldiers, gates and turrets
       follow(Stage3.prototype, 'strike', (_s, [, , knock], met) => {
@@ -138,7 +169,14 @@ export class HitPolish {
     if (this.duel) this.sound?.play(toFaction(this.ctx.element), LOUD.duel * (tier === 'light' ? 0.75 : 1))
   }
 
+  private letGo(cue: Parameters<AudioBus['element']>[0], size: number): void {
+    if (this.ctx.phase !== 'play' && !this.raid) return
+    const id = this.casts.ask(cue, size, this.clock, this.raid ? this.mine : toFaction(this.ctx.element))
+    if (id) this.sound?.play(id, (this.duel ? LOUD.duel : LOUD.siege) * Math.min(1, 0.55 + 0.45 * size))
+  }
+
   private taken(tier: HitTier): void {
+    this.casts.struck(this.clock)
     const by = this.other()
     if (by) this.sound?.play(by, (this.duel ? LOUD.duel : LOUD.siege) * (tier === 'light' ? 0.75 : 1))
   }
@@ -253,6 +291,15 @@ export class HitPolish {
     const match = ctx.phase === 'intro' || ctx.phase === 'play'
     if (!match) this.foe = null
     if (sound && !sound.ready && (this.raid || match)) sound.prepare()
+    if (!this.steps || this.stepless) return
+    try {
+      this.steps.update(dt, ctx.phase === 'play' && !ctx.paused)
+    } catch (e) {
+      // (then the game's own prints are heard, as they are)
+      this.stepless = true
+      this.steps.dispose()
+      console.error('combat-hit-feel-audio-polish: the steps are switched off', e)
+    }
   }
 
   onModeChange(): void {
@@ -261,10 +308,13 @@ export class HitPolish {
     this.raidCamera = null
     this.spring.rest()
     this.gate.clear()
+    this.casts.clear()
+    this.steps?.onModeChange()
   }
 
   dispose(): void {
     this.gone = true
+    this.steps?.dispose()
     for (const off of this.offs) off()
     this.offs.length = 0
     this.onModeChange()
@@ -273,6 +323,7 @@ export class HitPolish {
   /** For checks. */
   info() {
     return {
+      steps: this.steps && { ...this.steps.made, foley: { ...this.steps.sound.made } },
       sound: this.sound && { ready: this.sound.ready, ...this.sound.cap.made }, jolts: { ...this.gate.made }, spring: Math.hypot(this.spring.x, this.spring.y),
       most: JOLT.most, recovery: { away: this.recovery.away, waking: this.recovery.waking, ...this.recovery.made }, feel: !!this.feel, raid: !!this.raid, broken: this.broken,
     }

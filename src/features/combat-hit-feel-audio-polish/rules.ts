@@ -1,10 +1,12 @@
 // The numbers and the pure rules of this feature: what may sound and jolt, how often, and how many at once. No page, no
 // Web Audio, no three.js. Tests in combat-hit-feel-audio-polish.test.ts.
 import type { FactionId } from '../../bases/core/index.ts'
+import type { Cue } from '../../game/element-sfx.ts'
 
-/** What is heard: a blow landing in one of the four elements, a blow caught on a guard, a blow turned aside. */
-export type CueId = FactionId | 'guard' | 'parry'
-export const CUES: readonly CueId[] = ['stone', 'tide', 'flame', 'gale', 'guard', 'parry']
+/** What is heard: a blow landing in one of the four elements, a move of theirs let go, a blow caught on a guard, a blow
+ *  turned aside. */
+export type CueId = FactionId | `cast-${FactionId}` | 'guard' | 'parry'
+export const CUES: readonly CueId[] = ['stone', 'tide', 'flame', 'gale', 'cast-stone', 'cast-tide', 'cast-flame', 'cast-gale', 'guard', 'parry']
 /** A guard's answer says "you did it right": it is never the one left out for a common blow. */
 const urgent = (cue: CueId): boolean => cue === 'guard' || cue === 'parry'
 
@@ -69,6 +71,47 @@ export class VoiceCap {
     this.ends.fill(-1)
     this.last.fill(-99)
     this.starts.fill(-99)
+  }
+}
+
+/** The game's own sounds of a move being let go, and whose they are: 'mine' where every element's moves use it. (What
+ *  lands, breaks or trickles is not in here.) */
+export const LET_GO: Readonly<Partial<Record<Cue, `cast-${FactionId}` | 'mine'>>> = {
+  quake: 'mine', blade: 'mine', thump: 'mine',
+  groan: 'cast-stone', 'earth-rumble': 'cast-stone', 'earth-pillar': 'cast-stone', 'earth-spikes': 'cast-stone', 'earth-slab': 'cast-stone',
+  wave: 'cast-tide', hiss: 'cast-tide', 'water-wave': 'cast-tide', 'water-jet': 'cast-tide', 'ice-freeze': 'cast-tide',
+  ignite: 'cast-flame', 'fire-burst': 'cast-flame', 'fire-crescent': 'cast-flame', 'lightning-crack': 'cast-flame', thunderbolt: 'cast-flame',
+  'air-blade': 'cast-gale', 'air-cyclone': 'cast-gale', 'air-updraft': 'cast-gale',
+}
+export const CAST = {
+  /** a sound smaller than this is a trickle, not a move */
+  from: 0.45,
+  /** s between two: a move that lets go of five things at once is one push */
+  gap: 0.24,
+  /** s after a blow on the player in which their element's sounds are the blow's */
+  struck: 0.12,
+} as const
+
+const OWN = { stone: 'cast-stone', tide: 'cast-tide', flame: 'cast-flame', gale: 'cast-gale' } as const
+
+/** The push under a move as it goes: which one, or null. It allocates nothing. */
+export class CastGate {
+  private at = -99
+  private hurt = -99
+
+  ask(cue: Cue, size: number, now: number, mine: FactionId): `cast-${FactionId}` | null {
+    const id = size >= CAST.from ? LET_GO[cue] : undefined
+    if (!id || now - this.at < CAST.gap || now - this.hurt < CAST.struck) return null
+    this.at = now
+    return id === 'mine' ? OWN[mine] : id
+  }
+
+  struck(now: number): void {
+    this.hurt = now
+  }
+
+  clear(): void {
+    this.at = this.hurt = -99
   }
 }
 

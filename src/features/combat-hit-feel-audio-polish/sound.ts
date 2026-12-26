@@ -52,22 +52,27 @@ export class HitSound {
     const room = this.cap.ask(cue, buf.duration, now)
     if (room <= 0) return false
     this.turn++
-    const src = ctx.createBufferSource()
-    src.buffer = buf
-    const amp = ctx.createGain()
-    amp.gain.value = GAIN * RECIPES[cue].level * Math.min(1, gain) * room
-    src.connect(amp)
-    let last: AudioNode = amp
-    // (Safari before 14.1 has no StereoPanner: then it plays in the middle)
-    if (Math.abs(pan) > 0.05 && typeof ctx.createStereoPanner === 'function') {
-      const p = ctx.createStereoPanner()
-      p.pan.value = Math.max(-0.7, Math.min(0.7, pan))
-      amp.connect(p)
-      last = p
-    }
-    last.connect(into)
-    src.onended = () => last.disconnect()
-    src.start(now)
+    ring(ctx, into, buf, GAIN * RECIPES[cue].level * Math.min(1, gain) * room, now, pan)
     return true
   }
+}
+
+/** One source and one gain, gone again when it has ended. */
+export function ring(ctx: AudioContext, into: AudioNode, buf: AudioBuffer, gain: number, at: number, pan = 0): void {
+  const src = ctx.createBufferSource()
+  src.buffer = buf
+  const amp = ctx.createGain()
+  amp.gain.value = gain
+  src.connect(amp)
+  let last: AudioNode = amp
+  // (Safari before 14.1 has no StereoPanner: then it plays in the middle)
+  if (Math.abs(pan) > 0.05 && typeof ctx.createStereoPanner === 'function') {
+    const p = ctx.createStereoPanner()
+    p.pan.value = Math.max(-0.7, Math.min(0.7, pan))
+    amp.connect(p)
+    last = p
+  }
+  last.connect(into)
+  src.onended = () => last.disconnect()
+  src.start(at)
 }

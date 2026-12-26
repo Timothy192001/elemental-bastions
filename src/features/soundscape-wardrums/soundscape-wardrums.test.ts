@@ -3,10 +3,10 @@ import { MENU_STEP } from '../../audio/soundtrack-score.ts'
 import type { MixVolumes } from '../../game/mix.ts'
 import { MODES } from '../../game/modes.ts'
 import { DrumClock, MusicBeat, PARTS, WAR, bandGain, easeTo, handAt, isSiege, matchIntensity, raidIntensity, type RaidNow } from './drums.ts'
-import { DrumEngine, MOST, TRIM, type Page } from './engine.ts'
-import { CastWatch, CountWatch, STREET, Street, foeGain } from './listen.ts'
+import { DrumEngine, MOST, TRIM, type Bus } from './engine.ts'
+import { BodyWatch, CastWatch, CountWatch, STREET, Street, foeGain } from './listen.ts'
 import { DRUMS, FOLEY, RING, WHOOSH, lengthOf, type Recipe } from './recipes.ts'
-import { SCORE_AHEAD, Soundscape } from './runtime.ts'
+import { SCORE_AHEAD, Soundscape, type Game } from './runtime.ts'
 
 const near = (a: number, b: number, by: number, what = ''): void => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} is not ${b}`)
 
@@ -114,6 +114,12 @@ for (const [dur, ahead] of [[0.131, 0.3], [0.187, 0.3], [MENU_STEP, 0.4]] as con
   assert.deepEqual([c.sees({ x: 7 }), c.sees({ x: 7 }), c.sees({ x: 9 }), c.sees({})], [0, 0, 2, 0], 'what was before is not news')
   c.forget()
   assert.equal(c.sees({ x: 5 }), 0)
+  // a body is asked about only when it begins something
+  const b = new BodyWatch()
+  const body = { animator: { playing: '', motion: { shown: { t: 0 } } } }
+  const does = (playing: string, t: number) => { Object.assign(body.animator, { playing }); body.animator.motion.shown.t = t; return b.begins(body) }
+  assert.deepEqual([does('', 0.4), does('', 0.1), does('a', 0), does('a', 0.1), does('a', 0.5), does('a', 0.02), does('b', 0.04), does('', 3), b.begins(null)], [false, false, true, false, false, true, true, true, false])
+
   assert.ok(foeGain(2, 0) > foeGain(12, 5) && foeGain(12, 5) > 0)
   assert.equal(foeGain(40, 0), 0)
   assert.equal(foeGain(NaN, 0), 0)
@@ -163,21 +169,20 @@ class Node_ {
   onended: (() => void) | null = null
   started = -1
   stopped = -1
-  connect(n: unknown) { return n }
-  disconnect() {}
+  to: unknown = null
+  connect(n: unknown) { return (this.to = n) }
+  gone = false
+  disconnect() { this.gone = true }
   start(t: number) { this.started = t }
   stop(t: number) { assert.ok(t > this.started && this.started >= 0), (this.stopped = t) }
 }
 class FakeContext {
-  state = 'suspended'
+  state = 'running'
   currentTime = 0
   sampleRate = 8000
   destination = {}
   made: Node_[] = []
   gains: Node_[] = []
-  resume() { this.state = 'running'; return Promise.resolve() }
-  suspend() { this.state = 'suspended'; return Promise.resolve() }
-  close() { this.state = 'closed'; return Promise.resolve() }
   createBuffer(_c: number, n: number, rate: number) { const d = new Float32Array(n); return { duration: n / rate, getChannelData: () => d } }
   private node() { const n = new Node_(); this.made.push(n); return n }
   createGain() { const n = this.node(); this.gains.push(n); return n }
@@ -185,39 +190,25 @@ class FakeContext {
   createBufferSource() { return this.node() }
   createBiquadFilter() { return this.node() }
   createStereoPanner() { return this.node() }
-  createDynamicsCompressor() { return this.node() }
   /** goes on to `t`, and ends what is over */
   to(t: number) { this.currentTime = t; for (const n of this.made) if (n.onended && n.stopped <= t) { n.onended(); n.onended = null } }
 }
-class FakePage implements Page {
-  hidden = false
-  on = new Map<string, Set<() => void>>()
-  addEventListener(type: string, fn: () => void) { this.on.set(type, (this.on.get(type) ?? new Set()).add(fn)) }
-  removeEventListener(type: string, fn: () => void) { this.on.get(type)?.delete(fn) }
-  fire(type: string) { for (const fn of [...(this.on.get(type) ?? [])]) fn() }
-  get listeners() { return [...this.on.values()].reduce((n, s) => n + s.size, 0) }
-}
 const LOUD: MixVolumes = { masterVolume: 1, musicVolume: 1, sfxVolume: 1, ambienceVolume: 1, voiceVolume: 1, masterOn: true, musicOn: true, sfxOn: true }
+/** The game's sound: nothing before the first tap, then one context and one mixer. */
 const setUp = () => {
-  const page = new FakePage()
-  const contexts: FakeContext[] = []
-  const engine = new DrumEngine(page, () => {
-    const c = new FakeContext()
-    contexts.push(c)
-    return c as unknown as AudioContext
-  })
-  return { page, contexts, engine }
+  const g = { ctx: null as FakeContext | null, pre: new Node_() }
+  const engine = new DrumEngine({ getContext: () => g.ctx, getMixer: () => g.ctx && { pre: g.pre } } as unknown as Bus)
+  const tap = (): FakeContext => (g.ctx = new FakeContext())
+  return { g, tap, engine }
 }
 {
-  const { page, contexts, engine } = setUp()
+  const { g, tap, engine } = setUp()
   engine.setLevels(LOUD, false)
   assert.equal(engine.play('parry', RING, 'effects'), false)
-  assert.equal(contexts.length, 0, 'no AudioContext before the first tap')
-  page.fire('touchend')
-  page.fire('click')
-  assert.equal(contexts.length, 1, 'one context, however many taps')
-  const ctx = contexts[0]
+  assert.equal(engine.running, false, 'nothing before the first tap')
+  const ctx = tap()
   assert.equal(engine.running, true)
+  assert.deepEqual(ctx.gains.slice(0, 3).map((n) => n.to), [g.pre, g.pre, g.pre], 'ahead of the one limiter')
   near(ctx.gains[0].gain.value, TRIM.music, 1e-9, 'levels set before the tap hold')
   for (const [id, r] of all) {
     assert.equal(engine.play(id, r, 'effects', { rate: 1.1, pan: 0.3 }), true, id)
@@ -243,23 +234,23 @@ const setUp = () => {
   assert.equal(heard({}, true), '')
   assert.deepEqual(ctx.gains.slice(0, 3).map((g) => g.gain.value), [0, 0, 0], 'what still rings is silenced too')
 
-  // behind another tab it rests, and it is back with the page
-  page.hidden = true
-  page.fire('visibilitychange')
+  // while the game's sound sleeps nothing is planned into it
+  engine.setLevels(LOUD, false)
+  ctx.state = 'suspended'
   assert.equal(engine.running, false)
-  page.hidden = false
-  page.fire('visibilitychange')
-  assert.equal(engine.running, true)
+  assert.equal(engine.play('great', DRUMS.great, 'music'), false)
+  ctx.state = 'running'
+  assert.equal(engine.play('great', DRUMS.great, 'music'), true)
   engine.dispose()
-  assert.equal(ctx.state, 'closed')
-  assert.equal(page.listeners, 0)
+  assert.ok(ctx.gains.slice(0, 3).every((n) => n.gone), 'out of the mixer')
+  assert.equal(ctx.state, 'running', 'the context is the game\'s own')
   assert.equal(engine.play('parry', RING, 'effects'), false)
 }
 
 // ---- all of it against a stand-in for the game
 {
-  const { page, contexts, engine } = setUp()
-  const sounds: Record<string, number> = { 'hit:parried/me': 3 }
+  const { g: sound, tap, engine } = setUp()
+  const sounds: Record<string, number> = {}
   const g = {
     phase: 'menu', mode: 'menu', element: 'fire' as const, paused: false, muted: false,
     me: { el: 'fire', move: null as string | null, frame: 0, follow: false, x: 0, z: 0 },
@@ -268,10 +259,8 @@ const setUp = () => {
     raid: null as RaidNow | null,
   }
   const hooks: Record<string, () => unknown> = {
-    audioDebug: () => ({ muted: g.muted }),
-    mixInfo: () => ({ sounds: { ...sounds } }),
-    musicInfo: () => ({ playing: true, mood: g.mood, soundtrack: { ready: false, step: 0, alone: false } }),
-    trial2Info: () => ({ on: true, me: { ...g.me }, foe: g.foe }),
+    musicInfo: () => ({ playing: true, mood: g.mood }),
+    trial2Info: () => (asked++, { on: true, me: { ...g.me }, foe: g.foe }),
     cityRaid: () => (g.raid ? { report: () => g.raid } : null),
     cityInfo: () => ({ faction: 'gale' }),
   }
@@ -279,11 +268,16 @@ const setUp = () => {
     get phase() { return g.phase }, get mode() { return g.mode }, get element() { return g.element }, get paused() { return g.paused },
     hook: <T,>(name: string): T => (assert.ok(hooks[name], `hook ${name}`), hooks[name]() as T),
   }
-  const s = new Soundscape(ctx, engine, () => LOUD)
+  // the bodies: each shows the move it does
+  const body = (of: () => { move: string | null; frame: number } | null) => ({ animator: { get playing() { return of()?.move ?? '' }, motion: { shown: { get t() { return (of()?.frame ?? 0) / 30 } } } } })
+  const bodies = { me: body(() => g.me), foe: body(() => g.foe) }
+  const game: Game = { get muted() { return g.muted }, tally: sounds, music: { ready: false, alone: false, step: 0 }, bodies: () => bodies }
+  let asked = 0
+  const s = new Soundscape(ctx, engine, () => LOUD, game)
   const run = (seconds: number): Record<string, number> => {
     const was = { ...engine.played }
     for (let t = 0; t < seconds; t += 1 / 60) {
-      contexts[0]?.to(contexts[0].currentTime + 1 / 60)
+      sound.ctx?.to(sound.ctx.currentTime + 1 / 60)
       s.update(1 / 60)
     }
     return Object.fromEntries(Object.entries(engine.played).map(([k, n]) => [k, n - (was[k] ?? 0)] as const).filter(([, n]) => n > 0))
@@ -293,7 +287,7 @@ const setUp = () => {
     s.onModeChange()
   }
   assert.deepEqual(run(1), {}, 'nothing before a tap')
-  page.fire('pointerup')
+  tap()
   assert.deepEqual(run(20), {}, 'the menu is left alone')
 
   go('siege', 'intro')
@@ -301,11 +295,13 @@ const setUp = () => {
   g.phase = 'play'
   const first = run(8)
   assert.ok(first.great > 5 && first.frame > 5 && first.stick > 5, JSON.stringify(first))
-  assert.equal(first.parry, undefined, 'a parry of the last match is not rung')
+  assert.ok(asked <= 1, `nobody does anything: asked ${asked} times in 8 s`)
   g.me.move = 'fire-jab'
   assert.equal(run(0.3)['cast-fire'], 1)
-  sounds['hit:parried/me']++
-  assert.equal(run(0.1).parry, 1)
+  g.me.frame = 20
+  assert.deepEqual(Object.keys(run(0.3)).filter((k) => k.startsWith('cast')), [], 'once a move')
+  g.me.frame = 1
+  assert.equal(run(1 / 60)['cast-fire'], 1, 'the same one again, heard in the same frame')
   g.foe = { el: 'water', move: 'water-jet', frame: 1, follow: false, x: 6, z: 0 }
   assert.equal(run(0.2)['cast-water'], 1)
   g.foe = { ...g.foe, move: 'ice-spikes', x: 60 }
@@ -339,6 +335,7 @@ const setUp = () => {
   g.raid = raid({ phase: 'held' })
   run(8)
   assert.ok(!run(3).great, 'won: the drums have died away')
+  assert.ok(asked < 20, `asked ${asked} times in all`)
   engine.dispose()
 }
 

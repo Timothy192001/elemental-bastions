@@ -39,7 +39,10 @@ export class RaidReader {
     for (let k = 0; k < list.length; k++) {
       const r = list[k]
       const i = r.id % SLOTS
-      const far = Math.hypot(r.x - hero.x, r.z - hero.z)
+      // (squared, and no Math.hypot: it boxes its numbers, 2 KB a frame with sixty of them)
+      const dx = r.x - hero.x
+      const dz = r.z - hero.z
+      const far = dx * dx + dz * dz
       if (r.hp > 0 && far < nearFar) {
         near = k
         nearFar = far
@@ -60,7 +63,7 @@ export class RaidReader {
     }
     if (best >= 0) {
       const r = list[best]
-      told.landed(heavy, bestFar, r.x - hero.x, r.z - hero.z)
+      told.landed(heavy, Math.sqrt(bestFar), r.x - hero.x, r.z - hero.z)
     }
     if (lost > RAID.hurt) {
       const r = near >= 0 ? list[near] : null

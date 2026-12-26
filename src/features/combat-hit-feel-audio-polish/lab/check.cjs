@@ -1,5 +1,5 @@
 // The feature in the running game (`npm run dev` first): PASS / FAIL. One part a run, so several can go side by side:
-// PART=duel (blows, a parry, then the phone is locked and opened), siege (the hero's blows on a base siege), raid ("Defend").
+// PART=steps (steps a second against the game's prints, slow walk to sprint), duel (blows, a parry, then the phone is locked and opened), siege (the hero's blows on a base siege), raid ("Defend").
 // env: PORT (47321)
 const { chromium } = require('playwright')
 const { env } = process
@@ -83,6 +83,37 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     await page.evaluate(() => { const h = window.__bastions; h.pause(false); h.advanceSim(1) })
     const after = await speed()
     say('a held stick is let go of: they stand still', before > 0.5 && after < 0.05, { before, after })
+  }
+
+  if (part === 'steps') {
+    await page.evaluate((el) => void window.__bastions.startMode(el, { mode: 'siege' }), env.EL || 'earth')
+    await loaded()
+    await page.evaluate(() => window.__bastions.skipIntro())
+    await page.waitForFunction(() => window.__bastions.state === 'play' && !window.__bastions.flow().countdown, null, { polling: 100 })
+    // (each frame is stepped by hand: as many a second as asked for, whatever this machine draws)
+    const rows = await page.evaluate(() => {
+      const h = window.__bastions
+      const { polish } = window
+      h.filmLook(true)
+      const run = (s, hz) => { for (let i = 0; i < s * hz; i++) { h.playOut(1 / hz, 1 / hz); polish.update(null, 1 / hz) } }
+      const steps = () => Object.entries(h.mixInfo().sounds).filter(([k]) => /^step:.*(walk|run|sprint)\/me/.test(k)).reduce((n, [, v]) => n + v, 0)
+      run(3, 60)
+      const out = []
+      for (const [hz, forward, sprint] of [[60, 0.3, false], [60, 0.75, false], [60, 1, false], [60, 1, true], [30, 0.3, false], [30, 1, true]]) {
+        h.warp(0, -40)
+        h.hold({ forward, sprint })
+        run(1.2, hz)
+        const was = [steps(), polish.now.info().steps.boots]
+        let way = 0
+        let q = h.snapshot().player
+        for (let i = 0; i < 12; i++) { run(0.25, hz); const n = h.snapshot().player; way += Math.hypot(n.x - q.x, n.z - q.z); q = n }
+        out.push({ hz, sprint, speed: +(way / 3).toFixed(1), heard: +((steps() - was[0]) / 3).toFixed(1), boots: +((polish.now.info().steps.boots - was[1]) / 3).toFixed(1), prints: +(way / 3 / 0.8).toFixed(1) })
+      }
+      h.hold({})
+      h.filmLook(false)
+      return out
+    })
+    for (const r of rows) say(`${r.sprint ? 'sprint' : r.speed < 2 ? 'slow walk' : 'run'} at ${r.hz} frames: the boots are what is heard`, r.heard === r.boots && r.heard >= 1.3 && r.heard <= 4.7, r)
   }
 
   if (part === 'siege') {
