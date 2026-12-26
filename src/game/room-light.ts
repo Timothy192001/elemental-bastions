@@ -3,11 +3,11 @@
 // stood there without it, dull and dark. Here it is painted again.
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { checkShadersWhileThere } from './shader-check.ts'
+import { steadyRenderer } from './steady-renderer.ts'
 
 /** Lights `scene` for as long as `renderer` lives; the returned function frees it. */
 export function roomLight(renderer: THREE.WebGLRenderer, scene: THREE.Scene): () => void {
-  checkShadersWhileThere(renderer)
+  steadyRenderer(renderer)
   let now: THREE.WebGLRenderTarget
   const paint = (): void => {
     const maker = new THREE.PMREMGenerator(renderer)

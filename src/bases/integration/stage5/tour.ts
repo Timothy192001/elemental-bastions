@@ -2,6 +2,7 @@
 // its own, like "Walk your city" (integration/city-details), whose `CityWorld` draws the base here too.
 import * as THREE from 'three'
 import type { MotionStage } from '../../../game/motion-stage.ts'
+import { steadyRenderer } from '../../../game/steady-renderer.ts'
 import type { FactionId } from '../../core/index.ts'
 import { createBaseHero, type BaseHero } from '../../hero/index.ts'
 import { Nameplates, PresenceClient, VisitorFigures, type Visitor } from '../../social/presence/index.ts'
@@ -129,6 +130,7 @@ export class Tour {
       const world = (this.world = new CityWorld({ faction: v.base.faction, seed: v.base.seed, quality, time: 'goldenHour' }))
       // (throws where there is no picture to be had)
       const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' }))
+      steadyRenderer(renderer)
       this.ratio = Math.min(devicePixelRatio || 1, q.pixels)
       renderer.toneMapping = THREE.ACESFilmicToneMapping
       renderer.shadowMap.enabled = q.shadows

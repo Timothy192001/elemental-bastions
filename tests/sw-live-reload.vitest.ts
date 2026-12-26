@@ -55,7 +55,7 @@ vi.stubGlobal('localStorage', { ...store, removeItem: (k: string) => void tab.de
 const { LIVE, LiveUpdate, claim, liveUpdate, watchBuild } = await import('../src/live-update.ts')
 const { PICTURE, Picture } = await import('../src/features/loop-qa-polish/picture.ts')
 const { default: loop } = await import('../src/features/loop-qa-polish/register.ts')
-const { checkShadersWhileThere } = await import('../src/game/shader-check.ts')
+const { checkShadersWhileThere, steadyRenderer } = await import('../src/game/steady-renderer.ts')
 const { FeatureRegistry } = await import('../src/features/registry.ts')
 
 const DT = 1 / 60
@@ -349,6 +349,30 @@ it('shader logs are not read from a picture that is gone, though three.js has no
   expect(renderer.debug.checkShaderErrors).toBe(true)
   renderer.debug.checkShaderErrors = false
   expect(renderer.debug.checkShaderErrors).toBe(false)
+})
+
+it('a screen that is closed, or loses its picture, while its shaders are made ready: nothing throws, nobody waits for ever', async () => {
+  let lost = false
+  const programs = new Map<string, { currentProgram?: { isReady(): boolean } }>()
+  const renderer = {
+    debug: { checkShaderErrors: true }, getContext: () => ({ isContextLost: () => lost }),
+    compile: () => new Set(programs.keys()), properties: { get: (m: string) => programs.get(m) ?? {} },
+    compileAsync: null as unknown as () => Promise<unknown>,
+  }
+  steadyRenderer(renderer as unknown as Parameters<typeof steadyRenderer>[0])
+  const slow = { currentProgram: { isReady: () => false } }
+  const nap = (): Promise<void> => new Promise((r) => setTimeout(r, 30))
+  const waits = async (end: () => void): Promise<void> => {
+    let over = false
+    programs.set('robe', slow).set('stone', { currentProgram: { isReady: () => true } })
+    const p = renderer.compileAsync().then(() => (over = true))
+    await nap()
+    expect(over).toBe(false)
+    end()
+    await p
+  }
+  await waits(() => programs.clear())
+  await waits(() => (lost = true))
 })
 
 describe('the plugin that joins them', () => {

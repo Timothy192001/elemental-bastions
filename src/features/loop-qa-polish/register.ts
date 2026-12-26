@@ -3,7 +3,7 @@
 // main menu. Nothing on the page. See README.md.
 import type { FactionId } from '../../bases/core/index.ts'
 import { city } from '../../bases/integration/city-details/index.ts'
-import { checkShadersWhileThere } from '../../game/shader-check.ts'
+import { checkShadersWhileThere } from '../../game/steady-renderer.ts'
 import { liveUpdate, type Reason } from '../../live-update.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
 import { Picture } from './picture.ts'

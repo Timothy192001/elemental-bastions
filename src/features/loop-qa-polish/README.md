@@ -24,7 +24,8 @@ the card itself and is not there any more: every fighter stayed dark. It is pain
 base only once the field is seen. A fight without a picture is paused. If none has come back after 5 s on the screen, the
 pause menu's line says so, and the page is loaded anew as soon as no fight or raid is on. The fighter in the main menu, the
 designer, the dojo and the stations has its light from `src/game/room-light.ts`, which does the same. A frame drawn after
-the picture was taken, but before the browser told of it, threw in three.js: `src/game/shader-check.ts`.
+the picture was taken, but before the browser told of it, threw in three.js, and so did
+a base that closed while its shaders were made ready: `src/game/steady-renderer.ts`.
 
 **A new build behind an open page** (`src/live-update.ts`, started in `src/main.ts`). When another service worker takes over,
 or a part of the build cannot be loaded, the page is loaded anew: at once behind the loading screen, else at the main menu
