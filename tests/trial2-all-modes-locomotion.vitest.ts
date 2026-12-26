@@ -122,6 +122,10 @@ afterEach(() => {
 })
 
 describe('feet stay on the ground they stand on', () => {
+  it('covers ground on each stride with both feet holding through mid-stance at 30 and 60 Hz', async () => {
+    await import('../src/game/stride-ground.test.ts')
+  }, 30_000)
+
   for (const [body, element] of WHO)
     it(`${body}: in a match, from a creep to a sprint`, () => {
       for (const v of [0.1, 0.2, 0.3, 0.5, 0.8, 1.2, 1.6, 2.2, 3, 4, 5.5, 7, 8.5]) {
@@ -233,13 +237,13 @@ describe('Water Spout', () => {
 })
 
 describe('the Base keeps Trial 2 to the letter', () => {
-  // joints of the hero at home on the shared human stride (#426: heel roll, arm pendulum, forward lean), the same
-  // positions src/bases/hero/walk.test.ts holds; seed 7, two seconds at each pace one after the other
+  // Seed 7, two seconds at each pace in succession. Longer ground travel per cycle puts the jog
+  // and sprint at different phases than #441 at the same elapsed time. The walk is unchanged.
   const joints = ['lowerarm_l', 'hand_l', 'neck_01', 'calf_r', 'ball_r']
   const trial = [
     [0.294651, 1.199046, -0.008089, 0.326423, 0.961995, 0.049601, -0.019986, 1.514440, 0.039060, -0.130336, 0.535855, 0.066069, -0.114578, 0.015352, 0.095835],
-    [0.306601, 1.181580, 0.191615, 0.317105, 1.271938, 0.420210, 0.003449, 1.494005, 0.084130, -0.124665, 0.591024, 0.286720, -0.108821, 0.040535, 0.316124],
-    [0.296150, 1.170978, 0.260736, 0.306594, 1.209195, 0.503556, -0.028561, 1.472826, 0.232885, -0.115398, 0.573649, 0.240860, -0.096209, 0.031257, 0.374541],
+    [0.289837, 1.193656, -0.132400, 0.329565, 1.027241, 0.044402, -0.015947, 1.448746, 0.086517, -0.137004, 0.467274, 0.057152, -0.106684, 0.015698, -0.075056],
+    [0.292139, 1.377526, -0.133613, 0.312817, 1.134218, -0.163691, 0.028696, 1.451095, 0.234748, -0.143420, 0.512157, -0.124349, -0.092765, 0.056995, -0.529115],
   ]
 
   it('walk, jog and sprint', () => {

@@ -46,12 +46,8 @@ export const GRAPH = {
     reach: 0.06,
     /** strides a second a person takes at v m/s: a v / (v + b); how far a clip's own stride gives way to that (0..1) */
     often: [1.85, 1.35, 0.65],
-    /** Extra strides/s while the longer sprint clip takes over. Fade out as ground speed catches up. */
-    sprintPace: 0.26,
-    /** Fractional increase in turnover from a brisk walk to a full jog. */
-    runBoost: 0.175,
-    /** Stop adding strides above this rate (cycles/s) to leave time for contact at 30 Hz. */
-    runLimit: 2.37,
+    /** Fraction of extra ground per forward jog cycle (Base, Match). The sprint clip has its own reach. */
+    jogReach: [0.06, 0.15],
     /** the share of a stride each foot of a runner stands for at v m/s: a - b v, no less than the last (a clip that
      *  stands longer keeps its own) */
     duty: [0.42, 0.028, 0.2],
@@ -778,7 +774,7 @@ class Graph implements FullGraph {
 
   /** What the figure does by the game's numbers. */
   private read(h: number, input: MotionInput, place: MotionPlace): void {
-    this.speed = Math.hypot(input.vx, input.vz)
+    this.speed = Math.sqrt(input.vx * input.vx + input.vz * input.vz)
     this.spin = this.first ? 0 : wrap(place.yaw - this.yaw) / h
     this.yaw = place.yaw
     if (input.bend !== this.bend || !!input.calm !== this.calm) {
@@ -1276,12 +1272,13 @@ class Graph implements FullGraph {
     }
     // turning over as often as the real speed and a person's legs ask for; the feet's reach makes up the rest
     const slow = Math.max(G.slow * pace * ramp(v, 0, 0.8), 0.85 * Math.sqrt(Math.min(v, 1)))
-    // A slightly quicker cadence keeps the city stride shorter at the same ground speed.
-    const often = (G.often[0] * (this.calm ? 1.1 : 1) * v) / (v + G.often[1])
-      + G.sprintPace * w[SPRINT] * ramp(v, 7.25, 5)
-    this.pace = v < 0.02 ? 0 : clamp(v / stride + (often - v / stride) * G.often[2], slow, G.fast * pace)
-    // Advance the shared arm and leg cycle before computing inverse reach so stance still tracks ground speed.
-    this.pace += Math.min(this.pace * G.runBoost * ramp(v, 2.2, 3.9), Math.max(0, G.runLimit - this.pace))
+    // Blend cycles per metre. Give the jog more ground as the walk fades, then let the longer
+    // sprint clip take over. Use this same clock for arm swing, contact and inverse foot travel.
+    const often = G.often[0] * (this.calm ? 1.1 : 1) / (v + G.often[1])
+    const jog = w[4] * ramp(v, 2, 3.9)
+    const perMetre = (1 - G.often[2]) / stride + G.often[2] * often
+    const length = (1 + G.jogReach[this.calm ? 0 : 1] * jog) / perMetre
+    this.pace = v < 0.02 ? 0 : clamp(v / length, slow, G.fast * pace)
     // (what is mixed in of the stance makes no way: a creeping figure takes the more steps for it, or its feet fall behind)
     const goes = Math.max(0.35, 1 - this.still)
     this.pace /= goes
@@ -1785,7 +1782,7 @@ class Graph implements FullGraph {
     else if (this.moving) {
       kind = GAIT
       warp = 1
-      // Shorter running strides need the same heel contact and release at home as in a match.
+      // Use the same contact and release rules for runners in both modes.
       this.want.firm = !this.calm || this.speed > 3.2
       // (told by the gait alone, however much of the stance is still mixed in: a foot that swings is not on the ground)
       l = r = 0
