@@ -3,6 +3,7 @@
 import type { SoldierOrder } from '../../bases/city-expansion/wall-defense/index.ts'
 import type { CityDefense } from '../../bases/integration/city-defense/index.ts'
 import { RAID } from '../../bases/integration/city-defense/raid.ts'
+import { RaidClock, leaveByGate } from '../war-gate-army-orders/raid-watch.ts'
 import { Cooldowns, inPlace, isChampion, rate, squadsOf, type Rating, type Situation, type SquadBanner } from './orders.ts'
 
 export type Raided = Pick<CityDefense, 'walls' | 'raid' | 'gate' | 'brace'>
@@ -25,7 +26,7 @@ const VOLLEY = 14
 export class Commander {
   readonly raid: Raided
   readonly cooldowns = new Cooldowns()
-  private clock: number
+  private readonly clock = new RaidClock()
   private known: SoldierOrder | null
   private from: number
   /** the volley being fired: cannons that have had their shell, and how long it goes on */
@@ -36,14 +37,9 @@ export class Commander {
 
   constructor(raid: Raided) {
     this.raid = raid
-    this.clock = this.time
+    this.clock.tick(raid.walls)
     this.known = raid.walls.order
     this.from = raid.raid.felled
-  }
-
-  /** (a cannon counts the seconds since it fired, and only while the raid moves) */
-  private get time(): number {
-    return this.raid.walls.cannons.list[0]?.since ?? 0
   }
 
   /** Null: given. Otherwise the seconds it still has to wait. */
@@ -70,10 +66,7 @@ export class Commander {
 
   /** Once a frame. */
   update(): void {
-    const now = this.time
-    // (it fired: its count began again)
-    const dt = now >= this.clock ? now - this.clock : now
-    this.clock = now
+    const dt = this.clock.tick(this.raid.walls)
     if (this.raid.walls.order !== this.known) this.standing(this.raid.walls.order)
     this.mark()
     if (dt <= 0) return
@@ -102,22 +95,14 @@ export class Commander {
     if (!gate.doorsFree || (walls.abroad === 0 && this.raid.brace())) this.bracing = false
   }
 
-  /** A way looked for while timber or portcullis still bars the gate leads round by the back of the city: whoever is to go
-   *  out waits until the front one is free. */
+  /** (the army's switch holds them back by the same rule: once a tick for both) */
   private wayOut(): void {
-    if (!this.leaving) return
-    const { gate, walls } = this.raid
-    const free = gate.doorsFree && gate.portcullis.state === 'raised' && walls.space.gateWay
-    for (const s of walls.garrison.living) {
-      if (!s.post || s.post.up || s.arrived || s.post.z < walls.space.plan.gate.maxZ) continue
-      s.path = null
-      s.retry = free ? 0 : 1
-    }
-    this.leaving = !free
+    if (this.leaving) this.leaving = !leaveByGate(this.raid)
   }
 
   get champion(): boolean {
-    return this.raid.raid.raiders.some((r) => r.hp > 0 && isChampion(r, RAID.health.ram))
+    for (const r of this.raid.raid.raiders) if (r.hp > 0 && isChampion(r, RAID.health.ram)) return true
+    return false
   }
 
   /** While the champion is the mark, a ram is no more to the gunners than anybody else. */
@@ -130,10 +115,15 @@ export class Commander {
     const { raid, walls } = this.raid
     const men = walls.garrison.soldiers
     const squads = squadsOf(men)
-    const foes = raid.living
+    let [foes, atGate, rams] = [0, 0, 0]
+    for (const r of raid.raiders) {
+      if (r.hp <= 0) continue
+      foes++
+      if (r.z < AT_GATE) atGate++
+      if (r.kind === 'ram' && !isChampion(r, RAID.health.ram)) rams++
+    }
     const situation: Situation = {
-      phase: raid.phase, foes: foes.length, atGate: foes.filter((r) => r.z < AT_GATE).length,
-      champion: this.champion, rams: foes.filter((r) => r.kind === 'ram' && !isChampion(r, RAID.health.ram)).length,
+      phase: raid.phase, foes, atGate, champion: this.champion, rams,
       shooters: squads[0].alive + squads[1].alive, spears: squads[2].alive,
     }
     return { order: this.known, squads, ...inPlace(this.known, men), felled: raid.felled - this.from, situation }

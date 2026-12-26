@@ -105,10 +105,10 @@ export interface Line {
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v))
 const toward = (a: number, b: number, most: number): number => a + clamp(b - a, -most, most)
 
-/** Onto the nearest raiders, never far from the gate; back to where it formed up when the road is clear. */
-export function stepLine(l: Line, foes: readonly WallFoe[], gate: number, dt: number): void {
-  const out = foes.filter((f) => f.z > gate - 1)
-  const first = out.reduce<WallFoe | null>((b, f) => (!b || f.z < b.z ? f : b), null)
+/** Onto the nearest raiders on their feet, never far from the gate; back to where it formed up when the road is clear. */
+export function stepLine(l: Line, foes: readonly (Pick<WallFoe, 'x' | 'z'> & { hp?: number })[], gate: number, dt: number): void {
+  let first: Pick<WallFoe, 'x' | 'z'> | null = null
+  for (const f of foes) if (f.z > gate - 1 && !(f.hp !== undefined && f.hp <= 0) && (!first || f.z < first.z)) first = f
   const close = first && first.z < gate + ARMY.far + ARMY.fight ? first : null
   const ahead = close ? clamp(close.z - gate - ARMY.short, ARMY.near, ARMY.far) : ARMY.form
   l.ahead = toward(l.ahead, ahead, ARMY.pace * dt)

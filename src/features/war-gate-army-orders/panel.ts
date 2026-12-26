@@ -3,6 +3,7 @@
 import { FACTION_COLORS, type FactionId } from '../../bases/core/index.ts'
 import type { Army } from './army.ts'
 import { ICONS } from './icons.ts'
+import { raidShown } from './raid-watch.ts'
 import { phaseText, type Stance } from './rules.ts'
 import { ORDERS_CSS } from './styles.ts'
 
@@ -67,7 +68,7 @@ export class OrdersPanel {
 
   /** False while another screen lies over the raid, or it is over. */
   get live(): boolean {
-    return this.theirs.isConnected && !this.theirs.hasAttribute('data-off') && !document.querySelector('.ebst-root:not([hidden])')
+    return raidShown(this.theirs)
   }
 
   beat(): void {

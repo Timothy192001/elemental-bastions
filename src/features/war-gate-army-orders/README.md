@@ -34,6 +34,9 @@ the ground, and makes the switch beat. Every cannon shot bursts out of its mouth
 | `command.ts` | army, switch, horn, banner and cannon fire together |
 | `panel.ts`, `styles.ts`, `icons.ts` | the switch (`ebga-`) |
 | `look.ts`, `horn.ts` | banner, ring, muzzle bursts; the horn |
+| `raid-watch.ts` | what everybody who commands the raid asks each frame, worked out once: its clock (`RaidClock`), whether a base screen lies over it (`raidShown`), who still waits behind the gate (`leaveByGate`). Also used by `siege-commander-orders`, `squad-formations` and `army-march-orders-vfx` |
+| `horn-air.ts` | the one AudioContext of the raid's three horns (this one, `army-march-orders-vfx`, `siege-boss-intro`) |
+| `one-raid.test.ts` | all of them on one raid: bytes a frame (limit 6,000), one champion, a sally given on the other bar. Run by `tests/consolidate-siege-plugins.vitest.ts` |
 
 ## How it fits the others
 

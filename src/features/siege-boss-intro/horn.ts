@@ -1,9 +1,10 @@
 // The champion's horn: one call a faction, made while it sounds (Web Audio, no file, no borrowed tune). The game's mixer
-// cannot be reached from a feature, so it has a context of its own, made at the player's first tap in a raid, and obeys
-// the game's Master and Effects sliders, their switches and mute.
-import { audioContextClass, unlockOnGesture, type GesturePage } from '../../audio/unlock.ts'
+// cannot be reached from a feature, so it has one shared with the raid's other horns, made at the player's first tap in a
+// raid, and obeys the game's Master and Effects sliders, their switches and mute.
+import type { GesturePage } from '../../audio/unlock.ts'
 import type { FactionId } from '../../bases/core/index.ts'
 import { groupLevel, type MixVolumes } from '../../game/mix.ts'
+import { HornAir } from '../war-gate-army-orders/horn-air.ts'
 
 export interface Note {
   /** s from the start, and s it is blown */
@@ -131,55 +132,50 @@ function breathOf(ctx: BaseAudioContext): AudioBuffer {
 
 /** The one horn of a raid. */
 export class Horn {
-  private ctx: AudioContext | null = null
+  private readonly air: HornAir
   private out: GainNode | null = null
+  private limiter: DynamicsCompressorNode | null = null
   private level = -1
-  private gone = false
-  private readonly deaf: () => void
   /** calls blown (for checks) */
   blown = 0
 
   constructor(page: GesturePage) {
-    this.deaf = unlockOnGesture(page, () => this.open(), () => this.ctx)
+    this.air = new HornAir(page)
   }
 
-  /** Inside a gesture. */
-  private open(): AudioContext | null {
-    if (this.ctx || this.gone) return this.ctx
-    const Ctx = audioContextClass()
-    if (!Ctx) return null
-    const ctx = (this.ctx = new Ctx())
-    const limiter = ctx.createDynamicsCompressor()
+  /** Its own way out, made with the first call. */
+  private open(ctx: AudioContext): GainNode {
+    const limiter = (this.limiter = ctx.createDynamicsCompressor())
     limiter.threshold.value = -9
     limiter.ratio.value = 12
-    this.out = ctx.createGain()
-    this.out.gain.value = Math.max(0, this.level) * TRIM
-    this.out.connect(limiter).connect(ctx.destination)
-    return ctx
+    const out = (this.out = ctx.createGain())
+    out.gain.value = Math.max(0, this.level) * TRIM
+    out.connect(limiter).connect(ctx.destination)
+    return out
   }
 
   setLevel(v: MixVolumes, muted: boolean): void {
     const level = groupLevel(v, 'effects', muted)
     if (level === this.level) return
     this.level = level
-    if (this.ctx) this.out!.gain.setTargetAtTime(level * TRIM, this.ctx.currentTime, 0.03)
+    const { ctx } = this.air
+    if (ctx) this.out?.gain.setTargetAtTime(level * TRIM, ctx.currentTime, 0.03)
   }
 
   /** False when it stays silent: no tap yet, or the player wants none. Never late. */
   sound(faction: FactionId): boolean {
-    const { ctx, out } = this
-    if (!ctx || !out || ctx.state !== 'running' || this.level <= 0) return false
-    blow(ctx, out, hornOf(faction), ctx.currentTime + 0.02)
+    const { ctx } = this.air
+    if (ctx?.state !== 'running' || this.level <= 0) return false
+    blow(ctx, this.out ?? this.open(ctx), hornOf(faction), ctx.currentTime + 0.02)
     this.blown++
     return true
   }
 
   dispose(): void {
-    if (this.gone) return
-    this.gone = true
-    this.deaf()
-    const { ctx } = this
-    this.ctx = this.out = null
-    if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => undefined)
+    this.out?.disconnect()
+    // (what it still holds is silent at once, though the others may sound on)
+    this.limiter?.disconnect()
+    this.out = this.limiter = null
+    this.air.leave()
   }
 }

@@ -2,6 +2,7 @@
 // round it. Tap and tap, or press, slide and let go; Q opens it, 1-5 give an order at any time. Writes only what changed.
 import { FACTION_COLORS, type FactionId } from '../../bases/core/index.ts'
 import type { SoldierOrder } from '../../bases/city-expansion/wall-defense/index.ts'
+import { raidShown } from '../war-gate-army-orders/raid-watch.ts'
 import type { Commander, CommandView } from './commander.ts'
 import { COMMANDS, RATING_WORDS, commandOf } from './orders.ts'
 import { CSS } from './styles.ts'
@@ -38,6 +39,9 @@ export class CommandBar {
   private readonly flags: HTMLElement[]
   private readonly pills = new Map<SoldierOrder, Pill>()
   private readonly was = new Map<string, string>()
+  /** each squad's men, and the order, that the page shows now */
+  private readonly alive = [-1, -1, -1]
+  private labelled: SoldierOrder | null | undefined
   private closing = 0
   private wait = 0
   private open = false
@@ -116,7 +120,7 @@ export class CommandBar {
 
   /** False while another screen lies over the raid, or it is over. */
   get live(): boolean {
-    return this.theirs.isConnected && !this.theirs.hasAttribute('data-off') && !document.querySelector('.ebst-root:not([hidden])')
+    return raidShown(this.theirs)
   }
 
   /** True: the key was for the bar. */
@@ -162,16 +166,22 @@ export class CommandBar {
     }
     const share = v.of ? v.there / v.of : 0
     if (this.news('there', share.toFixed(2))) this.openerBar.style.transform = `scaleX(${share.toFixed(2)})`
+    let changed = v.order !== this.labelled
     v.squads.forEach((s, i) => {
-      if (!this.news(`squad${i}`, `${s.alive} ${s.doing}`)) return
       const f = this.flags[i]
+      if (f.dataset.doing === s.doing && this.alive[i] === s.alive) return
+      this.alive[i] = s.alive
+      changed = true
       f.dataset.doing = s.doing
       f.title = `${s.name}: ${s.alive} of ${s.of}, ${SAYS[s.doing]}`
       f.querySelector('i')!.style.transform = `scaleY(${(s.of ? s.alive / s.of : 0).toFixed(2)})`
       f.querySelector('span')!.textContent = String(s.alive)
     })
+    // (a long line, eight times a second otherwise)
+    if (!changed) return
+    this.labelled = v.order
     const label = `Orders. ${now ? now.name : 'None given'}. ${v.squads.map((s) => `${s.name} ${s.alive} of ${s.of}, ${SAYS[s.doing]}`).join('. ')}`
-    if (this.news('label', label)) this.opener.setAttribute('aria-label', label)
+    this.opener.setAttribute('aria-label', label)
   }
 
   private showPills(v: CommandView): void {

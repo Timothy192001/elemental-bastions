@@ -18,7 +18,8 @@ flash with two drum strokes and fade; after 22 s they fade anyway. Another order
   horns wait until that call is over (1.5 s). Without that feature this one still works, for the order is read from the walls
   (`walls.order`, `walls.posts`), whoever gave it: the switch, the command bar, a key.
 - The army lays an order out anew a frame after it was given; that is not taken for a second order (`DRILL.settle`).
-- Sound: Effects slider and mute hold. A feature cannot reach the game's mixer, so it has a context of its own.
+- Sound: Effects slider and mute hold. A feature cannot reach the game's mixer, so the raid's horns share one context
+  (`war-gate-army-orders/horn-air.ts`).
 - Reduce motion: standards stand still, arrows and lines lie still, nothing beats or flashes.
 - Cost: two draw calls while something shows, no light, no allocation of its own in a frame. Both meshes are in the scene
   from the raid's start, so no shader is made at the first order.

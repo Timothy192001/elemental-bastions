@@ -8,6 +8,7 @@ import { Army, type Spot } from './army.ts'
 import { RallyHorn } from './horn.ts'
 import { RallyBanner, muzzleBlast } from './look.ts'
 import { OrdersPanel } from './panel.ts'
+import { RaidClock } from './raid-watch.ts'
 import type { Stance } from './rules.ts'
 
 /** The words on the wall's own banner. */
@@ -28,7 +29,7 @@ export class ArmyCommand {
   private readonly banner: RallyBanner
   private readonly horn = new RallyHorn(window)
   private stance: Stance | null
-  private clock = -1
+  private readonly clock = new RaidClock()
 
   constructor(raid: CityDefense, host: CommandHost) {
     this.raid = raid
@@ -64,9 +65,8 @@ export class ArmyCommand {
   update(dt: number): void {
     const { army, raid } = this
     // the raid's own time: it stands still while another screen is open
-    const since = raid.walls.cannons.list[0]?.since ?? 0
-    const ran = since !== this.clock
-    this.clock = since
+    this.clock.tick(raid.walls)
+    const { ran } = this.clock
     army.player = heroOf(raid)
     army.update(ran ? Math.min(dt, 0.1) : 0)
     // (given on the other bar)
