@@ -18,6 +18,8 @@ export interface Mover {
 /** What is needed of a `CaptainState`. */
 export interface State {
   readonly alive: boolean
+  readonly calm?: boolean
+  readonly speed?: number
   readonly downT: number
   readonly stunned: boolean
   readonly flying: string
@@ -82,6 +84,8 @@ export class Layer {
     const free = s.foeDist === Infinity && !graph.state.startsWith('guard')
     const moving = Math.hypot(place.vx, place.vz) > 0.5
     this.gaze.update(dt, this.me, spots, wrap(s.lookYaw + Math.PI), free, moving, look.head, look.chest)
+    // Track exertion while moving, but leave the Base stride entirely to Trial 2.
+    if (s.calm && (s.speed || place.vx || place.vz)) return
     copyPose(this.kept, graph.pose)
     layMicro(graph.pose, body.rest, this.motion, this.gaze.turn * w)
     this.laid = graph.pose

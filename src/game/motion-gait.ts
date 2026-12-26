@@ -52,10 +52,9 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
   // on push-off. Preserve the sideways guard.
   const run = (calm ? gaitWeight(speed) : ramp(speed, 0.1, 0.6)) * ramp(forward, 0.25, 0.9)
   if (run < 0.001) return
-  const relax = calm ? 0.36 - 0.18 * ramp(speed, 3.9, 5.15) : 0
-  // Keep some shoulder travel in reserve for a sprint, even once the elbows are up.
-  const drive = calm ? 1 : ramp(speed, 1.45, 3.9)
-  strideArms(arms, (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg, relax, drive, calm ? 1 : 0.65 + 0.23 * ramp(speed, 4, 9))
+  const lead = (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg
+  if (calm) trialStrideArms(arms, lead, 0.36 - 0.18 * ramp(speed, 3.9, 5.15))
+  else strideArms(arms, lead, 0, ramp(speed, 1.45, 3.9), 0.65 + 0.23 * ramp(speed, 4, 9))
   placeJoints(joints, p, rest, FINGER_START)
   aim(p, BONE.armL, BONE.foreL, 0, run)
   aim(p, BONE.foreL, BONE.handL, 3, run)
@@ -64,6 +63,17 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
 }
 
 const arms = new Float64Array(12)
+
+function trialStrideArms(out: Float64Array, lead: number, relax = 0): void {
+  const swing = 0.72 * Math.tanh(lead / 0.68)
+  for (let i = 0; i < 12; i += 6) {
+    const side = i === 0 ? 1 : -1
+    // Drive the elbow back past the ribs, closing it as the hand comes forward.
+    const a = swing * side - 0.33
+    direction(out, i, 0.16 * side, a)
+    direction(out, i + 3, -0.19 * side, a + Math.PI / 2 - relax + swing * side * 0.21)
+  }
+}
 
 /** Unit directions for the upper and lower arms, left then right. Both animation
  * paths measure the right knee's lead over the left in leg lengths. */
@@ -113,26 +123,21 @@ export function clearSleeves(p: Pose, rest: RigRest, moving = 0): void {
     const reach = Math.abs(P[(arm + 2) * 3 + 2] - P[BONE.pelvis * 3 + 2]) / rest.leg
     const wrist = Math.max(chest, hip) + rest.leg * (0.333 + 0.047 * moving - 0.033 * ramp(reach, 0.13, 0.32))
     let lateral = P[arm * 3] * side
-    let adjusted = false
     for (let k = 0; k < 2; k++) {
       const b = (arm + k) * 3
       const x = (P[b + 3] - P[b]) * side
       const y = P[b + 4] - P[b + 1]
       const z = P[b + 5] - P[b + 2]
-      const yz = y * y + z * z
-      const length = Math.sqrt(x * x + yz)
+      const length = Math.hypot(x, y, z)
       const edge = k ? wrist : chest + rest.leg * 0.296 + moving * (Math.max(0, hip - chest) + rest.leg * 0.039)
       const dx = Math.min(length * 0.55, Math.max(x, edge - lateral))
-      lateral += dx
-      // Keep an already clear segment unless its parent changed the local frame.
-      if (!adjusted && dx === x) continue
-      adjusted = true
-      const scale = Math.sqrt(Math.max(0, length * length - dx * dx)) / (Math.sqrt(yz) || 1)
+      const scale = Math.sqrt(Math.max(0, length * length - dx * dx)) / (Math.hypot(y, z) || 1)
       const at = i + k * 3
       arms[at] = dx * side
       arms[at + 1] = y * scale
       arms[at + 2] = z * scale
       aim(p, arm + k, arm + k + 1, at, 1)
+      lateral += dx
     }
     // The clip's wrist counter-rotation assumes the old inward forearm.
     // Let the palm follow its new line, keeping the animated fingers.
