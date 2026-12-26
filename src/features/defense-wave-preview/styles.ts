@@ -27,7 +27,7 @@ const CSS = `
 .ebwp-plan g[transform]{stroke-width:2.4;paint-order:stroke;filter:drop-shadow(0 0 2px #000) drop-shadow(0 0 2px #000)}
 .ebwp-blade{color:var(--blade)}
 .ebwp-torch{color:var(--torch)}
-.ebwp-ram,.ebwp-champion{color:var(--ram)}
+.ebwp-ram,.ebwp-champion,.ebwp-trebuchet{color:var(--ram)}
 .ebwp-ladder,.ebwp-rope{color:var(--ladder)}
 .ebwp table{grid-area:list;width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .ebwp thead th{padding:2px 0;font-size:11px;color:#d8c9a6}

@@ -40,7 +40,7 @@ the station. A campaign march goes to the planning map first; Escape there goes 
 | `stations.ts` | One adapter for each station. `modules.ts` is where their code comes from, fetched when first opened |
 | `key-gate.ts` | Keys go to the open station and to nobody else |
 | `studio.ts` | A stage with its own hero, for Wardrobe and Drills: the city keeps its scene and hero to itself |
-| `siege-watch.ts` | A plan's orders during its siege, one payment for a campaign mission, progress for the Bounty Board |
+| `siege-watch.ts` | A plan's orders during its siege (the player is told once that they are at work), one payment for a campaign mission, progress for the Bounty Board; a raid held on the walkable city counts as a siege held |
 | `ui.ts`, `styles.ts` | Button, prompts, list and message (`ebcs-`) |
 | `test-page.ts` | The small page the test runs on |
 

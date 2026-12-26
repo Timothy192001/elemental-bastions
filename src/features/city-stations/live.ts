@@ -7,6 +7,7 @@ import { finishMission, missionResult, type CampaignMission, type CampaignVault 
 import { FACTION_COLORS, makeRng, type FactionId } from '../../bases/core/index.ts'
 import { loadBasesSave } from '../../bases/factions/save/index.ts'
 import { gateStatusOf } from '../../bases/hub/index.ts'
+import { RAIDERS } from '../../bases/integration/city-defense/index.ts'
 import { CITY_SEED, city } from '../../bases/integration/city-details/index.ts'
 import { endSiege, siegeFight, type SiegeFight } from '../../bases/integration/stage2/fights.ts'
 import { stage2 } from '../../bases/integration/stage2/index.ts'
@@ -89,6 +90,8 @@ export function startStations(context: () => StationsContext): Stations {
   const watchPort: WatchPort = {
     siege: () => ((context().siegeMatch ?? hook()?.siegeMatch)?.() ?? null) as WatchedSiege | null,
     siegeBounties: (o) => new SiegeBountyWatch(o),
+    raid: () => (city.isOpen ? city.raid() : null),
+    foeOf: (f) => RAIDERS[f],
     counts() {
       const { tally } = progression.info()
       const count = tally && hook()?.punchInfo?.().count
@@ -150,6 +153,13 @@ export function startStations(context: () => StationsContext): Stations {
     },
   }
 
+  /** The city is a dialog itself; any other one over it has the player's hands. */
+  const covered = (root: HTMLElement): boolean => {
+    const all = document.querySelectorAll('[aria-modal="true"]')
+    for (let i = 0; i < all.length; i++) if (all[i] !== root && all[i].getClientRects().length > 0) return true
+    return false
+  }
+
   const cityPort: CityPort = {
     look() {
       const i = city.isOpen ? city.info() : null
@@ -157,8 +167,7 @@ export function startStations(context: () => StationsContext): Stations {
       if (!i || !root) return null
       const free = i.ready && !i.failed && !i.defense && !i.map?.open && !stage2.isOpen
         && !root.classList.contains('ebct-building') && !root.classList.contains('ebct-defend')
-        // (the city is a dialog itself; any other one over it has the player's hands)
-        && ![...document.querySelectorAll('[aria-modal="true"]')].some((e) => e !== root && e.getClientRects().length > 0)
+        && !covered(root)
       return { root, faction: i.faction, free, at: i.at }
     },
     hold: (on) => city.hold(on),

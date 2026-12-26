@@ -29,9 +29,14 @@ export function musterSpots(n: number, inner: number): Spot[] {
 
 const share = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0)
 
-/** How much of each wave is beaten, 0-1. `most`: the raiders this wave had at its largest, `left`: those that are left. */
+/** How much of wave `n` (from 1) is beaten, 0-1, while `wave` is on or just over. `most`: the raiders this wave had at its
+ *  largest, `left`: those that are left. */
+export const waveDone = (n: number, wave: number, fighting: boolean, left: number, most: number): number =>
+  n < wave ? 1 : n > wave ? 0 : fighting ? (most > 0 ? 1 - share(left / most) : 0) : 1
+
+/** All of them in a row. */
 export function wavesDone(waves: number, wave: number, fighting: boolean, left: number, most: number): number[] {
-  return Array.from({ length: waves }, (_, i) => (i + 1 < wave ? 1 : i + 1 > wave ? 0 : fighting ? (most > 0 ? 1 - share(left / most) : 0) : 1))
+  return Array.from({ length: waves }, (_, i) => waveDone(i + 1, wave, fighting, left, most))
 }
 
 /** (what is there at all never reads 0%) */

@@ -2,7 +2,7 @@
 import type { CityDefense } from '../../bases/integration/city-defense/index.ts'
 import type { MixVolumes } from '../../game/mix.ts'
 import { CueBanner, type Cue } from './banner.ts'
-import { FORMATIONS } from './formations.ts'
+import { FORMATIONS, type FormationId } from './formations.ts'
 import { WarHorn, type CallId } from './horn.ts'
 import { WavePacer, type PaceEvent } from './pacer.ts'
 import type { CityState } from './tension.ts'
@@ -31,10 +31,16 @@ export function cueOf(e: PaceEvent): { cue: Cue; call: CallId } | null {
     return { call: 'rest', cue: { kind: 'rest', title: 'They fall back', text: `${s} seconds to breathe${e.longer ? ', more than they meant to give' : ''}. Mend and brace.` } }
   }
   const f = FORMATIONS[e.formation]
-  if (e.type === 'squad') return { call: 'squad', cue: { kind: 'squad', title: f.next, text: '' } }
-  if (e.type === 'warning') return { call: 'far', cue: { kind: 'warning', title: `Horns on the road: ${f.name}`, text: f.hint } }
-  return { call: e.formation, cue: { kind: 'wave', title: f.name, text: `Wave ${e.wave}. ${f.hint}` } }
+  const rams = e.rams ?? 0
+  if (e.type === 'squad') return { call: 'squad', cue: { kind: 'squad', title: rams ? 'A ram sets out' : f.next, text: rams ? 'Brace the doors, break it on the road.' : '' } }
+  const hint = hintOf(e.formation, rams)
+  if (e.type === 'warning') return { call: 'far', cue: { kind: 'warning', title: `Horns on the road: ${f.name}`, text: hint } }
+  return { call: e.formation, cue: { kind: 'wave', title: f.name, text: `Wave ${e.wave}. ${hint}` } }
 }
+
+/** A last wave with rams says so: they come after the champion, and are what breaks the gate if nobody expects them. */
+const hintOf = (id: FormationId, rams: number): string =>
+  id === 'champion-assault' && rams ? `Their champion first, then ${rams === 1 ? 'a ram' : `${rams} rams, one by one`}. Hold nothing back.` : FORMATIONS[id].hint
 
 export class PacingShow {
   readonly pacer: WavePacer
@@ -80,10 +86,13 @@ export class PacingShow {
     const step = now === null || this.last === null ? dt : now - this.last
     this.last = now
     if (step > 0) {
-      const gate = defense.city.walls.parts.find((p) => p.id === 'war-gate')
-      const { garrison } = defense.walls
-      view.gate = gate ? Math.max(0, gate.hp / gate.maxHp) : 1
-      view.men = garrison.living.length / Math.max(1, garrison.soldiers.length)
+      view.gate = 1
+      for (const p of defense.city.walls.parts) if (p.id === 'war-gate') view.gate = Math.max(0, p.hp / p.maxHp)
+      // (`garrison.living` makes a list each time it is asked)
+      const { soldiers } = defense.walls.garrison
+      let men = 0
+      for (const s of soldiers) if (s.hp > 0) men++
+      view.men = men / Math.max(1, soldiers.length)
       view.near = this.pacer.near()
       for (const e of this.pacer.update(step, view)) {
         if (e.type !== 'squad') this.later = null

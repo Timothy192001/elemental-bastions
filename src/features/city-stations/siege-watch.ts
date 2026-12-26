@@ -24,7 +24,7 @@ export interface WatchedSiege {
 /** The plan at work: attack-siege-planning's `PlanOrders`. */
 export interface Orders {
   outside(squads: WatchedSiege['scene']['squads'], issue: (r: CommandRequest) => CommandResult): void
-  inside(zones: { id: string; taken: boolean }[], units: readonly InnerUnit[]): void
+  inside(zones: readonly { id: string; taken: boolean }[], units: readonly InnerUnit[]): void
   takeOver(squads?: readonly string[]): void
 }
 
@@ -47,7 +47,16 @@ export interface MatchBounties {
   step(dt: number, s: MatchSample): BountyReport[]
 }
 
+/** As much of the raid on the walkable city (`CityDefense`) as is needed here. */
+export interface WatchedRaid {
+  readonly raid: { readonly phase: string; readonly raiders: readonly { kind: string; x: number; most: number }[] }
+  readonly walls: { readonly faction: FactionId }
+}
+
 export interface WatchPort {
+  /** The raid that is on, and who raids a city of this faction. */
+  raid?(): WatchedRaid | null
+  foeOf?(city: FactionId): FactionId
   siege(): WatchedSiege | null
   siegeBounties(o: { side: NonNullable<MatchOptions['player']>; attacker: FactionId; defender: FactionId }): SiegeBounties
   /** The running counts of the match that is on. `of` is another object for each match. */
@@ -76,6 +85,12 @@ class Watched {
   private over = false
   /** The plan is speaking, not the player. */
   private mine = false
+  /** The player knows that the plan is at work, and how to take a squad out of it. */
+  private said = false
+  // (both made once: they are used a few times a second for as long as the siege goes on)
+  private readonly got: BountyReport[] = []
+  private readonly attackers: InnerUnit[] = []
+  private readonly issue = (r: CommandRequest): CommandResult => this.match.command(r)
 
   constructor(match: WatchedSiege, run: Run | null, port: WatchPort) {
     this.match = match
@@ -100,20 +115,32 @@ class Watched {
 
   private after(dt: number): void {
     const { match, orders, port } = this
-    const got: BountyReport[] = []
+    const { got } = this
     for (const e of match.events) {
       if (this.heard.has(e)) continue
       this.heard.add(e)
-      got.push(...(this.bounties?.hear(e) ?? []))
+      if (this.bounties) for (const r of this.bounties.hear(e)) got.push(r)
     }
-    if (got.length) this.tell(got)
+    if (got.length) {
+      this.tell(got)
+      got.length = 0
+    }
     this.settle()
     if (!orders || this.over || (this.wait -= dt) > 0) return
     this.wait = ORDERS
     this.mine = true
     try {
-      if (match.stage === 'outer') orders.outside(match.scene.squads, (r) => match.command(r))
-      else if (match.inner) orders.inside([...match.inner.zones], match.inner.units.filter((u) => u.side === 'attacker'))
+      if (!this.said) {
+        this.said = true
+        port.say('Your plan is under way. A squad you give an order yourself is yours from then on.')
+      }
+      if (match.stage === 'outer') orders.outside(match.scene.squads, this.issue)
+      else if (match.inner) {
+        const { attackers } = this
+        attackers.length = 0
+        for (const u of match.inner.units) if (u.side === 'attacker') attackers.push(u)
+        orders.inside(match.inner.zones, attackers)
+      }
     } catch (e) {
       console.error('siege plan', e)
       port.say('The plan broke off. Your squads wait for your orders.')
@@ -150,10 +177,16 @@ class Watched {
 
 const metText = (title: string): string => `Bounty done: ${title}. Collect it at the Bounty Board`
 
+/** A champion stands among the raiders with a health nobody of the raid's own has, in the middle of the road. */
+const STAND_IN = 1e5
+const MIDDLE = 9
+const overOf = (r: WatchedRaid): boolean => r.raid.phase === 'held' || r.raid.phase === 'lost'
+
 export class SiegeWatch {
   private readonly port: WatchPort
   private run: Run | null = null
   private at: Watched | null = null
+  private raid: { of: WatchedRaid; led: boolean; over: boolean } | null = null
   private counting: { of: object; watch: MatchBounties } | null = null
 
   constructor(port: WatchPort) {
@@ -178,6 +211,7 @@ export class SiegeWatch {
     }
     if (m && !this.at) this.at = new Watched(m, this.run?.attackers === m.o.attackers ? this.run : null, this.port)
     this.at?.settle()
+    this.watchRaid(this.port.raid?.() ?? null)
     const c = this.port.counts()
     if (!c) this.counting = null
     else if (this.counting?.of !== c.of) this.counting = { of: c.of, watch: this.port.matchBounties(c.now) }
@@ -187,8 +221,28 @@ export class SiegeWatch {
     }
   }
 
+  /** A raid beaten off at the War Gate is a siege held: the board asks for no more than "Defend at the War Gate, and win". */
+  private watchRaid(now: WatchedRaid | null): void {
+    // (one that is over already when it is first seen was not watched)
+    if (now !== (this.raid?.of ?? null)) this.raid = now && { of: now, led: false, over: overOf(now) }
+    const r = this.raid
+    if (!r || r.over) return
+    if (!r.led) for (const m of r.of.raid.raiders) if (m.kind === 'ram' && m.most >= STAND_IN && Math.abs(m.x) < MIDDLE) r.led = true
+    if (!overOf(r.of)) return
+    r.over = true
+    if (r.of.raid.phase !== 'held') return
+    const { faction } = r.of.walls
+    const factions = [this.port.foeOf?.(faction) ?? faction, faction]
+    const met = this.port.report([
+      { metric: 'sieges-won', n: 1, factions }, { metric: 'sieges-held', n: 1, factions },
+      // (nobody holds while their champion stands)
+      ...(r.led ? [{ metric: 'champions-felled' as const, n: 1, factions }] : []),
+    ])
+    if (met.length) this.port.say(met.map(metText).join('. '))
+  }
+
   dispose(): void {
     this.at?.leave()
-    this.at = this.counting = this.run = null
+    this.at = this.counting = this.run = this.raid = null
   }
 }

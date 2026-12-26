@@ -60,10 +60,10 @@ export function spotsOf(interactions: readonly { id: string; zone: string; x: nu
 /** The place whose door is in reach of somebody at `x, z`; `was`: the place it was a moment ago. */
 export function placeAt(spots: readonly Spot[], x: number, z: number, was: PlaceId | null = null): PlaceId | null {
   let best: PlaceId | null = null
-  let bestFar = Infinity
+  let bestFar = Infinity // (squared, as everything here)
   for (const s of spots) {
-    const far = Math.hypot(s.x - x, s.z - z)
-    if (far <= (s.place === was ? REACH.out : REACH.near) && far < bestFar) {
+    const far = (s.x - x) ** 2 + (s.z - z) ** 2
+    if (far <= (s.place === was ? REACH.out : REACH.near) ** 2 && far < bestFar) {
       best = s.place
       bestFar = far
     }
@@ -71,13 +71,24 @@ export function placeAt(spots: readonly Spot[], x: number, z: number, was: Place
   return best
 }
 
-/** What is offered at a place, as many as there are keys for. */
-export const stationsAt = (place: PlaceId | null): StationInfo[] =>
-  place ? STATIONS.filter((s) => s.place === place && !s.hasDoor).slice(0, NEAR_KEYS.length) : []
+const NONE: readonly StationInfo[] = []
+/** (made once: it is asked for on every look round) */
+const OFFERED = Object.fromEntries(PLACES.map((p) => [p, STATIONS.filter((s) => s.place === p && !s.hasDoor).slice(0, NEAR_KEYS.length)])) as unknown as Readonly<Record<PlaceId, readonly StationInfo[]>>
 
-/** What the tour's arrow asks of a camera, for eyes that look along `yaw` (0: +Z). */
-export function eyesAt(yaw: number): { matrixWorldInverse: { elements: number[] } } {
+/** What is offered at a place, as many as there are keys for. */
+export const stationsAt = (place: PlaceId | null): readonly StationInfo[] => (place ? OFFERED[place] : NONE)
+
+export interface Camera {
+  matrixWorldInverse: { elements: number[] }
+}
+
+/** What the tour's arrow asks of a camera, for eyes that look along `yaw` (0: +Z). `into`: one to turn, instead of a new one. */
+export function eyesAt(yaw: number, into: Camera = { matrixWorldInverse: { elements: [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] } }): Camera {
   const s = Math.sin(yaw)
   const c = Math.cos(yaw)
-  return { matrixWorldInverse: { elements: [-c, 0, -s, 0, 0, 1, 0, 0, s, 0, -c, 0, 0, 0, 0, 1] } }
+  const e = into.matrixWorldInverse.elements
+  e[0] = e[10] = -c
+  e[2] = -s
+  e[8] = s
+  return into
 }
