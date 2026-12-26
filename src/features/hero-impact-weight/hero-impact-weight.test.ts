@@ -8,7 +8,7 @@ import { FACTION_IDS } from '../../bases/core/index.ts'
 import { BaseHero } from '../../bases/hero/index.ts'
 import { CITY_SEED } from '../../bases/integration/city-details/plan.ts'
 import { starterBaseLayout } from '../../bases/layout/index.ts'
-import { makeWalkerState, noInput, stepWalker } from '../../bases/walker/walker.ts'
+import { WALKER, makeWalkerState, noInput, walkAt } from '../../bases/walker/walker.ts'
 import { makeCaptainState } from '../../game/captain.ts'
 import { chargeNow, tellThrown } from '../../game/hold-charge.ts'
 import { MotionBody } from '../../game/motion-body.ts'
@@ -174,7 +174,8 @@ class Figure {
     const { walk, root, state, drive } = this
     this.input.moveY = ahead
     this.input.sprint = sprint
-    stepWalker(walk, this.input, 0, [], dt)
+    // (a full stick is a run here, not the walk about the base: every pace has to be heard)
+    walkAt(walk, this.input, 0, [], sprint ? WALKER.speed * WALKER.sprint : WALKER.run, dt)
     root.position.set(walk.x, y, walk.z)
     root.rotation.y = walk.yaw
     root.updateMatrixWorld(true)

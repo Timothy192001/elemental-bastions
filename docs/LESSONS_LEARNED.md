@@ -48,6 +48,8 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a feature with an `AudioContext` of its own misses the game's limiter, mute and sliders, and is one more thing for iOS to put to sleep -> use the game's (`audio.getContext()`, `getMixer()`), ahead of its one limiter (`src/features/soundscape-wardrums/engine.ts`).
 
 ## Bodies in motion
+- 2026-12-26: #440 and #441 made the strides quicker and shorter at the same speed (Base jog 2.47 to 2.10 m, sprint 3.35 to 2.57 m), and the hero seemed to run in place though every test passed -> measure ground a stride, and look at the side view beside the last good build (`tools/shots/loco-stride.cjs`, `tests/loco-ground-per-stride.vitest.ts`).
+- 2026-12-26: a foot found to stand by its height alone takes in a swinging one that skims the floor, and its slide reads ten times too high -> it also has to go ahead slower than the body (`gauge` in `tools/shots/loco-stride.cjs`).
 - 2026-12-26: Faster turnover can release a Base boot early. Set cadence before calculating reach and check world-space toe travel through release as well as during locked contact.
 - 2026-12-26: Opposite arm and knee motion can leave both hands ahead of the chest. Check each wrist on both sides of its shoulder over a stride, and compare jog and sprint cadence after the player layers run.
 - 2026-12-25: Compare the final Base skeleton with Trial 2 across a full stride. Keep wall charging on its hook and let the graph alone pose a moving hero.
