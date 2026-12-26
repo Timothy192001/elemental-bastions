@@ -13,7 +13,7 @@ import type { Difficulty } from './bot-skill.ts'
 import { DUEL } from './duel.ts'
 import {
   DUEL_ELEMENT, DUEL_PACE, DUEL_START, MERCY, answered, attackBegan, blowLead, duelHealth, duelMarks, graceOver, mayAttack, mayChain, newFoePace, newMercy,
-  openRound, putOnMark, restFor, showElement, startStep, stepFoePace, stepMercy, walkIn, type AttackKind, type Carried, type FoePace,
+  coolFor, openRound, putOnMark, restFor, showElement, startStep, stepFoePace, stepMercy, walkIn, type AttackKind, type Carried, type FoePace,
 } from './duel-pace.ts'
 import { MIGHT } from './element-might.ts'
 import { ELEMENTS, type ElementId } from './elements.ts'
@@ -164,7 +164,7 @@ function greedy(p: FoePace, sec: number, seed: number, idle = 0): Went[] {
     for (let i = 1; i < went.length; i++) assert.ok(went[i].t - went[i - 1].t >= rest, `${el} ${skill} rests: ${(went[i].t - went[i - 1].t).toFixed(2)}`)
     for (const k of ['chain', 'heavy', 'element', 'charge'] as const) {
       const at = went.filter((w) => w.kind === k).map((w) => w.t)
-      const cool = DUEL_PACE.cool[k] * DUEL_PACE.coolOf[skill] * DUEL_PACE.restOf[el]
+      const cool = coolFor(p, k)
       for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= cool - DT, `${el} ${skill}: ${k} every ${(at[i] - at[i - 1]).toFixed(2)} s`)
       assert.ok(at.length > 1, `${el} ${skill} still uses ${k}`)
     }
@@ -214,6 +214,36 @@ function greedy(p: FoePace, sec: number, seed: number, idle = 0): Went[] {
   }
   answered(p)
   assert.ok(p.wary > 0)
+}
+{
+  // four elements, four rhythms, and the same floor under all of them
+  const ready = (el: ElementId, s: Difficulty): FoePace => {
+    const p = newFoePace(el, s)
+    p.grace = 0
+    return p
+  }
+  for (const s of SKILLS) {
+    const shown = (f: (p: FoePace) => number): ElementId[] => [...ELS].sort((a, b) => f(ready(b, s)) - f(ready(a, s)))
+    for (const el of ELS) {
+      const p = ready(el, s)
+      assert.ok(blowLead(p, 0.1, true) >= DUEL_PACE.least.open && blowLead(p, 0.1, false) >= DUEL_PACE.least.next, `${el} ${s}`)
+      assert.ok(blowLead(p, 0.1, true) > blowLead(p, 0.1, false), `${el} ${s}: the first blow is the plainest`)
+      assert.ok(showElement(p) >= DUEL_PACE.least.element)
+    }
+    assert.equal(shown((p) => blowLead(p, 0.1, true))[0], 'earth', 'Stone draws back the longest')
+    assert.equal(shown((p) => showElement(p))[0], 'earth')
+    assert.equal(shown((p) => coolFor(p, 'charge'))[3], 'fire', 'Flame rushes in the most often')
+    // (each against its own usual pace: Stone is the slowest at everything, but it is a heavy hitter)
+    const own = (el: ElementId): number => coolFor(ready(el, s), 'heavy') / coolFor(ready(el, s), 'chain')
+    for (const el of ELS) if (el !== 'earth') assert.ok(own('earth') < own(el), `Stone's heavies against ${el}`)
+  }
+  // a move turned away is answered sooner, never at once, and never later than it would have been
+  for (const el of ELS) for (const rest of [0, 0.2, 1, 2]) {
+    const p = ready(el, 'master')
+    p.rest = rest
+    answered(p)
+    assert.ok(p.rest <= rest && p.rest >= Math.min(rest, DUEL_PACE.least.counter), `${el}: ${rest} -> ${p.rest}`)
+  }
 }
 
 // ---- the player is never held for long, however fast the blows come ---------------------------------------------------

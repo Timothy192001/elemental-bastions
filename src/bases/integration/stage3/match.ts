@@ -1133,14 +1133,23 @@ export class SiegeMatch {
       }
       const enemy = this.leader(c.side === 'attacker' ? 'defender' : 'attacker')
       const duel = enemy?.up && d2(enemy.x, enemy.z, c.x, c.z) < 11 && (this.stage === 'inner' || (enemy.z > FACE) === (c.z > FACE)) ? enemy : null
-      const to = duel ?? foe ?? this.follow(c)
-      const stop = duel || foe ? 1.7 + (foe && !duel ? foe.r : 0) : 2.4
-      walkChampion(c, to, stop, dt, (p, r) => {
+      const collide = (p: Champion, r: number): void => {
         const x = p.x
         const z = p.z
         this.collide(p, r, c.side === 'attacker')
         if (this.stage === 'outer' && c.side === 'attacker') this.stances.barrier.block(p, r, x, z)
-      })
+      }
+      // (against the player's own hero it may have a way of fighting of its own: `ChampionMind`)
+      if (c.mind) {
+        if (duel && duel === this.hero) {
+          c.mind.step(c, duel, dt, collide, (damage, knock) => this.hitLeader(c.side === 'attacker' ? 'defender' : 'attacker', damage * 0.7, c.x, c.z, knock))
+          continue
+        }
+        c.mind.leave(c, dt)
+      }
+      const to = duel ?? foe ?? this.follow(c)
+      const stop = duel || foe ? 1.7 + (foe && !duel ? foe.r : 0) : 2.4
+      walkChampion(c, to, stop, dt, collide)
       const near = duel ? d2(duel.x, duel.z, c.x, c.z) < CHAMPION.reach : foe ? best < CHAMPION.reach : false
       if (!swingChampion(c, near) || !near) continue
       const damage = CHAMPION.damage * c.power
