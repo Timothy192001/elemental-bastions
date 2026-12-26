@@ -33,6 +33,19 @@ export const RECIPES: Readonly<Record<CueId, Recipe>> = {
     .noise({ dur: 0.012, gain: 0.8, filter: 'band', from: 3200, q: 0.7, attack: 0.02, fall: 3 })
     .noise({ dur: 0.13, gain: 0.8, filter: 'band', from: 2900 * c.vary(0.1), to: 560, q: 1.9, attack: 0.03, fall: 2.4 })
     .tone({ dur: 0.07, gain: 0.35, from: 230, to: 110, fall: 3 }) },
+  /** a move let go: under a tenth of a second of weight with the element's own edge on it, below the game's longer sound */
+  'cast-stone': { seconds: 0.15, level: 0.95, make: (c) => c
+    .tone({ dur: 0.13, gain: 1, from: 150 * c.vary(0.05), to: 48, glide: 0.35, attack: 0.02, fall: 2.8, drive: 1.5 })
+    .noise({ dur: 0.03, gain: 0.6, filter: 'low', from: 1100, to: 420, q: 0.7, attack: 0.03, fall: 2.8, drive: 1 }) },
+  'cast-tide': { seconds: 0.15, level: 0.8, make: (c) => c
+    .tone({ dur: 0.11, gain: 0.9, from: 205 * c.vary(0.05), to: 78, glide: 0.4, attack: 0.03, fall: 2.8, drive: 1 })
+    .noise({ dur: 0.08, gain: 0.6, filter: 'band', from: 900 * c.vary(0.08), to: 2300, q: 0.7, attack: 0.06, fall: 2.8 }) },
+  'cast-flame': { seconds: 0.14, level: 0.85, make: (c) => c
+    .tone({ dur: 0.1, gain: 0.85, from: 185 * c.vary(0.05), to: 62, glide: 0.35, attack: 0.02, fall: 2.8, drive: 1.5 })
+    .noise({ dur: 0.07, gain: 0.7, filter: 'band', from: 1900 * c.vary(0.08), to: 620, q: 0.6, attack: 0.03, fall: 2.8, drive: 1 }) },
+  'cast-gale': { seconds: 0.13, level: 0.8, make: (c) => c
+    .tone({ dur: 0.08, gain: 0.7, from: 240 * c.vary(0.05), to: 96, glide: 0.4, attack: 0.03, fall: 2.8 })
+    .noise({ dur: 0.09, gain: 0.8, filter: 'band', from: 1500 * c.vary(0.08), to: 3400, q: 1.1, attack: 0.05, fall: 2.8 }) },
   /** caught: a short clack of metal, soon over */
   guard: { seconds: 0.2, level: 0.8, make: (c) => c
     .noise({ dur: 0.01, gain: 0.8, filter: 'band', from: 2300, q: 0.7, attack: 0.02, fall: 3, drive: 1 })

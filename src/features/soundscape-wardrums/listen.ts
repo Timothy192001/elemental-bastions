@@ -1,10 +1,10 @@
-// What the match is doing, read from the game's hooks (pure): nobody tells a feature that a move began or a blow was
-// parried, so both are seen in numbers that change. Then the foley's own clock.
+// What the match is doing (pure): nobody tells a feature that a move began, so it is seen in what the bodies do and in
+// numbers that change. Then the street's own clock.
 import type { ElementId } from '../../game/elements.ts'
 import { FOLEY, type Foley } from './recipes.ts'
 
 /** One side of the hook `trial2Info`, as much as is used. */
-export interface Bender {
+export interface Caster {
   el: ElementId
   move: string | null
   frame: number
@@ -16,18 +16,22 @@ export interface Bender {
 /** Moves of the body, not of the element. */
 const BODY: ReadonlySet<string> = new Set(['dodge', 'break-free'])
 
+/** frames (of 30 a second) in which a move has only just begun */
+const JUST = 6
+
 /** Tells when somebody begins a move, or its follow-up. */
 export class CastWatch {
   private move: string | null = null
   private frame = 0
   private follow = false
 
-  sees(b: Pick<Bender, 'move' | 'frame' | 'follow'> | null): boolean {
+  /** `again`: their body has just begun the clip it was in once more. */
+  sees(b: Pick<Caster, 'move' | 'frame' | 'follow'> | null, again = false): boolean {
     const move = b?.move ?? null
     const frame = b?.frame ?? 0
     const follow = !!b?.follow
     // (the same move twice in a row: its clip begins again)
-    const began = move !== null && !BODY.has(move) && (move !== this.move || frame < this.frame - 1 || (follow && !this.follow))
+    const began = move !== null && !BODY.has(move) && (move !== this.move || frame < this.frame - 1 || (again && frame < JUST) || (follow && !this.follow))
     this.move = move
     this.frame = frame
     this.follow = follow
@@ -35,7 +39,31 @@ export class CastWatch {
   }
 }
 
-/** Tells how often one of the game's sounds was made since the last look (`mixInfo().sounds`, which only count up). */
+/** As much of a fighter's body (game/captain.ts `Captain`) as says that it does something new. */
+export interface Body {
+  readonly animator: { readonly playing: string; readonly motion?: { readonly shown: { readonly t: number } } | null }
+}
+
+/** Looks at one body each frame and asks the game only when that body has begun something: what the game answers is a
+ *  large object, made anew each time. It allocates nothing. */
+export class BodyWatch {
+  /** the news was the same clip from its start again */
+  again = false
+  private was = ''
+  private t = 0
+
+  begins(b: Body | null): boolean {
+    const playing = b?.animator.playing ?? ''
+    const t = playing ? (b!.animator.motion?.shown.t ?? 0) : 0
+    const other = playing !== this.was
+    this.again = !other && t < this.t - 0.1
+    this.was = playing
+    this.t = t
+    return other || this.again
+  }
+}
+
+/** Tells how often one of the game's sounds was made since the last look (`AudioBus.tally`, which only counts up). */
 export class CountWatch {
   private readonly key: string
   private was = -1

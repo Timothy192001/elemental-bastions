@@ -32,16 +32,17 @@ const wait = (ms) => new Promise((go) => setTimeout(go, ms))
       const at = '/src/features/soundscape-wardrums/'
       const { DrumEngine } = await import(at + 'engine.ts')
       const R = await import(at + 'recipes.ts')
+      const { Mixer } = await import('/src/game/mixer.ts')
       const all = { ...R.DRUMS, ...Object.fromEntries(Object.entries(R.WHOOSH).map(([k, r]) => ['cast-' + k, r])), parry: R.RING, ...R.FOLEY }
       const out = {}
       for (const [id, r] of Object.entries(all)) {
         const off = new OfflineAudioContext(1, 44100 * 4, 44100)
         // (the engine asks whether it runs; an offline context says so only while it renders)
         const ctx = new Proxy(off, { get: (o, k) => (k === 'state' ? 'running' : typeof o[k] === 'function' ? o[k].bind(o) : o[k]) })
-        const on = {}
-        const engine = new DrumEngine({ hidden: false, addEventListener: (t, f) => (on[t] = f), removeEventListener() {} }, () => ctx)
+        const mixer = new Mixer(ctx)
+        const engine = new DrumEngine({ getContext: () => ctx, getMixer: () => mixer })
         engine.setLevels({ masterVolume: 1, musicVolume: 1, sfxVolume: 1, ambienceVolume: 1, voiceVolume: 1 }, false)
-        on.click()
+        void engine.running // (it takes its place in the mixer)
         engine.play(id, r, R.DRUMS[id] ? 'music' : R.FOLEY[id] ? 'ambience' : 'effects', { at: 0.5 }) // (the limiter needs a moment to settle)
         const d = (await off.startRendering()).getChannelData(0).subarray(22050)
         let peak = 0, sum = 0, cross = 0, last = 0
@@ -91,13 +92,19 @@ const wait = (ms) => new Promise((go) => setTimeout(go, ms))
         return n() - was
       })
       say('a move brings its element', cast >= 1, String(cast))
-      const cost = await page.evaluate(() => {
+      say('one AudioContext in all: the game\'s', (await page.evaluate(() => window.contexts.filter((c) => c.state !== 'closed').length)) === 1)
+      const asked = await page.evaluate(async () => {
         const { b } = window
-        const t = performance.now()
-        for (let k = 0; k < 2000; k++) b.mixInfo(), b.trial2Info(), b.musicInfo()
-        return (performance.now() - t) / 2000
+        const own = b.trial2Info
+        let n = 0
+        b.trial2Info = () => (n++, own.call(b))
+        let frames = 0
+        const end = performance.now() + 3000
+        await new Promise((go) => { const f = () => (frames++, performance.now() < end ? requestAnimationFrame(f) : go()); f() })
+        b.trial2Info = own
+        return { n, frames }
       })
-      say('a look at the game is cheap', cost < 1, `${cost.toFixed(3)} ms, 32 a second`)
+      say('the large hook is not asked while nobody does anything', asked.n <= 6, asked)
       await page.evaluate(() => window.b.pause(true))
       await wait(500)
       const held = await during(2000)
