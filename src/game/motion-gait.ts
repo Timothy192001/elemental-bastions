@@ -1,6 +1,6 @@
 // Shape the sampled stride before guards, casts, reactions and foot locks. The same clip may have
 // quite different carriage on different skeletons, so measure it in figure space.
-import { quatAxis, quatBetween, quatCopy, quatInvMul, quatMix, quatMul, ramp } from './motion-math.ts'
+import { quatAxis, quatCopy, quatInvMul, quatMix, quatMul, ramp } from './motion-math.ts'
 import { makeJoints, placeJoints, turnBone, type Pose } from './motion-pose.ts'
 import { BONE, boneIndex, FINGER_START, PARENT, type RigRest } from './motion-rig.ts'
 import { gaitWeight } from './run-feel.ts'
@@ -103,7 +103,46 @@ function aim(p: Pose, bone: number, end: number, i: number, w: number): void {
   const { pos, turn } = joints
   const a = bone * 3
   const b = end * 3
-  quatBetween(q, 0, pos[b] - pos[a], pos[b + 1] - pos[a + 1], pos[b + 2] - pos[a + 2], arms[i], arms[i + 1], arms[i + 2])
+  // The same turn as `quatBetween(q, 0, ...)`, written out: on Node 22 the call from here left about
+  // 100 bytes of garbage each time, and the slow walk now aims the arms on every tick.
+  {
+    const ax = pos[b] - pos[a]
+    const ay = pos[b + 1] - pos[a + 1]
+    const az = pos[b + 2] - pos[a + 2]
+    const bx = arms[i]
+    const by = arms[i + 1]
+    const bz = arms[i + 2]
+    const l = Math.sqrt((ax * ax + ay * ay + az * az) * (bx * bx + by * by + bz * bz)) || 1e-9
+    const d = (ax * bx + ay * by + az * bz) / l
+    if (d < -0.99999) {
+      // opposite: any axis square to a
+      const m = Math.abs(ax) > Math.abs(az)
+      const nx = m ? -ay : 0
+      const ny = m ? ax : -az
+      const nz = m ? 0 : ay
+      const k = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1)
+      q[0] = nx * k
+      q[1] = ny * k
+      q[2] = nz * k
+      q[3] = 0
+    } else {
+      q[0] = (ay * bz - az * by) / l
+      q[1] = (az * bx - ax * bz) / l
+      q[2] = (ax * by - ay * bx) / l
+      q[3] = 1 + d
+      const n = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])
+      if (n < 1e-8) {
+        q[0] = q[1] = q[2] = 0
+        q[3] = 1
+      } else {
+        const k = 1 / n
+        q[0] *= k
+        q[1] *= k
+        q[2] *= k
+        q[3] *= k
+      }
+    }
+  }
   quatMul(q, 4, q, 0, turn, bone * 4)
   quatInvMul(q, 8, turn, PARENT[bone] * 4, q, 4)
   quatMix(p.rot, bone * 4, p.rot, bone * 4, q, 8, w)
