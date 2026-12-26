@@ -34,7 +34,7 @@ near it says so and nothing is spent. Keys: open the drawer (O in a siege, Q in 
 | `tile.ts` | the tile (`ebrh-`) |
 
 All that is laid over a battle is taken away by `dispose`. The motion graph is not touched; the horn's own part of a tick is
-under 600 bytes (tested). Reduce motion: the wave does not run but fades, banners hang still.
+180-620 bytes, 1,823 before the browser has optimised it (the test fails at 2,500). Reduce motion: the wave does not run but fades, banners hang still.
 
 ## Checks
 
