@@ -531,6 +531,8 @@ export const LEGS = {
   /** ... at a slow walk the hips come down so far for it (m; wholly up to the second, not at all from the third, m/s): or
    *  a leg all but straight under the body lets go of a foot that stands, and drags it along to the clip's own place */
   spare: [0.02, 0.9, 1.45],
+  /** Allow the hip spring to settle before releasing a runner near full extension (m). */
+  runSpare: 0.008,
   /** how long a lifted foot takes to swing back onto the clip's own path: in a run, and home under a standing body; with
    *  both in the air the further one takes longer, so they come down one after the other (s) */
   back: 0.2,
@@ -731,7 +733,15 @@ export class Legs {
     now.spin = this.fresh ? 0 : wrap(place.yaw - this.pyaw) / h
     now.carried = Math.hypot(now.vx * cs - now.vz * sn - w.ownX, now.vx * sn + now.vz * cs - w.ownZ)
     const { vx, vz } = now
-    now.walk = w.kind === GAIT && w.firm ? ramp(vx * vx + vz * vz, LEGS.walk[2] ** 2, LEGS.walk[1] ** 2) : 0
+    const speed2 = vx * vx + vz * vz
+    const firm = w.kind === GAIT && w.firm
+    now.walk = firm ? ramp(speed2, LEGS.walk[2] * LEGS.walk[2], LEGS.walk[1] * LEGS.walk[1]) : 0
+    const run = firm ? ramp(speed2, LEGS.walk[1] * LEGS.walk[1], 3.9 * 3.9) : 0
+    // Lower the hips slightly in anticipation of landing. Near maximum stride stretch the
+    // stance is too short to count on extra reach, so let the actual support foot set the drop.
+    const reserve = LEGS.runSpare * run * ramp(w.tx * w.tx + w.tz * w.tz, 1.45 * 1.45, 1.3 * 1.3)
+    const spare = firm ? Math.max(this.drop.x, reserve,
+      LEGS.spare[0] * ramp(speed2, LEGS.spare[2] * LEGS.spare[2], LEGS.spare[1] * LEGS.spare[1])) : 0
     this.px = place.x
     this.pz = place.z
     this.pyaw = place.yaw
@@ -769,13 +779,22 @@ export class Legs {
       if (w.kind === AIR) {
         f.held = false
         f.p = -1
-      } else if (f.held) this.hold(f, i, w, wx, wz, wa, sole, this.stretched(i, f, w.kind === GAIT && w.firm ? Math.max(this.drop.x, LEGS.spare[0] * ramp(vx * vx + vz * vz, LEGS.spare[2] ** 2, LEGS.spare[1] ** 2)) : 0))
+      } else if (f.held) this.hold(f, i, w, wx, wz, wa, sole, this.stretched(i, f, spare))
       else if (f.p < 0 && down > (LEGS.on + LEGS.late * now.walk) && f.hurry <= 0 && sole + f.oy.x < LEGS.low) {
         const off = Math.hypot(f.ox.x, f.oz.x)
         const may = home
           ? off < LEGS.near && Math.abs(f.oa.x) < 0.25 && !(w.kind === CLIP && now.carried > LEGS.carried)
           : (off < 0.07 || f.since > 0.25) && this.stretched(i, f) < LEGS.reach[0] + LEGS.drop.walk * now.walk
-        if (may) this.setDown(i, f, place, w.firm)
+        if (may) {
+          // The previous sample may still be in flight, especially at 30 Hz. Land between
+          // that position and this one so the body does not run out of reach a frame early.
+          if (run > 0) {
+            const land = 0.5 * run * ramp(this.clearance[i], 0, LEGS.low)
+            f.x += (wx - f.x) * land
+            f.z += (wz - f.z) * land
+          }
+          this.setDown(i, f, place, w.firm)
+        }
       }
       if (f.p >= 0) {
         if (w.kind === GAIT || down < LEGS.off) f.p = -1 // the clips lift it themselves: go along
@@ -840,7 +859,7 @@ export class Legs {
       this.aim(i, f, w, sx, sz, under)
     }
     this.fresh = false
-    this.hips(pose, w, hipX, hipZ)
+    this.hips(pose, w, hipX, hipZ, reserve)
     if (w.kind === GAIT) this.reachDown(vx * vx + vz * vz < (w.firm ? LEGS.skim.firm : LEGS.skim.calm)[1] ** 2)
     for (let i = 0; i < 2; i++) {
       const b = LEG_BONES[i]
@@ -1113,7 +1132,7 @@ export class Legs {
   }
 
   /** Lower the hips so that both legs reach, and let them follow the feet at rest. */
-  private hips(pose: Pose, w: LegsWant, hipX: number, hipZ: number): void {
+  private hips(pose: Pose, w: LegsWant, hipX: number, hipZ: number, reserve: number): void {
     const { rest, j } = this
     const { dt } = this.now
     const P = j.pos
@@ -1154,7 +1173,7 @@ export class Legs {
     springTo(this.swayX, fx * k * cut, F.time, dt)
     springTo(this.swayZ, fz * k * cut, F.time, dt)
     const D = LEGS.drop
-    const to = clamp(need, 0, w.kind === GAIT ? D.run + Math.min(LEGS.dip, dip) : D.most)
+    const to = clamp(need, reserve, w.kind === GAIT ? D.run + Math.min(LEGS.dip, dip) : D.most)
     springTo(this.drop, to, to > this.drop.x ? D.down : D.up, dt)
     const d = Math.max(0, this.drop.x)
     if (d < 1e-5) return

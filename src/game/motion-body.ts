@@ -10,6 +10,7 @@ import { easeArms } from './arm-bend.ts'
 import { ROOT_TURN, type Pose } from './motion-pose.ts'
 import { fromThree } from './motion-clip.ts'
 import { MotionDrive } from './motion-drive.ts'
+import { footPath, type FootPath } from './motion-legs.ts'
 import { makeGraph } from './motion-graph.ts'
 import { buildLibrary, type FullLibrary, type LibrarySource, type SourceClip } from './motion-library.ts'
 import type { Manifest, MotionEvent, MotionGraph, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
@@ -214,6 +215,11 @@ const Q = new THREE.Quaternion()
 let bodies = 0
 
 export class MotionBody {
+  /** Once per solved pose, before arm easing or any later combat layer can write it again. */
+  static strideLayer?: (body: MotionBody, input: MotionInput, path: FootPath) => void
+  private jogPath?: FootPath
+  private sprintPath?: FootPath
+
   readonly graph: MotionGraph
   /** the bones by index, null where this body has none */
   private readonly bones: (THREE.Object3D | null)[]
@@ -261,8 +267,16 @@ export class MotionBody {
     if (this.lib.version !== this.seen) {
       this.seen = this.lib.version
       this.graph.refresh()
+      this.jogPath = this.sprintPath = undefined
     }
     this.graph.update(dt, input, place)
+    const layer = MotionBody.strideLayer
+    if (layer && this.graph.state === 'loco') {
+      // Reuse the graph's measured paths. Even a cache hit inside footPath allocates on Node 22.
+      const shown = this.graph.shown.clip
+      if (shown?.role === 'jog.f') layer(this, input, this.jogPath ??= footPath(shown.clip, this.rest, true))
+      else if (shown?.role === 'sprint') layer(this, input, this.sprintPath ??= footPath(shown.clip, this.rest, true))
+    }
     this.write(this.graph.pose, this.graph.loose)
     this.root.position.set(0, this.graph.lift, 0)
   }

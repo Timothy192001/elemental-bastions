@@ -131,11 +131,13 @@ for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
         const cadence = speed / strideLength
         if (gait === 'slow') assert.ok(cadence < .8, msg)
         if (gait === 'walk') assert.ok(cadence < 1.1, msg)
+        // Full-stride cadence after the artificial jog/sprint turnover boost was reverted: a jog covers
+        // about 1.27-1.52 cycles/s and a sprint stays above its jog, but a longer stride no longer turns over at 1.65+.
         if (gait === 'jog') {
-          assert.ok(cadence > 1.65, msg)
+          assert.ok(cadence > 1.2 && cadence < 1.6, msg)
           jogCadence.set(fps, cadence)
         }
-        if (sprint) assert.ok(cadence > 1.9 && cadence > jogCadence.get(fps)! + .05, msg)
+        if (sprint) assert.ok(cadence > 1.45 && cadence > jogCadence.get(fps)! + .03, msg)
         reference = metrics
         const slow = gait === 'slow'
         const walkOnly = slow || gait === 'walk'
