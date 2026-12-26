@@ -97,7 +97,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(((Date.now() 
       if (o.trails) most.trailed++
       o.bursts = o.trails = 0
       if (k-- > 0) requestAnimationFrame(f)
-      // (as good as still: a frame of no length at all leaves the opponent of Trial 2 at no place: 0 / 0 in bending-fight.ts)
+      // (as good as still: a frame of no length at all leaves the opponent of Trial 2 at no place: 0 / 0)
       else { window.pace = 0.01; most.corners = o.corners; go(most) }
     }
     requestAnimationFrame(f)
