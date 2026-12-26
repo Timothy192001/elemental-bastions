@@ -4,6 +4,7 @@ import { getAccount } from '../../game/account-panel.ts'
 import { getSettings } from '../../game/settings.ts'
 import { GUIDE, readProgress } from '../../bases/onboarding/steps.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
+import { GuideAside } from './guide-aside.ts'
 import { HINT, ThumbHint, fieldOf, isDue, readSeen, type Field, type Seen } from './rules.ts'
 import { Thumbs } from './thumbs.ts'
 import { DrawHooks, answerLost } from './way-back.ts'
@@ -11,6 +12,11 @@ import { DrawHooks, answerLost } from './way-back.ts'
 /** Whatever lies over a field and wants an answer first. The city itself says it is a dialog. An open Orders drawer reaches
  *  down to where the thumb is shown. (Those that say they are hidden need not be measured.) */
 const OVER = ':is([role="dialog"],[aria-modal="true"],.ebod-drawer):not(.ebct-root,[hidden])'
+
+function covered(): boolean {
+  for (const e of document.querySelectorAll(OVER)) if (e.getClientRects().length) return true
+  return false
+}
 
 const touch = (): boolean => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
@@ -79,7 +85,7 @@ class Due {
     this.beat = 0
     const { hint } = this
     const at = this.where(ctx)
-    const clear = !!at && !this.covered()
+    const clear = !!at && !covered()
     this.thumbs?.aside(!clear)
     if (!hint.step(t, clear, this.thumb, at?.x ?? 0, at?.z ?? 0)) return
     if (hint.phase === 'up') {
@@ -101,11 +107,6 @@ class Due {
     return city?.ready && !city.defense ? city.at : null
   }
 
-  private covered(): boolean {
-    for (const e of document.querySelectorAll(OVER)) if (e.getClientRects().length) return true
-    return false
-  }
-
   dispose(): void {
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) removeEventListener(type, this.fingers, { capture: true })
     removeEventListener('resize', this.sized)
@@ -116,6 +117,7 @@ class Due {
 
 let due: Due | null = null
 let hooks = new DrawHooks()
+const guide = new GuideAside()
 /** the walkable base's layer on the page, from its opening until it has been looked after */
 let city: HTMLElement | null = null
 
@@ -133,12 +135,14 @@ const plugin: FeaturePlugin = {
     hooks = new DrawHooks()
     return () => {
       drop()
+      guide.back()
       city = null
     }
   },
 
   onModeChange(_ctx, mode) {
     drop()
+    guide.back()
     if (mode === 'city') {
       hooks.opened()
       city = document.querySelector<HTMLElement>('.ebct-root')
@@ -152,6 +156,7 @@ const plugin: FeaturePlugin = {
 
   update(ctx, dt) {
     if (ctx.mode !== 'city' && ctx.mode !== 'visit') hooks.outside()
+    if (city && ctx.mode === 'city') guide.update(dt, city, covered)
     if (due) {
       due.update(ctx, dt)
       if (due.over) drop()

@@ -8,15 +8,18 @@ import { changeProfile, type Report } from './save.ts'
 
 /** How long the report stays (drawn seconds). */
 const STAYS = 9
+/** Milliseconds after a wing was paid for in which the button takes no other press: a second tap of the same finger. */
+const TWICE = 450
 
 const CSS = `
 .ebhr-card{position:fixed;z-index:60;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 56px);transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:min(440px,calc(100vw - 24px));padding:9px 16px 10px;
   border:1px solid var(--c);border-radius:12px;background:rgba(20,17,14,.95);color:#f3e6c8;font:400 13px/1.35 "Avenir Next","Segoe UI",sans-serif;text-align:center;pointer-events:none;text-wrap:balance;transition:opacity .4s}
 .ebhr-card.gone{opacity:0}
 /* (the new player's guide has the same place: it waits these few seconds) */
-body:has(.ebhr-card) .ebgd-hint{visibility:hidden}
+body:has(.ebhr-card:not([hidden])) .ebgd-hint{visibility:hidden}
 .ebhr-card b{display:block;font:600 17px/1.2 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
 .ebhr-card strong{display:block;margin:3px 0;color:#ffd98a;font-size:14px}
+.ebhr-card i{font-style:normal;white-space:nowrap}
 .ebhr-card span{color:#d3c7ac}
 @media (max-width:640px){.ebst-root .ebph-bar:has(.ebhr-stone){grid-template-columns:repeat(4,minmax(0,1fr))}
   .ebst-root .ebph-bar:has(.ebhr-stone) .ebph-cell{padding:0 6px;gap:5px;border-top:0;border-left:1px solid rgba(243,230,200,.12)}
@@ -47,6 +50,7 @@ export function standing(p: Profile, f: Report['faction']): string {
   return `${n(h.gold)} gold, ${n(h.essence)} essence, ${n(h.stone)} stone. Army ${n(h.army)} of ${n(h.cap)}. Base level ${baseLevel(p)}.`
 }
 
+let up: HTMLElement | null = null
 let hide: (() => void) | null = null
 let step: ((dt: number) => void) | null = null
 
@@ -58,22 +62,38 @@ export function showReport(r: Report, p: Profile, under: Element | null): void {
   card.style.setProperty('--c', `#${FACTION_COLORS[r.faction].accent.toString(16).padStart(6, '0')}`)
   const bottom = under?.getBoundingClientRect().bottom ?? 0
   if (bottom > 0 && bottom < innerHeight / 2) card.style.top = `${Math.round(bottom + 8)}px`
-  card.append(make('b', '', r.title), make('strong', '', changeWords(r.gained).join(' · ')), make('span', '', `Your base now: ${standing(p, r.faction)}`))
+  const gains = make('strong', '')
+  // (a line breaks between two gains, never between a number and what it counts)
+  changeWords(r.gained).forEach((w, i, all) => gains.append(...(i ? [' '] : []), make('i', '', i < all.length - 1 ? `${w} ·` : w)))
+  card.append(make('b', '', r.title), gains, make('span', '', `Your base now: ${standing(p, r.faction)}`))
   document.body.append(card)
+  up = card
   let left = STAYS
+  let going = false
   step = (dt) => {
+    if (card.hidden) return
     left -= dt
-    if (left < 0.4) card.classList.add('gone')
+    if (left < 0.4 && !going) {
+      going = true
+      card.classList.add('gone')
+    }
     if (left <= 0) hide?.()
   }
   hide = () => {
-    step = null
+    step = up = null
     card.remove()
     hide = null
   }
 }
 
 export const hideReport = (): void => hide?.()
+
+export const reportUp = (): boolean => !!up
+
+/** Out of a dialog's way, and back after it with the time it had left. */
+export function asideReport(on: boolean): void {
+  if (up && up.hidden !== on) up.hidden = on
+}
 
 /** Every frame: it goes by itself, by what has been drawn (the city's first pictures can take seconds on a phone). */
 export const stepReport = (dt: number): void => step?.(dt)
@@ -86,6 +106,7 @@ export class BaseParts {
   private readonly eye = new MutationObserver(() => this.draw())
   private readonly read: () => Profile
   private stone = -1
+  private paid = -Infinity
 
   constructor(read: () => Profile) {
     this.read = read
@@ -149,7 +170,8 @@ export class BaseParts {
       b.type = 'button'
       b.disabled = p.stone < cost
       b.addEventListener('click', () => {
-        changeProfile(buildWing)
+        if (performance.now() - this.paid < TWICE) return
+        if (changeProfile(buildWing)) this.paid = performance.now()
         this.draw()
       })
       row.append(make('span', '', `${cost} stone`), b)

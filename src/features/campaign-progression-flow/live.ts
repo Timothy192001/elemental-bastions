@@ -25,6 +25,9 @@ export class CampaignRanks {
   private readonly line = new MapLine(() => standing(loadProgress(), stage2.load().levels))
   private readonly stars = gate.citadelStars
   private since = 0
+  /** One thing at a time on coming home: the city's first picture, the report on the fight, then this. (Lists that keep
+   *  themselves up to date, so a look costs nothing.) */
+  private readonly before = [document.getElementsByClassName('ebct-veil'), document.getElementsByClassName('ebhr-card')] as const
 
   constructor() {
     this.settle()
@@ -64,7 +67,8 @@ export class CampaignRanks {
       this.since = 0
       this.line.look()
     }
-    this.note.update(dt, (PLACES.includes(ctx.mode) ? !this.watch.raiding : ctx.phase === 'ended') && !loading())
+    if (!this.note.waiting) return
+    this.note.update(dt, (PLACES.includes(ctx.mode) ? !this.watch.raiding : ctx.phase === 'ended') && !loading(), this.before[0].length + this.before[1].length > 0)
   }
 
   dispose(): void {

@@ -28,6 +28,8 @@ export const FLOW = {
   settle: 0.4,
   /** Seconds to go on asking for the city: the menu may be busy for a moment. */
   city: 6,
+  /** Seconds between two asks. One that is refused has built half a city first. */
+  ask: 0.5,
 } as const
 
 export interface CampaignFlow {
@@ -91,10 +93,12 @@ export function startCampaignFlow(ctx: FeatureContext): CampaignFlow {
   let other: Match | null = null
   let banner: Banner | null = null
   /** On the way to this faction's city, and for how much longer. */
-  let going: { to: FactionId; left: number } | null = null
+  let going: { to: FactionId; left: number; ask: number } | null = null
   /** The end screen was looked at: from the menu it still goes home. */
   let after: FactionId | null = null
   let look = 0
+  /** What `runState` is asked with, the same object each frame. */
+  const asked = { phase: '', here: false, result: false }
   let gone = false
 
   const matchNow = (): Match | null => ctx.hook<Match | null>('siegeMatch')
@@ -165,7 +169,7 @@ export function startCampaignFlow(ctx: FeatureContext): CampaignFlow {
 
   function home(to: FactionId): void {
     after = null
-    going = { to, left: FLOW.city }
+    going = { to, left: FLOW.city, ask: 0 }
     // (the pause menu's way out: it puts the match away and leaves the main menu, from where the city opens)
     if (ctx.phase !== 'menu') ctx.hook('pauseAction', 'quit')
   }
@@ -173,7 +177,11 @@ export function startCampaignFlow(ctx: FeatureContext): CampaignFlow {
   function travel(dt: number): void {
     if (!going) return
     if (ctx.phase === 'menu') {
-      const there = ctx.mode === 'city' || ctx.mode === 'base' || ctx.hook<boolean>('openCity', going.to)
+      let there = ctx.mode === 'city' || ctx.mode === 'base'
+      if (!there && (going.ask -= dt) <= 0) {
+        going.ask = FLOW.ask
+        there = ctx.hook<boolean>('openCity', going.to)
+      }
       if (!there && (going.left -= dt) > 0) return
       // no picture for a walk to be had: the base's own screen has every building as well
       if (!there && !document.getElementById('menu')?.classList.contains('ebq-open')) stage2.open('base')
@@ -198,7 +206,10 @@ export function startCampaignFlow(ctx: FeatureContext): CampaignFlow {
 
       if (run) {
         if (run.age < FLOW.settle && (run.age += dt) >= FLOW.settle && !run.match.result) run.was = holdings(run.mission)
-        const state = runState({ phase: ctx.phase, here: m === run.match, result: !!run.match.result })
+        asked.phase = ctx.phase
+        asked.here = m === run.match
+        asked.result = !!run.match.result
+        const state = runState(asked)
         if (state === 'gone') {
           run.leave()
           run = null

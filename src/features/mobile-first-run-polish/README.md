@@ -6,6 +6,7 @@ button, and once a player has moved, nothing of it is on the page.
 | What | How |
 | --- | --- |
 | **Where the thumbs go** (`rules.ts`, `thumbs.ts`) | The base's guide says "left thumb walks", but nothing shows where, and the first match shows no stick at all. Two rings (one in a fight) stand where the thumbs go. They fade in 0.45 s once the player has walked 1.5 m (1.2 m in a fight) with their own thumb, and do not come back. Untouched, they go after 12 s and come again at the next visit, three times in all. They step aside while anything lies over the field. Every touch goes through them. |
+| **One thing at a time** (`guide-aside.ts`) | The guide's words and marker lay over a sheet opened in the base (Daily Quests, the Daily Stall, the tavern), on every screen. They stand aside while one is open. |
 | **The base always opens again** (`way-back.ts`) | See below. |
 
 The rings are for touch screens only (`pointer: coarse`), the way back for everybody.

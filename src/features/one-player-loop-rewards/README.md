@@ -7,6 +7,7 @@ end screen, and a save with a second copy that repairs it. This closes the gaps:
 
 - **The way home.** Whoever set out from the walkable city comes back to the walkable city, not to a screen over the menu.
 - **A report** on coming home, for nine seconds: what the fight brought, and what the base has now. It survives a reload.
+  An open dialog comes first: the report waits for it, or steps aside with the time it had left. One from before a new game is dropped.
 - **Stone**, from every fight that is fought to its end. It builds **barracks wings** (the base screen, Upgrades): four more army cap each.
 - **Army cap** from sieges: each one that is won adds one, at most ten.
 - **Defend at the city's War Gate** (the raid on the walls) paid only Coins. Now it pays gold, essence, stone, army cap and Mastery XP, as a base siege that was held does, but moves no trophies.
@@ -30,7 +31,8 @@ write stores a fight's stone, a new game starts from none, and the second copy a
 profile reads on with none of either; nonsense is held inside the limits field by field. This is all that changed outside this folder: `profile.ts`, and
 `campOf` in `rules.ts` (`src/bases/integration/stage2`), whose test also runs this one.
 
-The report waits in `eb_loop_report_v1` (version 1) until it has been shown.
+The report waits in `eb_loop_report_v1` (version 1) until it has been shown. `hero` in it says how far the hero was, so that a new game under the
+same faction is not told what the last one won.
 
 | File | What |
 | --- | --- |
@@ -46,6 +48,7 @@ The report waits in `eb_loop_report_v1` (version 1) until it has been shown.
 - Stone is on the base's screen and in the report, not on the Training Ground's or the War Gate's own screens.
 - `way-back.ts` works round `faction-atmosphere` and `base-customization-props`, which let go of `Scene.onBeforeRender` in the wrong order. Mended there, it can go.
 - A campaign siege pays through `city-stations` and goes home through `campaign-flow`: no stone.
+- Two taps on a wing's Build within 0.45 s are one (`page.ts` `TWICE`). The base screen's own upgrade buttons have no such rest.
 - Defenses held while away (`defense-async`) pay gold and essence as before: no stone.
 
 ## Checks
