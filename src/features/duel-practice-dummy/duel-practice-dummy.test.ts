@@ -286,7 +286,7 @@ test('the city\'s walker finds it, stands to it in a bout, and forgets it afterw
   let asked = 0
   let here = true
   let fought = 0
-  const city = new CityDummy({ here: () => here, reduceMotion: () => false, phone: () => false, ask: () => void asked++, fight: (dt) => (fought += dt, dt) })
+  const city = new CityDummy({ here: () => here, reduceMotion: () => false, phone: () => false, shadows: () => true, ask: () => void asked++, fight: (dt) => (fought += dt, dt) })
   const stage = scene()
   const root = new THREE.Group()
   stage.add(root)

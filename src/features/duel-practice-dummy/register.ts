@@ -42,6 +42,10 @@ class Running {
   private pad = 0
   private keyDown = false
   private stop = 0
+  /** the settings drawer's Shadows; it comes in the drawer's own download */
+  private shadows = true
+  private quiet: (() => void) | null = null
+  private gone = false
 
   constructor(ctx: FeatureContext) {
     this.ctx = ctx
@@ -49,9 +53,16 @@ class Running {
       here: () => ctx.mode === 'city',
       reduceMotion: () => getSettings().reduceMotion,
       phone: () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+      shadows: () => this.shadows,
       ask: () => this.open(),
       fight: (dt, s) => this.fight(dt, s),
     })
+    import('../../bases/city-expansion/graphics-settings-menu/index.ts').then(({ baseSettings }) => {
+      if (this.gone) return
+      const tell = (): void => void (this.shadows = baseSettings.get().shadows)
+      this.quiet = baseSettings.onChange(tell)
+      tell()
+    }).catch((e) => console.warn('duel-practice-dummy: no settings', e))
     // (at once, and not when a city opens: the city listens on the window too, and Escape would leave it)
     addEventListener('keydown', this.key, true)
     addEventListener('keyup', this.key, true)
@@ -215,6 +226,8 @@ class Running {
   }
 
   dispose(): void {
+    this.gone = true
+    this.quiet?.()
     this.leave()
     this.city.dispose()
     this.unstyle()

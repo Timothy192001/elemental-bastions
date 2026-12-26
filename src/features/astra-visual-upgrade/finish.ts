@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { FACTION_TOKENS, type FactionId } from '../../art/faction-tokens.ts'
 import { Surfaces, wovenRobe } from '../../art/astra-3d/surfaces.ts'
+import { LAYER_KEY } from '../world-realism-v2/looks.ts'
 
 type Undo = () => void
 
@@ -67,7 +68,8 @@ export function finish(root: THREE.Object3D, faction: FactionId, surfaces: Surfa
     if (roughnessMap) m.roughnessMap = maps.roughnessMap
     m.roughness = roughnessMap ? 1 : FACTION_TOKENS[faction].materials.primaryStone.roughness
     m.metalness = faction === 'flame' && kind === 1 ? 0.88 : 0
-    m.envMapIntensity *= kind === 1 ? 1.16 : 1.06
+    // world-realism-v2 sets how much sky its surfaces mirror; a boost under it undid that
+    if (!m.customProgramCacheKey().includes(LAYER_KEY)) m.envMapIntensity *= kind === 1 ? 1.16 : 1.06
     m.color.setScalar(plinth ? 0.52 : wall && faction === 'flame' ? 2.4 : 1)
     undo.push(() => {
       Object.assign(m, { map, normalMap, roughnessMap, roughness, metalness, envMapIntensity })

@@ -2,9 +2,9 @@
 // features do. It works on the finished colour, roughness and normal right before the light is added up, laid on by the
 // metre from the side a face looks, so it needs no UVs and its pictures are never stretched. No mesh, light or draw call.
 import * as THREE from 'three'
-import { KINDS, SURFACES, surfaceOf, type SurfaceId } from './looks.ts'
+import { KINDS, LAYER_KEY, SURFACES, surfaceOf, type SurfaceId } from './looks.ts'
 
-export const LAYER_KEY = '|world-realism-v2'
+export { LAYER_KEY }
 
 const PLACE = '#include <project_vertex>'
 const BEFORE_LIGHT = '#include <lights_physical_fragment>'

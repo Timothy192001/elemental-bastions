@@ -48,22 +48,15 @@ scene.add(sun, sky)
 const ctx = { scene, phase: 'play', element: 'water' } as FeatureContext
 const original = RIM.player
 const release = plugin.mount!(ctx)
-const args = [null as never, scene, new T.Camera(), new T.BufferGeometry(), new T.Material(), new T.Group()] as const
 for (const el of CHARGE_ELEMENTS) {
   Object.assign(chargeNow.match, { on: true, el, level: 1 })
   plugin.update!(ctx, 1 / 60)
   assert.deepEqual(RIM.player, accents[el])
   assert.ok(RIM.playerK > 0.3 && RIM.playerK < RIM.flash)
-  scene.onBeforeRender(...args)
-  assert.notEqual(sun.color.getHex(), 0xffbb88)
-  scene.onAfterRender(...args)
-  assert.equal(sun.color.getHex(), 0xffbb88)
-  assert.equal(sky.color.getHex(), 0xaaddff)
+  // the field's light is world-realism-v2's alone
+  assert.equal(scene.onBeforeRender, T.Scene.prototype.onBeforeRender)
+  assert.deepEqual([sun.color.getHex(), sky.color.getHex()], [0xffbb88, 0xaaddff])
 }
-sun.color.setHex(0x7799ff)
-scene.onBeforeRender(...args)
-assert.equal(sun.color.getHex(), 0x7799ff)
-scene.onAfterRender(...args)
 chargeNow.match.on = false
 plugin.update!(ctx, 0)
 assert.deepEqual(RIM.player, accents.tide)
