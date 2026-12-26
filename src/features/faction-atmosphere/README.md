@@ -16,7 +16,13 @@ The day and night of `src/art/faction-tokens.ts` on the walkable city and its De
 
 - **Day** is the golden hour, each faction's own and the one the city opens at. **Night** is night. Dawn, midday and
   twilight stay the city's own, for the tokens say nothing of them. In between it follows the city's own change.
-- By day little changes, for the city took its golden hour from the same numbers. The night is where it shows.
+- **Off where the sun arc is.** `dynamic-day-dusk-lighting` drives the light of the walkable city and marks it as its own
+  (`SUN_OWNED`); these tokens are then not laid over it, day or night. They held the ground and fog of the golden hour still
+  while sky, sun and lamps went on, and undid that feature's floor of light on the walls. They are laid on only in a city
+  without it (its plugin off, or failed). `tests/dedupe-lighting-audit.vitest.ts` holds both to it.
+- **Not heard in the running city since #358:** `CityWorld` keeps the prototype's `onBeforeRender` as it is made
+  (`watchPictures`), before this listens there. So the light above was off already, and the drawer's Shadows and Particles do
+  not reach the city's own shadow map, motes and smoke (`lab/check.cjs` says so). In matches both work.
 - The tokens are put on right before the city is drawn and taken off right after (`Scene.onBeforeRender` /
   `onAfterRender`), so the city never sees them and nothing has to be undone on leaving. No light is added, no shader made.
 

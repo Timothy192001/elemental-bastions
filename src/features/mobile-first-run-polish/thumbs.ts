@@ -3,7 +3,7 @@
 // hidden from it.
 import { HINT, type Field } from './rules.ts'
 
-/** The fight's thumb keeps clear of the siege's orders and the stamina bar (844x390), and of the moves round the corner (390x844). */
+/** The base's keep under the guide's words on a phone held sideways. The fight's thumb keeps clear of the siege's orders and the stamina bar (844x390), and of the moves round the corner (390x844). */
 const CSS = `
 .ebfr{position:absolute;inset:0;z-index:3;pointer-events:none;opacity:0;transition:opacity ${HINT.fade}s ease;user-select:none;-webkit-user-select:none}
 .ebfr.on{opacity:1}
@@ -14,6 +14,7 @@ const CSS = `
 .ebfr-base .ebfr-thumb{top:72%}
 .ebfr-walk{left:max(20%,calc(env(safe-area-inset-left) + 60px))}
 .ebfr-look{right:max(20%,calc(env(safe-area-inset-right) + 60px))}
+@media (max-height:480px) and (orientation:landscape){.ebfr-base .ebfr-thumb{top:auto;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 48px)}.ebfr-base .ebfr-thumb b{bottom:auto;top:50%;transform:translateY(-50%)}.ebfr-base .ebfr-walk b{left:calc(100% + 6px)}.ebfr-base .ebfr-look b{left:auto;right:calc(100% + 6px)}}
 .ebfr-fight .ebfr-walk{left:calc(max(12px,env(safe-area-inset-left)) + 90px);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 44px);width:72px;height:72px;margin:-36px}
 .ebfr-fight .ebfr-walk b{bottom:auto;top:50%;left:calc(100% + 6px);transform:translateY(-50%)}
 @media (orientation:portrait){.ebfr-fight .ebfr-walk{left:calc(max(12px,env(safe-area-inset-left)) + 32px);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 32px);width:64px;height:64px;margin:-32px}.ebfr-fight .ebfr-walk i{width:32px;height:32px;margin:-16px}}
@@ -37,6 +38,8 @@ const ring = (kind: 'walk' | 'look', word: string): HTMLElement => {
 export class Thumbs {
   private readonly style = document.createElement('style')
   private readonly root = document.createElement('div')
+  private on = false
+  private away = false
 
   constructor(parent: HTMLElement, field: Field, calm: boolean) {
     this.style.textContent = CSS
@@ -49,11 +52,15 @@ export class Thumbs {
   }
 
   show(on: boolean): void {
+    if (on === this.on) return
+    this.on = on
     this.root.classList.toggle('on', on)
   }
 
-  /** Out of the way at once while something lies over the field. */
+  /** Out of the way at once while something lies over the field. (Asked at every look: written when it changes.) */
   aside(on: boolean): void {
+    if (on === this.away) return
+    this.away = on
     this.root.hidden = on
   }
 

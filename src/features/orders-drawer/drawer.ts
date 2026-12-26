@@ -29,6 +29,8 @@ export interface DrawerPort {
   give(id: TileId): string | null
   chips(): readonly Chip[]
   press(chip: string): void
+  /** it has just opened, or shut */
+  opened?(on: boolean): void
   /** another view has the place of the drawer: the button puts it away */
   other?: { on(): boolean; close(): void }
 }
@@ -57,7 +59,7 @@ export class OrdersDrawer {
   constructor(cls: string, port: DrawerPort) {
     this.port = port
     const { root } = this
-    root.className = `ebod ${cls}`
+    root.className = `ebod ${cls}${port.tiles.some((t) => t.id === 'guns') ? ' ebod-guns' : ''}`
     root.innerHTML = `<button type="button" class="ebod-open" aria-expanded="false" aria-haspopup="true">${svg(ICONS.open)}<span><b>Orders</b><small></small></span></button>
       <div class="ebod-drawer" role="group" aria-label="Orders to your army" hidden><div class="ebod-tiles">${port.tiles.map((t) => `<button type="button" class="ebod-tile" data-id="${t.id}" aria-pressed="false">${svg(ICONS[t.id])}${t.id === 'guns' ? `<span><b>${t.name}</b><small>${t.does}</small></span>` : `<b>${t.name}</b><small>${t.does}</small>`}</button>`).join('')}</div>
       <div class="ebod-more" hidden></div><p class="ebod-note" role="status"></p></div>`
@@ -92,6 +94,7 @@ export class OrdersDrawer {
     this.open = on
     this.drawer.hidden = !on
     attr(this.opener, 'aria-expanded', String(on))
+    this.port.opened?.(on)
     this.left = DRAWER.open
     this.wait = 0
     this.say('')

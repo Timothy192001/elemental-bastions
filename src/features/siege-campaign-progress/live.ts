@@ -1,6 +1,6 @@
 // The campaign at the War Gate in the running game: the row in the gate, the march in place of the search, and the siege's
 // pay. Loaded with the first visit to the base. The gate, the siege and the campaign's save are as they were.
-import { finishMission, loadCampaign, missionResult, type CampaignMission } from '../../bases/city-expansion/single-player-campaign/index.ts'
+import { collectOwed, finishMission, loadCampaign, missionResult, type CampaignMission, type CampaignVault } from '../../bases/city-expansion/single-player-campaign/index.ts'
 import { makeRng } from '../../bases/core/index.ts'
 import { loadBasesSave } from '../../bases/factions/save/index.ts'
 import { city } from '../../bases/integration/city-details/index.ts'
@@ -33,6 +33,24 @@ function practiceFirst(): boolean {
   }
 }
 
+const vault: CampaignVault = {
+  pay: (gain) => stage2.earn(gain, 'Campaign'),
+  addShards: (n) => shopPurse.change(n),
+}
+
+/**
+ * What the vault had no room for when a bastion fell. The campaign map pays it when it is opened, but whoever marches from the
+ * gate need never open that. The debt is struck off before it is paid (`collectOwed`), so the two never both pay it.
+ */
+export function collectLeft(): void {
+  const { faction } = loadBasesSave()
+  if (!faction) return
+  const was = holdings(stage2.load(), faction)
+  const paid = collectOwed(vault)
+  if (paid.shards) joinPurse()
+  if (paid.gold || paid.essence) keepReport({ faction, title: 'Campaign reward', gained: change(was, holdings(stage2.load(), faction)) })
+}
+
 /** The loot of any siege, the stone and the bed, but no trophies (the same twelve bases again and again), and the stars. */
 export function settle(fight: SiegeFight, m: CampaignMission, r: MatchResult, now = Date.now()): void {
   const won = r.winner === 'attacker'
@@ -40,10 +58,7 @@ export function settle(fight: SiegeFight, m: CampaignMission, r: MatchResult, no
   const end = { outcome: won ? 'win' : r.reason === 'retreat' ? 'left' : 'loss', damage: 0, destroyed: r.destroyed, fallen: r.fallen.attacker } as const
   const { profile } = endSiege(p, fight, end, now, shopPurse, makeRng(now >>> 0))
   saveProfile(bring({ ...profile, rating: p.rating }, extraFor(fight, end, p, now)))
-  finishMission(m, missionResult(won, r.stage1Time + r.stage2Time, fight.squads, r.fallen.attacker), {
-    pay: (gain) => stage2.earn(gain, 'Campaign'),
-    addShards: (n) => shopPurse.change(n),
-  })
+  finishMission(m, missionResult(won, r.stage1Time + r.stage2Time, fight.squads, r.fallen.attacker), vault)
   joinPurse()
   if (end.outcome === 'left') return
   keepReport({ faction: fight.faction, title: won ? `${m.name} taken` : `${m.name} holds`, gained: change(holdings(p, fight.faction), holdings(stage2.load(), fight.faction)) })
@@ -71,6 +86,7 @@ export class GateCampaign {
     }
     // (after war-gate-tactics, which asks its question on the window and then presses the button again)
     document.addEventListener('click', this.click, true)
+    collectLeft()
   }
 
   private get pick(): Pick {
@@ -147,12 +163,17 @@ export class GateCampaign {
 
   /** Another screen. Home again, the siege is over for good. */
   moved(mode: string): void {
-    if (!this.match || (mode !== 'menu' && mode !== 'city' && mode !== 'base')) return
-    this.pay()
-    this.run = this.match = null
+    if (mode !== 'menu' && mode !== 'city' && mode !== 'base') return
+    if (this.match) {
+      this.pay()
+      this.run = this.match = null
+    }
+    if (mode !== 'menu') collectLeft()
   }
 
   dispose(): void {
+    this.pay()
+    this.run = this.match = null
     document.removeEventListener('click', this.click, true)
     this.strip.dispose()
   }

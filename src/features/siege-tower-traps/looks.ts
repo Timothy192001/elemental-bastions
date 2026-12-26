@@ -7,6 +7,7 @@ import { FACTION_COLORS, makeRng } from '../../bases/core/index.ts'
 import { rockGeometry, rockMaterial, spikeGeometry } from '../../game/earth-visuals.ts'
 import { noiseUniform } from '../../game/element-glsl.ts'
 import type { Plumes } from '../../game/plume-visuals.ts'
+import { store, store4 } from '../buildable-defense-traps/uploads.ts'
 import { PADS, TRAPS, TRAP_KINDS, readiness, type LaidTrap, type SiegeTrapKind } from './rules.ts'
 
 const MOST = PADS.length
@@ -238,12 +239,11 @@ class Part {
   }
 
   put(m: THREE.Matrix4): number {
-    this.mesh.setMatrixAt(this.n, m)
+    store(this.mesh.instanceMatrix, this.n, m.elements)
     return this.n++
   }
 
   end(): void {
-    if (this.n) this.mesh.instanceMatrix.needsUpdate = true
     this.mesh.count = this.n
     // (nobody asks the renderer to draw none)
     this.mesh.visible = this.n > 0
@@ -361,8 +361,8 @@ export class TrapLooks {
       const ready = readiness(t)
       const i = parts.sheet.put(this.at(t, 0.05))
       const c = this.tones[t.kind]
-      look.setXYZW(i, TRAP_KINDS.indexOf(t.kind), l.on, ready, s.hz)
-      tone.setXYZW(i, c.r, c.g, c.b, s.hx)
+      store4(look, i, TRAP_KINDS.indexOf(t.kind), l.on, ready, s.hz)
+      store4(tone, i, c.r, c.g, c.b, s.hx)
       if (t.kind === 'oil-trough') parts.trough.put(this.at(t, 0))
       else if (t.kind === 'snare-rune') parts.rune.put(this.at(t, 0))
       else if (t.kind === 'spike-barricade') {
@@ -376,7 +376,6 @@ export class TrapLooks {
       if (t.phase === 'active') this.burn(t, l, dt)
       else l.owed = 0
     }
-    if (traps.length) look.needsUpdate = tone.needsUpdate = true
     for (const k in parts) parts[k as keyof Parts].end()
   }
 

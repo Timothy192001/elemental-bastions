@@ -199,7 +199,7 @@ export class GateTraps {
     blow.knock = s.knock
     // away from the gate, and a little to the side they stand on
     const side = Math.max(-1, Math.min(1, (f.x - t.x) / GROUND.hx)) * 0.35
-    const d = Math.hypot(side, 1)
+    const d = Math.sqrt(side * side + 1)
     blow.dirX = side / d
     blow.dirZ = 1 / d
     this.host.hurt(f.id, blow)

@@ -44,4 +44,4 @@ npm run dev    # freshly started (an edit leaves the page with two copies); then
 FACTION=gale node src/features/faction-ambient-life/lab/check.cjs
 ```
 
-The test is **not in `npm test`** yet: `package.json` is not this folder's to edit (AGENTS.md).
+The test runs with `npm test` through `tests/dedupe-npc-traps-audit.vitest.ts`.

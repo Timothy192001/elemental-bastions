@@ -35,7 +35,7 @@ class Builder {
     const [ux, uy, uz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
     const [vx, vy, vz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]
     const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx]
-    const l = Math.hypot(n[0], n[1], n[2])
+    const l = Math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
     if (l < 1e-6) return
     for (const p of [a, b, c]) {
       this.position.push(p[0], p[1], p[2])
@@ -76,7 +76,7 @@ class Builder {
 type Frame = (u: number, y: number, s: number) => P
 
 function frame(x0: number, z0: number, x1: number, z1: number): { f: Frame; long: number } {
-  const long = Math.hypot(x1 - x0, z1 - z0)
+  const long = Math.sqrt((x1 - x0) ** 2 + (z1 - z0) ** 2)
   const [dx, dz] = [(x1 - x0) / long, (z1 - z0) / long]
   return { long, f: (u, y, s) => [x0 + dx * u - dz * s, y, z0 + dz * u + dx * s] }
 }

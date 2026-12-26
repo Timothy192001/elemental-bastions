@@ -32,7 +32,12 @@ export interface FeaturePlugin {
   label: string
   /** Once, when the game has been built (behind the loading screen). What it returns takes everything away again. */
   mount?: (ctx: FeatureContext) => void | (() => void)
-  /** Every frame, on every screen. `dt`: real seconds since the last one, at most 0.1; it runs on while a match is paused. */
+  /** The values of `ctx.mode` in which `update` runs. Left out: the rule for the start of the folder's name, if registry.ts
+   *  has one (`city-`, `siege-`, `duel-` ...), else every mode. It holds back `update` only: `mount` and `onModeChange` always run. */
+  modes?: readonly string[]
+  /** Every frame in the feature's `modes`, and once more in the frame in which the mode changes, whatever it changes to, so
+   *  that what is watched here can still be put away. `dt`: real seconds since the last frame, at most 0.1; it runs on while
+   *  a match is paused. */
   update?: (ctx: FeatureContext, dt: number) => void
   /** Once after `mount`, then whenever `ctx.mode` has changed. */
   onModeChange?: (ctx: FeatureContext, mode: string) => void
