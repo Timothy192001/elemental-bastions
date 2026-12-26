@@ -98,11 +98,18 @@ export class Note {
     this.hide()
   }
 
+  /** The next fight has begun: a word on the last victory must not come up over how this one ends. A new rank still does. */
+  private fought(): void {
+    this.moved()
+    const keep = this.queue.filter((q) => q.rank)
+    this.queue.splice(0, this.queue.length, ...keep)
+  }
+
   /** Every frame. `quiet`: nobody is fighting. */
   update(dt: number, quiet: boolean): void {
     if (!this.queue.length) return
-    this.calm = quiet ? this.calm + dt : 0
-    if (!quiet) return this.hide()
+    if (!quiet) return this.fought()
+    this.calm += dt
     if (this.up && (this.left -= dt) <= 0) {
       this.queue.shift()
       return this.hide()

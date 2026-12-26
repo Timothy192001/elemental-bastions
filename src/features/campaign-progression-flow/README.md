@@ -18,9 +18,11 @@ Gale raise the campaign's rank, and the rank raises the base. A plugin (`AGENTS.
   keep taken and, with each rank, fewer stars.
 - **What counts.** A duel in the menu or the Arena; a siege from the War Gate or the campaign map, on either side; a raid held
   on the walkable city; Bastion Siege, Fortress Siege and Last Stand from the menu. The Dojo, the Trials, a match that is left and
-  a loss do not. A raid and the menu's sieges have no one faction on the other side: they are wins, but beat nobody.
-- **On the page.** No button. A note after a victory, which goes by itself and lies only where nothing else is, and one line
-  at the top of the campaign map with the rank and what the next one asks for.
+  a loss do not; nor does "Restart", which ends a match without an end screen. A raid and the menu's sieges have no one
+  faction on the other side: they are wins, but beat nobody.
+- **On the page.** No button. A note after a victory, which goes by itself and lies only where nothing else is
+  (once the next fight has begun, only a new rank is still told), and one line at the top of the campaign map with the
+  rank and what the next one asks for.
 
 ## Files
 

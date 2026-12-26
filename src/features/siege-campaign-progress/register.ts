@@ -19,10 +19,15 @@ export function createSiegeCampaign(load: (ctx: FeatureContext) => Promise<Live>
     label: 'Siege campaign at the War Gate',
 
     mount() {
+      // (one at a time: two would each march, and each be paid)
+      live?.dispose()
+      live = null
       mounted = {}
       asked = false
       window.addEventListener('keydown', key, true)
+      const own = mounted
       return () => {
+        if (mounted !== own) return
         mounted = null
         window.removeEventListener('keydown', key, true)
         live?.dispose()
@@ -39,7 +44,7 @@ export function createSiegeCampaign(load: (ctx: FeatureContext) => Promise<Live>
         if (mounted === mine && mine) live = l
         else l.dispose()
       }).catch((e) => {
-        asked = false
+        if (mounted === mine) asked = false // (an old mount's load says nothing about this one's)
         console.warn('siege-campaign-progress could not be loaded: the War Gate is as before.', e)
       })
     },

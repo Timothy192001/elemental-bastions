@@ -70,8 +70,12 @@ export class WinWatch {
       return
     }
     if (this.done) return
+    // ("Restart" in the pause menu says 'ended' too, while the match loads anew: the end screen is off the page then, and
+    // still holds the result of the fight before)
+    const end = document.getElementById('end')
+    if (!end || end.hidden) return
     this.done = true
-    const w = matchWin(ctx, document.getElementById('end')?.dataset.result === 'win')
+    const w = matchWin(ctx, end.dataset.result === 'win')
     if (w) this.won(w)
   }
 }
