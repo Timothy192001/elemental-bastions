@@ -62,12 +62,11 @@ export class Combat {
         if (part instanceof THREE.Mesh && part.material instanceof THREE.MeshStandardMaterial)
           this.surfaces.apply(part.material,'company',f)
       }
-      if (o.children[0]) this.contacts.add(o.children[0])
     }
     if (!(o instanceof THREE.Mesh)) return
     if (o.material.name === 'raid-ram') {
       this.surfaces.apply(o.material,'gear',this.home)
-      if (o.name === 'raid-ram-shed') this.contacts.add(o)
+      if (o.name === 'raid-ram-shed' && o instanceof THREE.InstancedMesh) this.contacts.add(o)
     }
     this.shots?.city(o,this.home)
   }
@@ -87,7 +86,6 @@ export class Combat {
     for (const f of FACTION_IDS) {
       if (!child.name.startsWith('crowd-' + toElement(f) + '-')) continue
       this.dress(child,f)
-      this.contacts.add(child)
       break
     }
   }
@@ -116,7 +114,6 @@ export class Combat {
         const f = FACTION_IDS.find(id => FACTION_COLORS[id].accent === accent) ?? this.home
         const paint = (part: THREE.Object3D) => this.dress(part,f)
         this.watch(twist,({ child }) => child.traverse(paint))
-        this.contacts.add(o)
         return
       }
     }
@@ -140,7 +137,6 @@ export class Combat {
   private added = ({child}: Child) => this.inspect(child)
   private removed = ({child}: Child) => {
     this.shots?.remove(child)
-    this.contacts.remove(child)
     const parent = child.name === 'crowd' ? child : child.children[0]
     const listener = this.listeners.get(parent)
     if (listener) {

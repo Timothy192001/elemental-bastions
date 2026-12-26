@@ -30,7 +30,8 @@ Medals and best scores are kept on the device as `eb_dojo_trials_v1`, for all fo
 | `dojo.ts` | The trials, whole: hands, clock, result. Fetched when first opened |
 | `trials.ts` | Pure: what is asked when, how a press is judged, medals. All tuning in `TUNING` and `MEDAL_AT` |
 | `medals.ts` | What is kept, and the pay |
-| `stage.ts` | The ring, the hero and a partner. It has a renderer of its own, given back on leaving |
+| `stage.ts` | The ring, the hero and a partner, and one sun that casts real shadows on phones too (1024 pixels over 14 m). It has a renderer of its own, given back on leaving |
+| `canyon.ts` | The ground under it all: cracked earth in banks, sandstone stacks and a canyon wall, as on Trial 2's field. Two draw calls; the scans are the game's own (`public/textures/`), and without a line it is plain earth |
 | `hud.ts`, `styles.ts` | Panels, track and buttons (`ebdt-`) |
 | `sound.ts` | The combat sound pack, under mute and the Effects slider |
 
@@ -40,7 +41,7 @@ Medals and best scores are kept on the device as `eb_dojo_trials_v1`, for all fo
 node --experimental-strip-types --disable-warning=ExperimentalWarning src/features/training-combos-dojo/training-combos-dojo.test.ts
 ```
 
-In the game, with `npm run dev` freshly started, for an edit while it runs leaves the page with two copies of the plugin (`PHONE=1`, `PORTRAIT=1`, `FACTION=gale`, `OUT=<folder>` for pictures):
+`npm test` runs it through `tests/mobile-shadows-terrain.vitest.ts`. In the game, with `npm run dev` freshly started, for an edit while it runs leaves the page with two copies of the plugin (`PHONE=1`, `PORTRAIT=1`, `FACTION=gale`, `OUT=<folder>` for pictures):
 
 ```bash
 node src/features/training-combos-dojo/lab/check.cjs

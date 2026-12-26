@@ -1,9 +1,10 @@
 // World realism: close-up surfaces, light, haze and drifting air for the walkable cities of all four factions, and a
-// touch of the same light on a match's field. Nothing on the page, nothing to press. See README.md.
+// touch of the same light on a match's field, with real sun shadows in every duel. Nothing on the page, nothing to press. See README.md.
 import { toFaction } from '../../bases/core/index.ts'
 import { CityWorld } from '../../bases/integration/city-details/city.ts'
 import type { FeaturePlugin } from '../types.ts'
 import type { RealCity } from './city.ts'
+import { DUELS, DuelShadows } from './duel-shadow.ts'
 import { aroundDraw, FieldLight } from './light.ts'
 
 let live: RealCity | null = null
@@ -57,14 +58,29 @@ const plugin: FeaturePlugin & { readonly city: RealCity | null } = {
     }).catch((e) => console.warn('world realism: no settings', e))
 
     const light = ctx.scene ? new FieldLight(ctx.scene, () => toFaction(ctx.element)) : null
+    const shadows = ctx.scene && ctx.renderer ? new DuelShadows(ctx.scene, ctx.renderer, () => ctx.hook<{ tier: string } | undefined>('perfInfo')?.tier === 'high') : null
     let off: (() => void) | null = null
+    const leave = (): void => {
+      off?.()
+      off = null
+      shadows?.leave()
+    }
     field = {
       enter(mode) {
-        off?.()
-        off = null
-        if (light && !NOT_A_MATCH.has(mode) && light.find()) off = aroundDraw(ctx.scene, () => light.wear(), () => light.bare())
+        leave()
+        if (!light || NOT_A_MATCH.has(mode) || !light.find()) return
+        const duel = (light.duel = DUELS.has(mode))
+        // (all of them now, behind the loading screen: else the first stone that rises would stop the fight for its own)
+        if (duel && shadows?.enter()) ctx.renderer.compileAsync(ctx.scene, ctx.camera).catch((e) => console.warn('world realism: shadows', e))
+        off = aroundDraw(ctx.scene, () => {
+          light.wear()
+          if (duel) shadows?.wear()
+        }, () => {
+          if (duel) shadows?.bare()
+          light.bare()
+        })
       },
-      dispose: () => off?.(),
+      dispose: leave,
     }
 
     return () => {

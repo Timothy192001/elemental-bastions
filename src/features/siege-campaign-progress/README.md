@@ -16,6 +16,7 @@ its full screen, and goes with them.
   players, or a base at your trophies). After a win the campaign names the next bastion again; Rival stays chosen.
 - **While a citadel is shut**, its faction's march goes where a star is still missing, and the line says what the citadel asks.
 - **Pay:** the loot of any siege, stone and army cap as for a rival's base, the stars' rewards; no trophies either way.
+  What a full vault had no room for is owed, and paid on a later way into the base (or by the campaign map, whichever is first).
 - **As before:** the tactic card, the practice siege of a new player, the summary and the way home (`campaign-flow`).
 
 | File | What |

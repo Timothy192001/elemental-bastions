@@ -21,5 +21,9 @@ Stone and Army first, without trophies (they are on the War Gate's card) and sha
 
 - `rules.ts` pure: what each tile means. Test: `orders-drawer.test.ts`.
 - `drawer.ts` the button and drawer (`ebod-`). `fronts.ts` lays it over a raid or a siege. `styles.ts` CSS.
+- On a phone, while the raid's drawer is open (`ebod-out` on the base's page), what lies under it is out of sight and cannot be
+  pressed beside it: the throws, the raid's card (upright), the bottom row and the surge's button (sideways). In a siege held
+  upright the drawer opens under the siege's card. Checked in `tests/mobile-hud-cleanliness.vitest.ts`.
+- It writes to the page only what changed and searches it a few times a second, never every frame.
 - The older buttons are only hidden (`ebod-on`) and pressed from here, so cool-downs, voices and horns are theirs. Without this
   feature they are all back. It writes no combat numbers and does not touch walking.

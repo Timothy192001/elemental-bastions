@@ -45,7 +45,13 @@ body.eb-phone .ebct-root.ebod-on .ebmx-open{visibility:hidden!important}
 /* what the hidden rows kept free */
 body.eb-phone .ebct-root.ebod-on .ebsx-row{bottom:max(12px,env(safe-area-inset-bottom))}
 /* while it is open the throws lie under it */
-.ebct-root.ebod-on:has(.ebod-open[aria-expanded=true]) :is(.ebwd-throws,.ebut-leap,.ebut-aim){visibility:hidden}
+.ebct-root.ebod-out :is(.ebwd-throws,.ebut-leap,.ebut-aim){visibility:hidden}
+/* a phone: the raid's card upright (and on a short one sideways), the row at the bottom and the surge's button sideways, lie under it as well: a finger
+   beside a tile must not meet what sticks out. Small buttons as many to a row as fit, or the drawer grows a row too long */
+@media (orientation:portrait),(max-height:480px) and (max-width:780px){body.eb-phone .ebct-root.ebod-out .ebcw-state{visibility:hidden}}
+@media (max-height:480px) and (orientation:landscape){body.eb-phone .ebct-root.ebod-out :is(.ebsx-row,.ebus-gauge){visibility:hidden!important}}
+body.eb-phone .ebod-raid .ebod-more{grid-template-columns:repeat(auto-fit,minmax(60px,1fr))}
+body.eb-phone .ebod-raid .ebod-chip{font-size:11.5px;padding:3px 1px}
 
 /* a base siege: first in the siege HUD's own left column */
 .ebod-siege{order:-1}
@@ -53,9 +59,11 @@ body.eb-phone .ebct-root.ebod-on .ebsx-row{bottom:max(12px,env(safe-area-inset-b
 .ebod-siege .ebod-drawer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .ebod-siege :is(.ebod-tiles,.ebod-more){display:contents}
 .ebod-siege .ebod-tile[data-id=guns]{grid-column:span 3}
-.ebod-siege .ebod-tiles:has([data-id=guns])+.ebod-more .ebod-wide{grid-column:span 1}
+.ebod-siege.ebod-guns .ebod-more .ebod-wide{grid-column:span 1}
 .ebod-siege .ebod-note{grid-column:1/-1;margin:0 2px}
 .ebsg-root.ebod-on:not(.ebod-full) .ebsg-left>:is(.ebsg-squads,.ebsg-row){display:none!important}
+/* upright, the siege's own card stands to the right of the button and lower: the drawer opens under both, where there is height */
+@media (orientation:portrait) and (max-width:640px) and (min-height:780px){body.eb-phone .ebod-siege .ebod-drawer{margin-top:42px}}
 
 /* fights on a phone: settings, sound and help are in the pause menu */
 body.eb-phone[data-state=play] :is(.ebs-settings-button,.ebt-help,#hud #mute){display:none!important}

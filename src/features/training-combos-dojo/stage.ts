@@ -12,6 +12,7 @@ import { COMBOS, COMBO_LAST } from '../../game/combo.ts'
 import type { ElementId } from '../../game/elements.ts'
 import { makeMoveState, resetMove, stepMove } from '../../game/move.ts'
 import { easeYaw } from '../../game/smooth.ts'
+import { Canyon } from './canyon.ts'
 import { FLIP_AIR, isHit, type Judgement, type Run, type TrialId } from './trials.ts'
 
 const STAGE = {
@@ -26,12 +27,19 @@ const STAGE = {
   turn: 11,
   flashes: 5,
   camera: 6,
+  /** the shadow map's side (pixels), and half the box round the ring it covers (m): a centimetre and a half a pixel */
+  shadow: { light: 1024, full: 2048, half: 7 },
+  /** the canyon's day: a strong low sun from the side and little light from all round, so everything has a dark side */
+  sun: { colour: 0xffe2b4, intensity: 4.4, at: [-7, 7.4, 4.2] },
+  sky: { colour: 0xb8d2f4, ground: 0x9a7448, intensity: 0.55, env: 0.24 },
+  /** milliseconds the ring waits for the ground's pictures */
+  patience: 2500,
 } as const
 
 export interface StageOptions {
   faction: FactionId
   canvas: HTMLCanvasElement
-  /** touch devices and Low: fewer pixels, no shadows */
+  /** touch devices and Low: fewer pixels and a smaller shadow map */
   light: boolean
   sound(id: CombatSound, o?: PlayOptions): void
 }
@@ -93,8 +101,8 @@ class Figure {
   }
 }
 
-/** The ring, its yard and the wall behind it, merged by surface. The camera only ever looks from +Z. */
-function buildYard(kit: CityThemeKit, shadows: boolean): THREE.Group {
+/** The ring, two gate posts with the faction's banners and the training posts, merged by surface. */
+function buildYard(kit: CityThemeKit): THREE.Group {
   const parts = new Map<SurfaceId, THREE.BufferGeometry[]>()
   const add = (s: SurfaceId, g: THREE.BufferGeometry, x: number, y: number, z: number, yaw = 0): void => {
     const flat = g.index ? g.toNonIndexed() : g
@@ -102,21 +110,19 @@ function buildYard(kit: CityThemeKit, shadows: boolean): THREE.Group {
     flat.rotateY(yaw).translate(x, y, z)
     parts.set(s, [...(parts.get(s) ?? []), flat])
   }
-  add('paver', new THREE.PlaneGeometry(60, 40).rotateX(-Math.PI / 2), 0, -0.16, 0)
   add('timber', new THREE.BoxGeometry(8.4, 0.16, 6.4), 0, -0.08, 0)
-  for (const x of [-4.2, 4.2]) add('basalt', new THREE.BoxGeometry(0.22, 0.24, 6.8), x, -0.06, 0)
-  for (const z of [-3.2, 3.2]) add('basalt', new THREE.BoxGeometry(8.6, 0.24, 0.22), 0, -0.06, z)
-  add('masonry', new THREE.BoxGeometry(60, 4.4, 0.9), 0, 2, -9)
-  add('masonry', new THREE.BoxGeometry(60, 0.3, 1.2), 0, 4.3, -9)
-  add('roofTile', new THREE.BoxGeometry(60, 0.14, 1.5).rotateX(0.34), 0, 4.62, -8.75)
-  for (let x = -24; x <= 24; x += 6) {
-    add('masonry', new THREE.BoxGeometry(0.9, 4.9, 1.3), x, 2.2, -8.9)
-    add('timber', new THREE.CylinderGeometry(0.05, 0.05, 1.5, 8).rotateZ(Math.PI / 2), x + 3, 3.75, -8.35)
-    add('cloth', new THREE.BoxGeometry(1.2, 2.3, 0.03), x + 3, 2.6, -8.34)
+  for (const x of [-4.2, 4.2]) add('basalt', new THREE.BoxGeometry(0.22, 0.4, 6.8), x, -0.14, 0)
+  for (const z of [-3.2, 3.2]) add('basalt', new THREE.BoxGeometry(8.6, 0.4, 0.22), 0, -0.14, z)
+  for (const x of [-4.3, 4.3]) {
+    add('masonry', new THREE.BoxGeometry(1.1, 1, 1.1), x, 0.1, -7.6)
+    add('masonry', new THREE.BoxGeometry(0.8, 3.6, 0.8), x, 1.9, -7.6)
+    add('roofTile', new THREE.ConeGeometry(0.86, 0.5, 4).rotateY(Math.PI / 4), x, 3.95, -7.6)
+    add('timber', new THREE.CylinderGeometry(0.05, 0.05, 1.3, 8).rotateZ(Math.PI / 2), x, 3.25, -7.1)
+    add('cloth', new THREE.BoxGeometry(1, 2.1, 0.03), x, 2.2, -7.08)
   }
   // training posts behind the ring: a foot, a trunk with two arms, and a padded chest
   for (const x of [-6.4, -2.2, 2.2, 6.4]) {
-    add('masonry', new THREE.CylinderGeometry(0.36, 0.42, 0.24, 12), x, -0.04, -5.6)
+    add('masonry', new THREE.CylinderGeometry(0.36, 0.42, 0.5, 12), x, -0.14, -5.6)
     add('timber', new THREE.CylinderGeometry(0.1, 0.12, 1.8, 10), x, 0.86, -5.6)
     add('timber', new THREE.CylinderGeometry(0.045, 0.045, 1.2, 8).rotateZ(Math.PI / 2), x, 1.42, -5.6)
     add('cloth', new THREE.CapsuleGeometry(0.22, 0.42, 5, 14), x, 1.15, -5.6)
@@ -125,7 +131,7 @@ function buildYard(kit: CityThemeKit, shadows: boolean): THREE.Group {
   for (const [surface, list] of parts) {
     const mesh = markSurface(new THREE.Mesh(mergeGeometries(list)), surface)
     for (const g of list) g.dispose()
-    mesh.castShadow = shadows && surface !== 'paver'
+    mesh.castShadow = true
     mesh.receiveShadow = true
     group.add(mesh)
   }
@@ -190,7 +196,8 @@ export class Stage {
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 80)
   private readonly kit: CityThemeKit
   private readonly yard: THREE.Group
-  private readonly sun = new THREE.DirectionalLight(0xffe8c8, 2.6)
+  private readonly canyon: Canyon
+  private readonly sun = new THREE.DirectionalLight(STAGE.sun.colour, STAGE.sun.intensity)
   private readonly env: THREE.WebGLRenderTarget
   private readonly me: Figure
   private readonly foe: Figure
@@ -223,7 +230,7 @@ export class Stage {
     this.renderer = new THREE.WebGLRenderer({ canvas: o.canvas, antialias: true })
     const { renderer, scene, sun } = this
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.shadowMap.enabled = !o.light
+    renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
     const pmrem = new THREE.PMREMGenerator(renderer)
     const room = new RoomEnvironment()
@@ -231,17 +238,20 @@ export class Stage {
     room.dispose()
     pmrem.dispose()
     scene.environment = this.env.texture
-    scene.environmentIntensity = 0.4
+    scene.environmentIntensity = STAGE.sky.env
     scene.background = this.sky
-    scene.fog = new THREE.Fog(0xc9b79a, 14, 48)
+    scene.fog = new THREE.Fog(0xd9c4a4, 14, 62)
     const { accent } = FACTION_COLORS[o.faction]
     this.kit = createCityThemeKit(o.faction)
-    this.yard = buildYard(this.kit, !o.light)
-    sun.position.set(-5, 9, 7)
-    sun.castShadow = !o.light
-    sun.shadow.mapSize.set(1024, 1024)
-    sun.shadow.normalBias = 0.03
-    Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 1, far: 26 })
+    this.yard = buildYard(this.kit)
+    this.canyon = new Canyon(o.light ? 4 : 8)
+    const { half } = STAGE.shadow
+    sun.position.set(...STAGE.sun.at)
+    // (on phones too: two fighters on one small ring are what a shadow map is for)
+    sun.castShadow = true
+    sun.shadow.mapSize.setScalar(o.light ? STAGE.shadow.light : STAGE.shadow.full)
+    sun.shadow.normalBias = 0.02
+    Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: 26 })
     this.me = new Figure(hero, -1)
     this.foe = new Figure(partner, 1)
     this.mark = new THREE.Mesh(
@@ -253,13 +263,13 @@ export class Stage {
       sprite.visible = false
       return { sprite, t: 1, size: 1 }
     })
-    scene.add(this.yard, sun, new THREE.HemisphereLight(0xdfe6f2, 0x7a6448, 0.7), hero.root, partner.root, this.mark, ...this.flashes.map((f) => f.sprite))
+    scene.add(this.yard, this.canyon.group, sun, new THREE.HemisphereLight(STAGE.sky.colour, STAGE.sky.ground, STAGE.sky.intensity), hero.root, partner.root, this.mark, ...this.flashes.map((f) => f.sprite))
     this.look(0)
     this.fit()
   }
 
   async compile(): Promise<void> {
-    await this.kit.warm()
+    await Promise.all([this.kit.warm(), Promise.race([this.canyon.ready, new Promise((r) => setTimeout(r, STAGE.patience))])])
     this.update(1 / 60)
     if (!this.gone) await this.renderer.compileAsync(this.scene, this.camera)
   }
@@ -481,6 +491,7 @@ export class Stage {
     this.yard.traverse((o) => {
       ;(o as THREE.Mesh).geometry?.dispose()
     })
+    this.canyon.dispose()
     disposeThemeKit(this.kit)
     for (const f of this.flashes) f.sprite.material.dispose()
     this.map.dispose()

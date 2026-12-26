@@ -83,6 +83,8 @@ export interface CrowdOptions {
   beats: readonly Seen[]
 }
 
+/** Metres between two, squared. */
+const apartSq = (a: Seen, x: number, z: number): number => (a.x - x) * (a.x - x) + (a.z - z) * (a.z - z)
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
 const between = (rnd: Rng, [lo, hi]: readonly [number, number]): number => lo + (hi - lo) * rnd()
 
@@ -266,7 +268,7 @@ export class Crowd {
       this.apart(p, player, camera)
       b.vx = (b.x - fromX) / dt
       b.vz = (b.z - fromZ) / dt
-      b.speed = Math.hypot(b.vx, b.vz)
+      b.speed = Math.sqrt(b.vx * b.vx + b.vz * b.vz)
       b.walked += b.speed * dt
       if (p.squad && !p.rank) this.crumb(p.squad)
     }
@@ -278,7 +280,7 @@ export class Crowd {
     const b = p.body
     const dx = b.x - player.x
     const dz = b.z - player.z
-    const d = Math.hypot(dx, dz)
+    const d = Math.sqrt(dx * dx + dz * dz)
     if (player.speed > CROWD.calm) {
       b.attending = false
       if (p.aside > 0 || d > player.speed * CROWD.ahead + 1) return
@@ -314,8 +316,8 @@ export class Crowd {
   private first(p: Person, d: number, player: Player): boolean {
     const { x, z } = p.body
     for (const o of this.people) {
-      if (o === p || !(o.body.attending || Math.hypot(o.body.x - player.x, o.body.z - player.z) < d)) continue
-      if (Math.hypot(o.body.x - x, o.body.z - z) < 2.6 && this.time - o.met > CROWD.again) return false
+      if (o === p || !(o.body.attending || apartSq(o.body, player.x, player.z) < d * d)) continue
+      if (apartSq(o.body, x, z) < 2.6 * 2.6 && this.time - o.met > CROWD.again) return false
     }
     return true
   }
@@ -327,9 +329,10 @@ export class Crowd {
     const last = way.length === 2
     const dx = way[0] - b.x
     const dz = way[1] - b.z
-    const d = Math.hypot(dx, dz)
+    const d = Math.sqrt(dx * dx + dz * dz)
     if (d < (last ? 0.12 : 0.5) || (last && p.stuck > 0.8 && d < 1.3)) {
-      way.splice(0, 2)
+      way.shift()
+      way.shift()
       p.stuck = 0
       if (!way.length) this.arrive(p)
       return
@@ -354,7 +357,7 @@ export class Crowd {
       const seat = place.seats[p.seat]
       const dx = seat.x - b.x
       const dz = seat.z - b.z
-      const d = Math.hypot(dx, dz)
+      const d = Math.sqrt(dx * dx + dz * dz)
       // stepped away from it for somebody: back again
       if (d > 0.15) {
         const v = Math.min(0.8, d * 2)
@@ -416,7 +419,7 @@ export class Crowd {
         const k = q.taken.indexOf(-1)
         if (i === p.place || k < 0) continue
         const waiting = q.kind === 'talk' && q.taken.some((id) => id >= 0)
-        const far = Math.hypot(q.x - b.x, q.z - b.z)
+        const far = Math.sqrt(apartSq(q, b.x, b.z))
         const rank = Math.abs(far - 14) * (0.4 + p.rng()) + ((q.kind === 'talk') === talks ? 0 : 25) - (waiting ? (talks ? 30 : 12) : 0)
         if (rank < best) {
           best = rank
@@ -440,7 +443,9 @@ export class Crowd {
 
   private crumb(s: Squad): void {
     const { x, z } = s.people[0].body
-    if (Math.hypot(x - s.trail[s.head * 2], z - s.trail[s.head * 2 + 1]) < CRUMB) return
+    const dx = x - s.trail[s.head * 2]
+    const dz = z - s.trail[s.head * 2 + 1]
+    if (dx * dx + dz * dz < CRUMB * CRUMB) return
     s.head = (s.head + 1) % CRUMBS
     s.trail[s.head * 2] = x
     s.trail[s.head * 2 + 1] = z
@@ -452,7 +457,7 @@ export class Crowd {
     const k = (s.head - Math.round((p.rank * CROWD.file) / CRUMB) + CRUMBS) % CRUMBS
     const dx = s.trail[k * 2] - b.x
     const dz = s.trail[k * 2 + 1] - b.z
-    const d = Math.hypot(dx, dz)
+    const d = Math.sqrt(dx * dx + dz * dz)
     const lead = s.people[0].body
     if (d < 0.3 && lead.speed < 0.3) {
       this.become(b, 'idle')
@@ -479,7 +484,7 @@ export class Crowd {
     const hz = this.wz
     const want = Math.atan2(hx, hz)
     this.face(b, want, dt)
-    const l = Math.hypot(hx, hz) || 1
+    const l = Math.sqrt(hx * hx + hz * hz) || 1
     // slow into a turn and into the last step
     const v = top * Math.max(0.12, Math.cos(wrap(want - b.yaw))) * (last ? clamp(d / 0.7, 0.25, 1) : 1)
     this.wx = (hx / l) * v
@@ -503,7 +508,7 @@ export class Crowd {
   private go(b: Body, dt: number, accel: number): void {
     const dx = this.wx - b.vx
     const dz = this.wz - b.vz
-    const d = Math.hypot(dx, dz)
+    const d = Math.sqrt(dx * dx + dz * dz)
     const k = d > accel * dt ? (accel * dt) / d : 1
     const vx = b.vx + dx * k
     const vz = b.vz + dz * k
@@ -523,7 +528,7 @@ export class Crowd {
   private apart(p: Person, player: Player | null, camera: Seen | null): void {
     const b = p.body
     for (const o of this.people) if (o !== p) this.off(b, o.body, CROWD.gap, 0.25)
-    for (const o of this.others) this.off(b, o, CROWD.gap, 0.25)
+    for (const o of this.others) this.off(b, o, CROWD.gap, 0.9)
     if (camera) this.off(b, camera, CROWD.cameraGap, 0.15)
     if (player) this.off(b, player, CROWD.playerGap, 1)
   }
@@ -531,9 +536,9 @@ export class Crowd {
   private off(b: Body, o: Seen, gap: number, share: number): void {
     const dx = b.x - o.x
     const dz = b.z - o.z
-    if (Math.abs(dx) >= gap || Math.abs(dz) >= gap) return
-    const d = Math.hypot(dx, dz)
-    if (d >= gap) return
+    const sq = dx * dx + dz * dz
+    if (sq >= gap * gap) return
+    const d = Math.sqrt(sq)
     if (d < 1e-4) return this.move(b, gap * share, 0)
     const k = ((gap - d) / d) * share
     this.move(b, dx * k, dz * k)

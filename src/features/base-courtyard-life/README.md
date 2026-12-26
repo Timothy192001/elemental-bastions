@@ -55,4 +55,4 @@ In the running game (`npm run dev` first; start it again after an edit, or the c
 module): `FACTION=tide node src/features/base-courtyard-life/lab/check.cjs`, with `PHONE=1`, `PHONE=up`, `QUALITY=high`, or
 `OUT=<folder>` for pictures.
 
-`package.json` is not touched here. To have the test run with `npm test`, add the command above to `test:construction`.
+The test runs with `npm test` through `tests/dedupe-npc-traps-audit.vitest.ts`.

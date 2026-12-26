@@ -180,8 +180,12 @@ export function nearestFree(traps: readonly LaneTrap[], x: number, z: number): L
   let far = Infinity
   for (const t of traps) {
     if (t.phase !== 'empty') continue
-    const d = Math.hypot(t.x - x, t.z - z)
-    if (d < far) [far, best] = [d, t]
+    const dx = t.x - x
+    const dz = t.z - z
+    const d = dx * dx + dz * dz
+    if (d >= far) continue
+    far = d
+    best = t
   }
   return best
 }

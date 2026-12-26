@@ -19,7 +19,7 @@ import { BONE, BONES, FINGER_START, boneIndex } from '../../game/motion-rig.ts'
 import type { MotionEvent, MotionInput, MotionPlace } from '../../game/motion-types.ts'
 import type { FeatureContext } from '../types.ts'
 import { CHANNELS, FLOURISH, flourishAt, phaseOf } from './flourish.ts'
-import { LANE, Telegraph, blowOf, layFlourish } from './layer.ts'
+import { LANE, Telegraph, Telegraphs, blowOf, layFlourish } from './layer.ts'
 import plugin, { createTelegraphPoses } from './register.ts'
 
 const RAD = Math.PI / 180
@@ -90,6 +90,8 @@ const standing = (): CaptainState => ({
 class Fighter {
   readonly s = standing()
   readonly shown = makePose()
+  /** the library's own pose of this tick, before anything is laid on it */
+  readonly pose = makePose()
   writes = 0
   readonly drive: MotionDrive
   constructor(el: ElementId, lib = full) {
@@ -99,6 +101,7 @@ class Fighter {
       event: (e: MotionEvent) => graph.event(e),
       update: (dt: number, i: MotionInput, p: MotionPlace) => {
         graph.update(dt, i, p)
+        copyPose(this.pose, graph.pose)
         body.write(graph.pose)
       },
       write: (p: Pose) => {
@@ -108,7 +111,6 @@ class Fighter {
     }
     this.drive = new MotionDrive(body as unknown as MotionBody, el)
   }
-  get pose(): Pose { return this.drive.body.graph.pose }
 }
 const DT = 1 / 60
 
@@ -273,6 +275,27 @@ for (const [el, clip] of [['fire', 'fire.jab.l'], ['water', 'water.jet'], ['eart
     last = k.tele
   })
   assert.ok(near < 0.13 && last!.count === 1 && !last!.live, `${clip}: ${near.toFixed(2)}, ${last!.count}`)
+}
+// ---- on the run the wind-up shows from the waist up: hips and legs are the stride's, to the bit
+for (const el of ELS) {
+  const feature = new Telegraphs()
+  const f = new Fighter(el)
+  let coiled = 0
+  for (let n = 0; n < 240; n++) {
+    const u = n * DT - 2
+    Object.assign(f.s, { speed: 6, cast: Math.abs(u) < DT / 2 ? 'Kata_Palm' : '', castLead: 0.3 })
+    f.drive.place.vz = 6
+    f.drive.place.z += 6 * DT
+    f.drive.update(DT, f.s)
+    feature.after(f.drive, DT, f.s)
+    coiled = Math.max(coiled, Math.abs(feature.of(f.drive)?.lanes[LANE.coil] ?? 0))
+    for (const b of [BONE.pelvis, ...LEG_BONES.flatMap((l) => [l.thigh, l.calf, l.foot])])
+      for (let i = b * 4; i < b * 4 + 4; i++) assert.equal(f.shown.rot[i], f.pose.rot[i], `${el}: ${BONES[b]} at ${u.toFixed(2)} s`)
+    f.shown.hips.forEach((v, i) => assert.equal(v, f.pose.hips[i], `${el}: hips`))
+    // (whatever is laid on next starts from this one, and nothing is lost)
+    assert.ok(f.shown.rot.every((v, i) => v === f.drive.body.graph.pose.rot[i]))
+  }
+  assert.ok(coiled > 7 * RAD, `${el}: it still coils on the run (${(coiled / RAD).toFixed(1)})`)
 }
 // which hand strikes is read off the clip
 assert.ok(blowOf(full.get('fire.jab.l'), rest).side > 0 && blowOf(full.get('fire.jab.r'), rest).side < 0)

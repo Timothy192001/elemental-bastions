@@ -12,7 +12,8 @@ of all four factions: Military Outpost, Giant City, Defend, and a visit to anoth
 | Light | The city's own sun, sky, rim and fires, leaned towards each faction's warm key, cool sky and warm bounce. The renderer's tone curve was ACES already; its exposure is set for this light. Under the moon little changes |
 | Haze | Three rings of level haze between the hills and before the sky, lit from behind towards the sun |
 | Air | One pool: embers (Flame), frost mist and ice dust (Tide), sunlit dust (Stone), leaves (Gale) |
-| A match | A faint touch of the same light on the field (`FIELD` in `looks.ts`): its maps and hours have looks of their own |
+| A match | A faint touch of the same light on the field (`FIELD`, `DAYLIGHT` in `looks.ts`): its maps and hours have looks of their own. This is the only feature lying a cast on the field's sun and sky; `astra-visual-unity-v5` had a second one |
+| Practice and the duels | Real sun shadows on every quality (below), and by day more sun against less light from all round (`DUEL_DEPTH`), darker ground where rocks and walls meet it, and the ground's tiles broken up on Low too |
 
 ## How
 
@@ -23,11 +24,28 @@ of all four factions: Military Outpost, Giant City, Defend, and a visit to anoth
   `soldier-armor-materials`, `city-paving-stone-detail`, `astra-city-realism`) and keeps them.
 - `light.ts`: borrows the lights for the length of a draw and gives them back. `faction-atmosphere` and `astra-city-realism`
   do the same before it; none of them sees the others.
+- `duel-shadow.ts`: the shadows of Duel, Trial and Trial 2, Practice included (below).
 - `air.ts`: haze, drift, contacts. `city.ts` joins it all for one city. `lab/shots.cjs`: pictures, draw calls.
+
+## Shadows in the duels
+
+A phone that falls to Low has its shadow map drawn empty and a round dark spot put under every fighter (`src/game/perf.ts`,
+`blob-shadows.ts`): right for an army, wrong for two people seen close. `DuelShadows` answers the governor before each draw:
+
+| The governor | Here |
+| --- | --- |
+| Auto, fallen to Low: shadows stay in the shaders, the sun's box is a sliver | The box is opened again: 1024 pixels, drawn every other picture |
+| Low picked by hand: no shadows in the shaders | Switched on as the mode is entered, so the load makes the right shaders |
+| Medium | The same shadows from a map of 2048 pixels |
+
+No light is added, and neither the number of lights nor whether they cast changes in a fight, so no shader is made in one. The
+round spot fades to what a contact shadow needs while a real one lies there. The settings drawer's Shadows switch still
+turns them off. Every other mode keeps the governor's way, and everything is given back on leaving. It costs a phone on Low
+about one more drawing of the fighters and the arena every second picture.
 
 ## What it costs
 
-Three draw calls (haze, drift, contacts), no light, no shadow map. Two reads of one picture a pixel, three from near by; Low reads two
+In a city three draw calls (haze, drift, contacts), no light, no shadow map. Two reads of one picture a pixel, three from near by; Low reads two
 of a picture half the size. The layers are on before the city compiles its shaders behind its loading page, and before a raid
 compiles its own, so nothing is compiled while playing. A frame allocates nothing in here but what `CityWorld.people()` hands out.
 
@@ -48,4 +66,4 @@ npm run build    # then pictures; ROOT=<an older build> takes the same without i
 FACTION=gale VIEWS=street,ramparts OUT=/tmp/realism node src/features/world-realism-v2/lab/shots.cjs
 ```
 
-The test is **not in `npm test`** yet: `package.json` is not this folder's to edit (AGENTS.md).
+`npm test` runs it through `tests/mobile-shadows-terrain.vitest.ts`, with the checks of the duels' shadows.

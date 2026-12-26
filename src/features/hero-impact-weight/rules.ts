@@ -36,6 +36,8 @@ export const WEIGHT = {
     rise: 0.3,
     /** the chest goes with it by this much at the deepest (radians), and the head stays level */
     nod: 0.045,
+    /** it goes as the hero sets off (m/s): a walk or a run has the legs to itself */
+    stride: [0.4, 1.4],
     /** Reduce Motion */
     calm: 0.5,
   },

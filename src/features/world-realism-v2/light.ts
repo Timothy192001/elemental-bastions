@@ -3,7 +3,7 @@
 // is added and no shader is made. The picture's tone curve is ACES already; its exposure is set for this light.
 import * as THREE from 'three'
 import type { FactionId } from '../../bases/core/index.ts'
-import { FIELD, FIRES, LIGHTS, MOON, mute, muteVector } from './looks.ts'
+import { DAYLIGHT, DUEL_DEPTH, FIELD, FIRES, LIGHTS, MOON, mute, muteVector } from './looks.ts'
 
 type Hook = THREE.Scene['onBeforeRender']
 
@@ -41,7 +41,7 @@ export function aroundDraw(scene: THREE.Scene, wear: (renderer: THREE.WebGLRende
 }
 
 /** Numbers and colours borrowed for a draw, and given back in the opposite order. Allocates only until it knows them all. */
-class Loan {
+export class Loan {
   private readonly slots: { at: Record<string, number>; key: string; was: number }[] = []
   private readonly colours: { at: THREE.Color; was: THREE.Color }[] = []
   private readonly vectors: { at: THREE.Vector3; was: THREE.Vector3 }[] = []
@@ -187,10 +187,15 @@ export class CityLight {
   bare(): void { this.loan.back() }
 }
 
-/** A match's field: the same thought, faintly, for its maps and hours have looks of their own (`sky.ts`, `grade.ts`). */
+/** A match's field: the same thought, faintly, for its maps and hours have looks of their own (`sky.ts`, `grade.ts`). The
+ *  one place where the features' own cast lies on the match's sun and sky (`astra-visual-unity-v5` had a second one). */
 export class FieldLight {
+  /** two people on a small field: a stronger sun against less light from all round, so its forms and shadows stand out */
+  duel = false
   private readonly loan = new Loan()
   private readonly all: Readonly<Record<FactionId, Colours>> = { flame: coloursOf('flame'), tide: coloursOf('tide'), stone: coloursOf('stone'), gale: coloursOf('gale') }
+  private readonly warm = new THREE.Color(DAYLIGHT.sun)
+  private readonly cool = new THREE.Color(DAYLIGHT.sky)
   private readonly faction: () => FactionId
   private sun: THREE.DirectionalLight | undefined
   private hemi: THREE.HemisphereLight | undefined
@@ -210,13 +215,22 @@ export class FieldLight {
 
   wear(): void {
     this.bare()
-    const { sun, hemi, loan } = this
+    const { sun, hemi, loan, scene } = this
     if (!sun || !hemi) return
     const to = this.all[this.faction()]
-    lean(loan.colour(hemi.color), to.sky, 0.6 * FIELD)
-    lean(loan.colour(hemi.groundColor), to.bounce, 0.6 * FIELD)
-    loan.number(sun, 'intensity', sun.intensity * mix(1, 1.2, FIELD))
-    loan.number(hemi, 'intensity', hemi.intensity * mix(1, 0.75, FIELD))
+    loan.colour(sun.color)
+    loan.colour(hemi.color)
+    loan.colour(hemi.groundColor)
+    // by day only: a sun bluer than it is red is the moon
+    const day = sun.color.b > sun.color.r ? 0 : Math.min(1, Math.max(0, sun.intensity - 1))
+    sun.color.lerp(this.warm, DAYLIGHT.sunBy * day)
+    hemi.color.lerp(this.cool, DAYLIGHT.skyBy * day)
+    lean(hemi.color, to.sky, 0.6 * FIELD)
+    lean(hemi.groundColor, to.bounce, 0.6 * FIELD)
+    const deep = this.duel ? DUEL_DEPTH : null
+    loan.number(sun, 'intensity', sun.intensity * mix(1, 1.2, FIELD) * (deep ? mix(1, deep.key, day) : 1))
+    loan.number(hemi, 'intensity', hemi.intensity * mix(1, 0.75, FIELD) * (deep ? mix(1, deep.fill, day) : 1))
+    if (deep) loan.number(scene, 'environmentIntensity', scene.environmentIntensity * mix(1, deep.env, day))
   }
 
   bare(): void { this.loan.back() }

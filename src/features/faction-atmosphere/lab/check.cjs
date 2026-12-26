@@ -1,5 +1,5 @@
-// The plugin in the running game (`npm run dev` first), one city a run. PASS / FAIL: the tokens are on while the city is
-// drawn and off between two draws; Shadows and Particles work live, in the city, its Defend and the match field;
+// The plugin in the running game (`npm run dev` first), one city a run. PASS / FAIL: no tokens are laid over the city's
+// light, which is the sun arc's; Shadows and Particles work live, in the city, its Defend and the match field;
 // everything is back after leaving.
 // env: PORT (47321), FACTION (tide), OUT=<folder> (no checks: pictures of each hour with and without the plugin)
 const { chromium } = require('playwright')
@@ -93,14 +93,10 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     await browser.close()
     return
   }
-  const { FACTION_TOKENS } = await page.evaluate(async () => ({ FACTION_TOKENS: (await import('/src/art/faction-tokens.ts')).FACTION_TOKENS }))
-  for (const [time, phase] of [['goldenHour', 'day'], ['night', 'night']]) {
+  for (const time of ['goldenHour', 'night']) {
     await page.evaluate((t) => window.__bastions.cityTime(t), time)
     const { mid, now } = await draw()
-    const t = FACTION_TOKENS[faction][phase]
-    say(`${time}: drawn with the tokens`, Math.abs(mid.sun - t.lighting.sun.intensity) < 1e-6 && Math.abs(mid.hemi - t.lighting.hemisphere.intensity) < 1e-6 && Math.abs(mid.exposure - t.lighting.exposure) < 1e-6 && `#${mid.fog}` === t.fog.color, JSON.stringify(mid))
-    // (by day some factions' own light is the token's to the digit)
-    if (phase === 'night') say(`${time}: and the city's own again after`, now.exposure !== mid.exposure || now.sun !== mid.sun, JSON.stringify(now))
+    say(`${time}: nothing laid over the city's one light`, JSON.stringify(mid) === JSON.stringify(now), JSON.stringify(mid))
   }
   await page.evaluate(() => window.__bastions.cityTime('midday'))
   let l = await draw()

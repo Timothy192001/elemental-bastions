@@ -46,7 +46,8 @@ export class TrapPanel {
   private readonly road = el('div', 'ebtx-road')
   private readonly shop = el('div', 'ebtx-shop')
   private pick = PADS[0].id
-  private was = ''
+  /** the last frame's `quiet` and `over`, as one number */
+  private was = -1
 
   /** Null: this is not the page it was made for. */
   static into(city: HTMLElement, faction: FactionId, ports: PanelPorts): TrapPanel | null {
@@ -105,7 +106,7 @@ export class TrapPanel {
 
   /** `quiet`: between waves. Once a frame; writes only what changed. */
   update(quiet: boolean, over: boolean): void {
-    const now = `${quiet}${over}`
+    const now = (quiet ? 2 : 0) + (over ? 1 : 0)
     if (now === this.was) return
     this.was = now
     if (!quiet) this.show(false)

@@ -48,7 +48,8 @@ const smooth = (a: number, b: number, v: number): number => {
 
 /** One lamp's light on the ground at (x, z). */
 export function lightAt(l: Lamp, x: number, z: number): number {
-  const d = Math.hypot(x - l.x, z - l.z)
+  const ax = x - l.x, az = z - l.z
+  const d = Math.sqrt(ax * ax + az * az)
   if (d >= CAST.reach) return 0
   const h = l.y - l.ground
   return (FIRE_LIGHT[l.kind].intensity * (1 - smooth(CAST.near, CAST.reach, d))) / (d * d + h * h + 0.5)
@@ -70,9 +71,10 @@ export function blocked(ax: number, az: number, bx: number, bz: number, walls: r
 export function shadowOf(l: Lamp, corners: Corners, height: number, groundAt: (x: number, z: number) => number): Shadow | null {
   let cx = 0, cz = 0
   for (const [x, z] of corners) { cx += x / corners.length; cz += z / corners.length }
-  const away = Math.hypot(cx - l.x, cz - l.z)
+  const wayX = cx - l.x, wayZ = cz - l.z
+  const away = Math.sqrt(wayX * wayX + wayZ * wayZ)
   if (away < 0.3 || away > CAST.reach) return null
-  const dx = (cx - l.x) / away, dz = (cz - l.z) / away
+  const dx = wayX / away, dz = wayZ / away
   // a torch on a wall lights nothing behind that wall
   if (l.kind !== 'lantern' && dx * Math.sin(l.yaw) + dz * Math.cos(l.yaw) < 0.05) return null
   let near = Infinity, far = -Infinity, left = Infinity, right = -Infinity

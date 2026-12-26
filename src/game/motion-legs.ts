@@ -516,13 +516,21 @@ export type LegsKind = 0 | 1 | 2 | 3
 export const LEGS = {
   /** a foot is set down when the clips are this sure it stands and it is this low (m), and picked up below `off` */
   on: 0.55,
+  /** ... and by a walking fighter this much surer (`LegsWant.firm`): the heel still comes in over the ground as it touches */
+  late: 0.44,
   off: 0.35,
-  low: 0.045,
+  low: 0.035,
   /** a running foot is let go when the body has pulled this far from it (m) or turned this far off it (radians) */
   stretch: 0.22,
   twist: 0.61,
   /** a running foot is only set down within this share of the leg's length, and let go past the second */
   reach: [0.975, 0.99],
+  /** ... at a walk so much more, for a leg all but straight under the body still stands; wholly up to the second, not at
+   *  all from the third (m/s) */
+  walk: [0.03, 3.2, 4.6],
+  /** ... at a slow walk the hips come down so far for it (m; wholly up to the second, not at all from the third, m/s): or
+   *  a leg all but straight under the body lets go of a foot that stands, and drags it along to the clip's own place */
+  spare: [0.02, 0.9, 1.45],
   /** how long a lifted foot takes to swing back onto the clip's own path: in a run, and home under a standing body; with
    *  both in the air the further one takes longer, so they come down one after the other (s) */
   back: 0.2,
@@ -532,9 +540,14 @@ export const LEGS = {
   over: [0.03, 0.12, 0.09],
   /** ... and set down once it is this near (m) */
   near: 0.02,
+  /** a slowly walking foot on its way is at least so high (m): all of it up to the first speed, nothing from the second
+   *  (m/s; a fighter's, and the base hero's) */
+  skim: { high: 0.045, firm: [0.8, 1.5], calm: [0.5, 0.8] },
   /** a walking or running foot set down still gives this much (s of its last speed, at most so many metres), or the knee stops dead */
   give: 0.018,
   giveMost: 0.005,
+  /** ... a fighter's all of it on a leg this far stretched, none past the second (share of its length) */
+  giveReach: [0.86, 0.95],
   /** steps in place: how far off a standing foot may be (m, radians), at first and once at rest; how long and high they are */
   stand: { off: 0.11, twist: 0.52, fine: 0.045, fineTwist: 0.2, calm: 0.7, time: 0.19, perMetre: 0.35, low: 0.03, high: 0.1 },
   /** the same while a move holds the body: the clip's own footing counts */
@@ -543,7 +556,7 @@ export const LEGS = {
   carried: 2.2,
   /** hips lowered so that both legs reach: at most (m; running), how quickly down and up (s), and the share of a leg
    *  that counts */
-  drop: { most: 0.17, run: 0.035, down: 0.09, up: 0.24, reach: 0.975 },
+  drop: { most: 0.17, run: 0.035, down: 0.09, up: 0.24, reach: 0.975, walk: 0.02 },
   /** at rest the hips follow the feet a little (share, at most m) and lean over the one that stands during a step (m) */
   follow: { share: 0.5, most: 0.06, step: 0.022, time: 0.26 },
   /** a running foot lower than this lies along the ground it is about to stand on (m) */
@@ -557,6 +570,8 @@ export const LEGS = {
 /** What the clips ask of the legs this tick (filled in by the graph, read by `Legs.update`). */
 export interface LegsWant {
   kind: LegsKind
+  /** a fighter's walk: feet come down late and are held longest (`LEGS.late`, `LEGS.walk`) */
+  firm: boolean
   /** how surely left and right stand by the clips, 0..1 */
   down: Float32Array
   /** stride warping: the feet's way along (ux, uz) becomes (tx, tz) for every metre of it (figure space) */
@@ -574,11 +589,9 @@ export interface LegsWant {
   /** the speed the clip itself carries the figure at (m/s, figure space) */
   ownX: number
   ownZ: number
-  /** a foot set down gives a little (`LEGS.give`) */
-  give: boolean
 }
 export function legsWant(): LegsWant {
-  return { kind: STAND, down: new Float32Array(2), ux: 0, uz: 0, tx: 0, tz: 0, goal: new Float32Array(6), own: new Float32Array(4), spin: new Float32Array(2), ownX: 0, ownZ: 0, give: false }
+  return { kind: STAND, firm: false, down: new Float32Array(2), ux: 0, uz: 0, tx: 0, tz: 0, goal: new Float32Array(6), own: new Float32Array(4), spin: new Float32Array(2), ownX: 0, ownZ: 0 }
 }
 
 class Foot {
@@ -657,6 +670,8 @@ interface Tick {
   spin: number
   /** how fast it is carried beyond what the clip does itself (m/s) */
   carried: number
+  /** a fighter's walk, not a run: 1 .. 0 (`LEGS.walk`) */
+  walk: number
 }
 
 /** One figure's feet. `update` moves the legs (and the hips a little) of a finished pose so they stand where they should. */
@@ -670,7 +685,7 @@ export class Legs {
   private readonly drop: Spring = { x: 0, v: 0 }
   private readonly swayX: Spring = { x: 0, v: 0 }
   private readonly swayZ: Spring = { x: 0, v: 0 }
-  private readonly now: Tick = { dt: 0, h: 0, cs: 1, sn: 0, vx: 0, vz: 0, spin: 0, carried: 0 }
+  private readonly now: Tick = { dt: 0, h: 0, cs: 1, sn: 0, vx: 0, vz: 0, spin: 0, carried: 0, walk: 0 }
   private fresh = true
   private home = false
   private px = 0
@@ -715,6 +730,8 @@ export class Legs {
     now.vz = this.fresh ? 0 : (place.z - this.pz) / h
     now.spin = this.fresh ? 0 : wrap(place.yaw - this.pyaw) / h
     now.carried = Math.hypot(now.vx * cs - now.vz * sn - w.ownX, now.vx * sn + now.vz * cs - w.ownZ)
+    const { vx, vz } = now
+    now.walk = w.kind === GAIT && w.firm ? ramp(vx * vx + vz * vz, LEGS.walk[2] ** 2, LEGS.walk[1] ** 2) : 0
     this.px = place.x
     this.pz = place.z
     this.pyaw = place.yaw
@@ -752,13 +769,13 @@ export class Legs {
       if (w.kind === AIR) {
         f.held = false
         f.p = -1
-      } else if (f.held) this.hold(f, i, w, wx, wz, wa, sole, this.stretched(i, f))
-      else if (f.p < 0 && down > LEGS.on && f.hurry <= 0 && sole + f.oy.x < LEGS.low) {
+      } else if (f.held) this.hold(f, i, w, wx, wz, wa, sole, this.stretched(i, f, w.kind === GAIT && w.firm ? Math.max(this.drop.x, LEGS.spare[0] * ramp(vx * vx + vz * vz, LEGS.spare[2] ** 2, LEGS.spare[1] ** 2)) : 0))
+      else if (f.p < 0 && down > (LEGS.on + LEGS.late * now.walk) && f.hurry <= 0 && sole + f.oy.x < LEGS.low) {
         const off = Math.hypot(f.ox.x, f.oz.x)
         const may = home
           ? off < LEGS.near && Math.abs(f.oa.x) < 0.25 && !(w.kind === CLIP && now.carried > LEGS.carried)
-          : (off < 0.07 || f.since > 0.25) && this.stretched(i, f) < LEGS.reach[0]
-        if (may) this.setDown(f, place, w.give)
+          : (off < 0.07 || f.since > 0.25) && this.stretched(i, f) < LEGS.reach[0] + LEGS.drop.walk * now.walk
+        if (may) this.setDown(i, f, place, w.firm)
       }
       if (f.p >= 0) {
         if (w.kind === GAIT || down < LEGS.off) f.p = -1 // the clips lift it themselves: go along
@@ -787,8 +804,12 @@ export class Legs {
         // carried over the ground, not dragged along it
         const off = Math.hypot(f.ox.x, f.oz.x)
         const O = LEGS.over
-        const up = f.hurry > 0 ? 0.07 : home && down > LEGS.off && off > LEGS.near ? Math.min(O[2], O[0] + O[1] * off) * ramp(off, LEGS.near, 0.06) : 0
-        springTo(f.oy, up, 0.1, dt)
+        // (a slow walk's foot is lifted too: mixed with the stance, its swing would skim over the ground and seem to slide)
+        const S = LEGS.skim
+        const pace = w.firm ? S.firm : S.calm
+        const slow = w.kind === GAIT && down < LEGS.on ? ramp(vx * vx + vz * vz, pace[1] * pace[1], pace[0] * pace[0]) : 0
+        const up = f.hurry > 0 ? 0.07 : slow > 0 ? Math.max(0, S.high - Math.max(0, sole)) * slow : home && down > LEGS.off && off > LEGS.near ? Math.min(O[2], O[0] + O[1] * off) * ramp(off, LEGS.near, 0.06) : 0
+        springTo(f.oy, up, slow > 0 ? 0.07 : 0.1, dt)
       }
       if (!f.held && f.p < 0) {
         f.vx = (f.x - lx) / h
@@ -816,7 +837,7 @@ export class Legs {
     }
     this.fresh = false
     this.hips(pose, w, hipX, hipZ)
-    if (w.kind === GAIT) this.reachDown()
+    if (w.kind === GAIT) this.reachDown(vx * vx + vz * vz < (w.firm ? LEGS.skim.firm : LEGS.skim.calm)[1] ** 2)
     for (let i = 0; i < 2; i++) {
       const b = LEG_BONES[i]
       const a = b.foot * 3
@@ -868,15 +889,29 @@ export class Legs {
   }
 
   /** How far this leg has to stretch for the place its foot is shown at (share of its length), less what the pose itself
-   *  stretches it beyond that. */
-  private stretched(i: number, f: Foot): number {
+   *  stretches it beyond that; hips that may come down by `spare` for it (m) count as that much nearer. */
+  private stretched(i: number, f: Foot, spare = 0): number {
     const P = this.j.pos
     const o = LEG_BONES[i].thigh * 3
     const a = LEG_BONES[i].foot * 3
     const y = P[a + 1] - P[o + 1]
     const was = Math.hypot(P[a] - P[o], y, P[a + 2] - P[o + 2])
     const is = Math.hypot(P[a] + f.dx - P[o], y, P[a + 2] + f.dz - P[o + 2])
-    return is <= was ? 0 : is / this.rest.leg
+    if (is <= was) return 0
+    if (spare === 0) return is / this.rest.leg
+    const down = Math.max(0, Math.abs(y) - spare)
+    return Math.sqrt(Math.max(0, is * is - y * y + down * down)) / this.rest.leg
+  }
+
+  /** How long the leg is that has its foot where it is shown (share of its length). */
+  private reached(i: number, f: Foot): number {
+    const P = this.j.pos
+    const o = LEG_BONES[i].thigh * 3
+    const a = LEG_BONES[i].foot * 3
+    const x = P[a] + f.dx - P[o]
+    const y = P[a + 1] - P[o + 1]
+    const z = P[a + 2] + f.dz - P[o + 2]
+    return Math.sqrt(x * x + y * y + z * z) / this.rest.leg
   }
 
   private slope(f: Foot, x: number, z: number, place: MotionPlace): void {
@@ -886,13 +921,14 @@ export class Legs {
     f.riseZ = clamp((place.ground(x, z + d) - y) / d, -LEGS.slope, LEGS.slope)
   }
 
-  private setDown(f: Foot, place: MotionPlace, give: boolean): void {
+  private setDown(i: number, f: Foot, place: MotionPlace, firm: boolean): void {
     f.held = true
     f.late = false
-    // a little of its last speed is given away over the next moments
-    const v = give ? Math.sqrt(f.vx * f.vx + f.vz * f.vz) : 0
+    // a little of its last speed is given away over the next moments: as much as the leg has left to reach with. A
+    // sprinter's lands at full stretch, and would be dragged along by the body instead
+    const v = Math.sqrt(f.vx * f.vx + f.vz * f.vz)
     const allowance = LEGS.giveMost * (1 - 0.95 * ramp(Math.hypot(this.now.vx, this.now.vz), 5, 10))
-    const k = v > 0 ? Math.min(1, allowance / LEGS.give / v) : 0
+    const k = v > 0 ? Math.min(1, allowance / LEGS.give / v) * (firm ? ramp(this.reached(i, f), LEGS.giveReach[1], LEGS.giveReach[0]) : 1) : 0
     f.gx = f.vx * k
     f.gz = f.vz * k
     this.slope(f, f.x, f.z, place)
@@ -900,7 +936,7 @@ export class Legs {
 
   private hold(f: Foot, i: number, w: LegsWant, wx: number, wz: number, wa: number, sole: number, stretched: number): void {
     const { dt, cs, sn, spin, carried } = this.now
-    // what the clip slides it by itself, and the last of its landing (`LegsWant.give`)
+    // what the clip slides it by itself, and the last of its landing (`LEGS.give`)
     if (w.kind === CLIP) {
       const ox = w.own[i * 2]
       const oz = w.own[i * 2 + 1]
@@ -923,7 +959,7 @@ export class Legs {
       return
     }
     if (w.kind === GAIT) {
-      if (off > LEGS.stretch || twist > LEGS.twist || stretched > LEGS.reach[1]) this.letGo(f, off > LEGS.stretch ? 0.09 : 0)
+      if (off > LEGS.stretch || twist > LEGS.twist || stretched > LEGS.reach[1] + LEGS.walk[0] * this.now.walk) this.letGo(f, off > LEGS.stretch ? 0.09 : 0)
       return
     }
     if (w.kind === CLIP && carried > LEGS.carried) {
@@ -980,7 +1016,9 @@ export class Legs {
     const s = Math.sin(turn)
     const tx = place.x + rx * c + rz * s + clamp(vx * left, -0.3, 0.3)
     const tz = place.z - rx * s + rz * c + clamp(vz * left, -0.3, 0.3)
-    const u = smooth(f.p)
+    // (up first, then over, then down: a foot that goes along the ground at either end seems to slide. In a move it is
+    // wanted on its clip as soon as may be)
+    const u = w.kind === STAND ? ramp(f.p, 0.12, 0.88) : smooth(f.p)
     const x = f.sx + (tx - f.sx) * u
     const z = f.sz + (tz - f.sz) * u
     f.vx = (x - f.x) / h
@@ -1048,12 +1086,13 @@ export class Legs {
   /** The sprint clips have long suspended strides. Reach down with the nearer boot
    * before the final sole correction, so the entire trunk doesn't drop a handspan
    * between steps. Shorten only the free leg's reach as it extends. */
-  private reachDown(): void {
+  private reachDown(slow: boolean): void {
     const P = this.j.pos
     for (let i = 0; i < 2; i++) {
       if (this.feet[i].held) continue
-      const low = this.clearance[i]
-      const down = Math.max(0, low - 0.012) * ramp(this.clearance[1 - i] - low, -0.25, 0)
+      // (what a foot was lifted by on purpose is not taken back)
+      const low = this.clearance[i] - (slow ? Math.max(0, this.feet[i].oy.x) : 0)
+      const down = Math.max(0, low - 0.012) * ramp(this.clearance[1 - i] - this.clearance[i], -0.25, 0)
       if (down < 1e-4) continue
       const t = TARGET[i]
       const hip = LEG_BONES[i].thigh * 3
@@ -1087,7 +1126,7 @@ export class Legs {
         dip = Math.max(dip, -f.gy)
         const a = b.foot * 3
         const was = Math.hypot(P[a] - P[o], P[a + 1] - P[o + 1], P[a + 2] - P[o + 2])
-        const reach = Math.max(rest.leg * LEGS.drop.reach, Math.min(was, rest.leg * 0.999))
+        const reach = Math.max(rest.leg * (LEGS.drop.reach + LEGS.drop.walk * this.now.walk), Math.min(was, rest.leg * 0.999))
         const flat = Math.min(reach * 0.96, Math.hypot(t[0] - P[o], t[2] - P[o + 2]))
         need = Math.max(need, P[o + 1] - t[1] - Math.sqrt(reach * reach - flat * flat))
       }

@@ -76,10 +76,9 @@ export class FactionAtmosphere {
     this.cards = pool && { pool, off: capCards(pool, this.share) }
   }
 
-  private readonly before: Hook = (...args) => {
-    this.was.onBeforeRender?.apply(args[1], args)
+  private readonly before: Hook = (renderer, scene, camera, geometry, material, group) => {
+    this.was.onBeforeRender?.call(scene, renderer, scene, camera, geometry, material, group)
     if (!this.listening) return
-    const [renderer, scene] = args
     if (scene !== this.scene && !this.take(renderer, scene)) return
     const { light, shadows, particles, port } = this
     const label = port.label()
@@ -95,10 +94,9 @@ export class FactionAtmosphere {
     particles!.update()
   }
 
-  private readonly after: Hook = (...args) => {
-    const [renderer, scene] = args
+  private readonly after: Hook = (renderer, scene, camera, geometry, material, group) => {
     if (scene === this.scene) this.bare(renderer)
-    this.was.onAfterRender?.apply(scene, args)
+    this.was.onAfterRender?.call(scene, renderer, scene, camera, geometry, material, group)
   }
 
   /** The city as it left itself. */

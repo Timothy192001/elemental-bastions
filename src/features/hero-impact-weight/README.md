@@ -32,7 +32,8 @@ Matches have had steps, dust and landing sounds all along; a second set would on
   They follow the Effects slider and the Sound button.
 - **Dust.** The match field's own pool: one draw call, nothing while nothing is up, compiled in the loading screen.
 - **Give.** 1 to 4 cm at the hips for about half a second. A release gives from the charge that hold-charge calls a heavy
-  one, and only once that feature's slam has let go of the body. Reduce Motion halves it.
+  one, and only once that feature's slam has let go of the body. Reduce Motion halves it. It is
+  for a hero who stands: from a slow walk on it fades (`WEIGHT.settle.stride`), and the stride has the legs to itself.
 
 ## How it joins the game
 

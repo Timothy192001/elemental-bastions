@@ -1,6 +1,8 @@
 // The Duel's camera keeps up with the footwork: it makes room for spacing and for two or three foes, comes down to the
 // shoulders toe to toe, trails a dash and leans in on a charged blow, on springs and never into a wall. See README.md.
 //
+// On a phone it also gives what stands round the two fighters a place of its own (phone-hud.ts).
+//
 // A plugin runs before the game places its camera. The last thing the game does there is tell the sound where the ear is
 // (`AudioBus.setListener`), so that is where this comes in: after the walls and the filmed moments, before the shake.
 import { AudioBus } from '../../game/audio.ts'
@@ -10,6 +12,7 @@ import { heightAt } from '../../game/terrain.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
 import { Fight, listen } from './fight.ts'
 import { FootworkLayer, type Scene } from './layer.ts'
+import { PhoneHud } from './phone-hud.ts'
 
 type Pin = (from: unknown, to?: unknown) => unknown
 
@@ -21,6 +24,7 @@ export function createFootworkCamera(): FeaturePlugin & { readonly layer: Footwo
   let dt = 0
   let pinned = false
   let scene: Scene | null = null
+  let hud: PhoneHud | null = null
 
   const place = (): void => {
     const step = dt
@@ -52,6 +56,7 @@ export function createFootworkCamera(): FeaturePlugin & { readonly layer: Footwo
     mount(c: FeatureContext) {
       ctx = c
       fight = new Fight()
+      hud = new PhoneHud()
       scene = { dt: 0, live: false, off: 0, me, foes: fight.foes, charge: 0, threat: -1, posts: fight.posts, calm: false, solid: fight.solid, ground: heightAt }
       let broken = false
       const unhear = listen(AudioBus.prototype, 'setListener', () => {
@@ -75,7 +80,8 @@ export function createFootworkCamera(): FeaturePlugin & { readonly layer: Footwo
         unhear()
         if (hooks && hooks.pinCamera === mine) hooks.pinCamera = pin
         fight?.dispose()
-        fight = ctx = scene = null
+        hud?.dispose()
+        fight = ctx = scene = hud = null
         pinned = false
         layer.reset()
       }
@@ -83,6 +89,7 @@ export function createFootworkCamera(): FeaturePlugin & { readonly layer: Footwo
 
     update(c: FeatureContext, step: number) {
       dt = c.paused ? 0 : step
+      if (c.mode === 'duel') hud?.update(step)
       // (a rematch is no change of mode)
       if (c.phase !== 'play' && c.phase !== 'ending' && layer.on > 0) layer.reset()
     },
@@ -90,6 +97,7 @@ export function createFootworkCamera(): FeaturePlugin & { readonly layer: Footwo
     onModeChange() {
       layer.reset()
       fight?.clear()
+      hud?.leave()
     },
 
     /** For checks. */

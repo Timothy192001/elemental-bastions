@@ -6,7 +6,8 @@ starts and pays:
 1. **The way home.** When the siege is over, won or lost, a summary lies over the end screen: the stars (new ones marked),
    what came into the purse, time, soldiers, what the engines did. "Return to your city" opens the walkable city; so do
    Escape, controller B, and twelve seconds of waiting. "Full report" shows the end screen underneath, whose last button
-   then leads to the city as well. Leaving by the pause menu's "Main menu" still goes to the main menu.
+   then leads to the city as well. Leaving by the pause menu's "Main menu" still goes to the main menu. A phone that has no
+   picture for the walk gets the base's own screen. The summary goes with its match, however that is left.
 2. **Siege engines.** The engines put on roads on the Attack Planning map fight in the siege.
 
 | Engine | On the map | In the siege |

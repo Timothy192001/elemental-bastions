@@ -60,6 +60,15 @@ export function blowOf(clip: MotionClip, rest: RigRest): Blow {
   return blow
 }
 
+/** What moves the hips and so the legs under them: while those walk or run it is left out, and the stride stays the library's. */
+const LEGWORK: ReadonlySet<number> = new Set([LANE.hip, LANE.sink, LANE.shift, LANE.drive])
+
+/** How much of the legs walks on under what plays, as `MotionDrive` has it: 0 the move has them, 1 the stride has. */
+export function strideShare(s: CaptainState, playing: string, speed: number): number {
+  if (playing && s.bend) return s.bend.legs ?? 0
+  return playing && needsLegs(playing) ? 0 : ramp(speed, DRIVE.legs[0], DRIVE.legs[1])
+}
+
 /** The body is needed for something else, or is not its own. (A flip turns it over by itself: see `turning`.) */
 const taken = (s: CaptainState): boolean =>
   !s.alive || s.downT >= 0 || s.staggered || s.stunned || s.dodging || s.dashT >= 0 || s.sliding || s.pounding || s.blocking || s.flying !== ''
@@ -91,10 +100,16 @@ export class Telegraph {
   private lead = 0
   private turning = false
   private floor = 1
+  /** 1 = the hips and legs may take part, 0 = a walk or a run has them */
+  private stand = 1
 
-  /** Once a tick, after the body was posed. `playing`: the clip of the move it shows ('' = none). */
-  update(dt: number, s: CaptainState, playing: string, el: ElementId, lib: MotionLibrary): void {
+  /** Once a tick, after the body was posed. `playing`: the clip of the move it shows ('' = none), `speed`: over the ground (m/s). */
+  update(dt: number, s: CaptainState, playing: string, el: ElementId, lib: MotionLibrary, speed = 0): void {
     if (!(dt > 0)) return
+    const stand = 1 - strideShare(s, playing, speed)
+    // (eased only while something shows: a blow begun on the run never touches the legs)
+    this.stand = this.live ? this.stand + (stand - this.stand) * (1 - Math.exp(-DRIVE.legsEase * dt)) : stand
+    if (this.stand < 1e-3) this.stand = 0
     if (s.flipped) this.turning = true
     else if (s.grounded) this.turning = false
     this.floor += ((s.grounded ? 1 : 0) - this.floor) * (1 - Math.exp(-14 * dt))
@@ -172,7 +187,8 @@ export class Telegraph {
   }
 
   private keep(seconds: number): void {
-    this.rest.set(this.lanes)
+    // (kept as they were meant: `show` takes the stride's share off again)
+    for (let i = 0; i < this.lanes.length; i++) this.rest[i] = LEGWORK.has(i) && this.stand > 0 ? this.lanes[i] / this.stand : this.lanes[i]
     this.span = seconds
     this.gone = 0
   }
@@ -209,7 +225,7 @@ export class Telegraph {
     let most = 0
     for (let i = 0; i < WANT.length; i++) {
       const v = WANT[i] + this.rest[i] * k
-      this.lanes[i] = v
+      this.lanes[i] = LEGWORK.has(i) ? v * this.stand : v
       most = Math.max(most, Math.abs(v))
     }
     this.live = most > 1e-4
@@ -305,6 +321,7 @@ export function layFlourish(o: Pose, base: Pose, rest: RigRest, lanes: Float64Ar
     quatNormalize(o.rot, hand * 4)
   }
 
+  if (!hip && !lanes[LANE.sink] && !lanes[LANE.shift] && !lanes[LANE.drive]) return o // (the legs are as they were)
   // a leg that was at full stretch already (a kick) cannot give: then the hips go along toward its boot
   for (let pass = 0; pass < 3; pass++) {
     placeJoints(J, o, rest, FINGER_START)
@@ -339,9 +356,11 @@ export class Telegraphs {
       this.on.set(drive, (t = new Telegraph()))
     }
     const { body } = drive
-    t.update(dt, s, playing, drive.element, body.lib)
-    // (over a copy: the graph blends on from its own pose)
-    if (t.live) body.write(layFlourish(SHOWN, body.graph.pose, body.rest, t.lanes), body.graph.loose)
+    t.update(dt, s, playing, drive.element, body.lib, Math.hypot(drive.place.vx, drive.place.vz))
+    if (!t.live) return
+    // (into the graph's own pose, which it writes afresh each tick: the layers after this one lie on top and do not undo it)
+    const { pose, loose } = body.graph
+    body.write(copyPose(pose, layFlourish(SHOWN, pose, body.rest, t.lanes)), loose)
   }
 
   of(drive: MotionDrive): Telegraph | undefined {

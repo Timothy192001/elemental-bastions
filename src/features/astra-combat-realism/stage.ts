@@ -42,7 +42,10 @@ export class Court {
   }
 }
 
-const LIMIT = 384
+const LIMIT = 8
+// Only what nobody else grounds: the raid's rams. Fighters and crowds have their
+// own shadow and boot marks from the game, a raid's soldiers theirs from
+// world-realism-v2. A third stamp here was the round dark spot under everybody.
 export class Contacts {
   private readonly matrix = new THREE.Matrix4()
   private readonly geo = new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2)
@@ -62,7 +65,6 @@ export class Contacts {
   })
   readonly mesh = new THREE.InstancedMesh(this.geo,this.mat,LIMIT)
   private readonly batches: THREE.InstancedMesh[] = []
-  private readonly singles: THREE.Object3D[] = []
 
   constructor(root: THREE.Group) {
     this.mesh.name = 'combat-contacts'
@@ -72,38 +74,19 @@ export class Contacts {
     root.add(this.mesh)
   }
 
-  add(body: THREE.Object3D) {
-    if (body instanceof THREE.InstancedMesh) {
-      // Crowd shares the same transform buffer across every garment in a band.
-      if (!this.batches.some(b => b.instanceMatrix === body.instanceMatrix)) this.batches.push(body)
-    } else this.singles.push(body)
-  }
-
-  remove(body: THREE.Object3D) {
-    const i = this.singles.indexOf(body)
-    if (i !== -1) this.singles.splice(i,1)
-  }
-
-  private disc(x: number,y: number,z: number,ram = false) {
-    const m = this.matrix.makeScale(ram ? 4 : 1.48,1,ram ? 6.4 : 1.05)
-    this.mesh.setMatrixAt(this.mesh.count++,m.setPosition(x,y+.031,z))
+  add(rams: THREE.InstancedMesh) {
+    this.batches.push(rams)
   }
 
   update() {
     this.mesh.count = 0
-    for (let j=0;j<this.singles.length && this.mesh.count<LIMIT;j++) {
-      const body = this.singles[j]
-      if (!body.visible || !body.matrixWorldAutoUpdate) continue
-      const p = body.position, y = surfaceAt(p.x,p.z)
-      if (p.y-y < .5) this.disc(p.x,y,p.z)
-    }
     for (let j=0;j<this.batches.length && this.mesh.count<LIMIT;j++) {
       const b = this.batches[j]
       if (!b.visible || !b.parent?.visible) continue
       const a = b.instanceMatrix.array
       for (let i=0;i<b.count && this.mesh.count<LIMIT;i++) {
         const k = i*16
-        this.disc(a[k+12],a[k+13],a[k+14],b.name === 'raid-ram-shed')
+        this.mesh.setMatrixAt(this.mesh.count++,this.matrix.makeScale(4,1,6.4).setPosition(a[k+12],a[k+13]+.031,a[k+14]))
       }
     }
     this.mesh.visible = this.mesh.count > 0
