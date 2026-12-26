@@ -128,8 +128,14 @@ for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
         // A frozen arm angled back can still pass a peak-angle check.
         assert.ok(front - rear > (gait === 'slow' || gait === 'walk' ? 12 : 25) && opposition > 0, msg)
         assert.ok(contacts >= 10 && slide < .02, msg)
-        if (gait === 'jog') jogCadence.set(fps, speed / strideLength)
-        if (sprint) assert.ok(speed / strideLength > jogCadence.get(fps)! + .05, msg)
+        const cadence = speed / strideLength
+        if (gait === 'slow') assert.ok(cadence < .8, msg)
+        if (gait === 'walk') assert.ok(cadence < 1.1, msg)
+        if (gait === 'jog') {
+          assert.ok(cadence > 1.65, msg)
+          jogCadence.set(fps, cadence)
+        }
+        if (sprint) assert.ok(cadence > 1.9 && cadence > jogCadence.get(fps)! + .05, msg)
         reference = metrics
         const slow = gait === 'slow'
         const walkOnly = slow || gait === 'walk'
@@ -146,7 +152,7 @@ for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
         assert.ok((!walkOnly || pitch < 3.5) && bank < (walkOnly ? 1.5 : 4.2), msg)
         assert.ok(bob > .005 && bob < (walkOnly ? .04 : city ? .065 : .058), msg)
         assert.ok(sway < (slow || (city && walkOnly) ? .06 : walkOnly ? .05 : sprint ? (city ? .02 : .017) : city ? .045 : .037), msg)
-        assert.ok(cycles.length >= 2 && speed / strideLength > (slow ? .6 : .85) && speed / strideLength < 2.4 && Math.abs(h.state.speed - speed) < .01, msg)
+        assert.ok(cycles.length >= 2 && cadence > (slow ? .6 : .85) && cadence < 2.4 && Math.abs(h.state.speed - speed) < .01, msg)
       }
     }
   }
