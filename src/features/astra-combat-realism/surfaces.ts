@@ -71,7 +71,9 @@ const stone = /* glsl */ `
   diffuseColor.rgb *= .96 - .58 * acCrevice + .08 * acTex.b;
   roughnessFactor = clamp(roughnessFactor - .24 + .33 * (acTex.b - .38), .22, .96);
   float acFleck = smoothstep(.59,.91,acTex.b) * pow(max(0.,dot(normal,normalize(vec3(.45,.7,.5)))),12.);
-  totalEmissiveRadiance += vec3(.44,.31,.16) * acFleck + vec3(.042,.058,.082) * acEdge;
+  // Lit by whatever lights the wall: a fleck in the shade stays dark.
+  diffuseColor.rgb *= 1. + .3 * acFleck;
+  roughnessFactor = max(.2, roughnessFactor - .14 * acFleck);
 `
 
 // The six batches share a material. Coordinates below are in the local
@@ -115,6 +117,14 @@ const company = /* glsl */ `
   metalnessFactor = acFinish.x * max(acPlate,acTrim);
   roughnessFactor = mix(.79,acFinish.y,max(acPlate,acTrim)) - .09 * acTrim;
   totalEmissiveRadiance += .21 * acTrim * acTrimColor;
+`
+
+// A fighter in a match: only hammer marks and hollows. How rough and how metallic
+// they are is astra-visual-unity-v5's, their edge light the game's own (RIM). A
+// glow of their own here filled in the side the sun leaves dark.
+const worn = /* glsl */ `
+  diffuseColor.rgb *= acTex.a;
+  roughnessFactor = clamp(roughnessFactor + (acTex.b - .45) * .22,.12,.98);
 `
 
 const kit = /* glsl */ `
@@ -161,9 +171,11 @@ export class Surfaces {
           float acGrain = acTex.b, acJoint = 1. - acTex.a;
           vec2 acSlope = (acTex.rg - .5) * .42;`) + floor
       } else {
-        const paint = kind === 'company' ? company : kind === 'cloth' ?
-          'roughnessFactor = mix(roughnessFactor, .76, .42);' :
-          `diffuseColor.rgb = mix(diffuseColor.rgb, acAlloy, ${kind === 'gear' ? '.1' : '.23'});
+        const fighter = kind === 'plate' || kind === 'cloth'
+        const paint = kind === 'company' ? company : kind === 'cloth' ? '' : kind === 'plate' ?
+          `diffuseColor.rgb = mix(diffuseColor.rgb, acAlloy, .23);
+           diffuseColor.rgb += acTrimColor * .06 * acEdge;` :
+          `diffuseColor.rgb = mix(diffuseColor.rgb, acAlloy, .1);
            roughnessFactor = mix(roughnessFactor,acFinish.y,.62);
            metalnessFactor = mix(metalnessFactor,acFinish.x,.56);
            diffuseColor.rgb += acTrimColor * .12 * acEdge;`
@@ -173,7 +185,7 @@ export class Surfaces {
           vec2 acBump = (acTex.rg - .5) * ${wall ? '.38' : '.45 * acFinish.z'};
           normal = normalize(normal + vec3(acBump,0.));
           float acEdge = pow(1. - clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.4);
-          ${wall ? stone : paint + kit}`
+          ${wall ? stone : paint + (fighter ? worn : kit)}`
       }
       sh.fragmentShader = `varying vec3 vAcPos;
         uniform sampler2D acMap;

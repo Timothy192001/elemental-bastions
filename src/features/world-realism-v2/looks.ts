@@ -3,6 +3,9 @@ import * as THREE from 'three'
 import type { FactionId } from '../../bases/core/index.ts'
 import type { CityQuality } from '../../bases/integration/city-details/plan.ts'
 
+/** What the surface layer adds to a material's program key: whoever finds it leaves that material's colour and shine alone. */
+export const LAYER_KEY = '|world-realism-v2'
+
 /** The close-up surfaces, in the order of their layers in the picture. */
 export const KINDS = ['stone', 'plaster', 'timber', 'metal', 'cloth', 'earth'] as const
 export type Kind = (typeof KINDS)[number]
@@ -101,6 +104,15 @@ export const LIGHTS: Readonly<Record<FactionId, Light>> = {
 export const MOON = 0.22
 /** How much of it a match takes: its maps have looks of their own. */
 export const FIELD = 0.3
+/** A match's daylight: warm sun on stone, blue skylight, and how far each goes there under a full sun. */
+export const DAYLIGHT = { sun: 0xffe4c0, sunBy: 0.24, sky: 0x9cb8dc, skyBy: 0.28 } as const
+/** Practice and the duels, by day and times the rest: more sun, less light from all round, so whatever stands or lies there
+ *  has a lit side, a dark side and a shadow. `ground`: how dark it is where rocks and walls meet it (the game's own is 0.6). */
+export const DUEL_DEPTH = { key: 1.08, fill: 0.74, env: 0.8, ground: 0.85 } as const
+/** Practice's and the duels' sun shadow. `size`: the map's side in pixels, by whether the phone is on its lowest quality;
+ *  `every`: on that quality the shadows are drawn again each so many pictures; `stamp`: what stays of the round dark spot
+ *  under a fighter once their own shadow lies there. */
+export const DUEL_SHADOW = { size: { low: 1024, other: 2048 }, every: 2, stamp: { low: 0.3, other: 0.45 } } as const
 /** Braziers and torches, times their own; `night`: under the moon. */
 export const FIRES = { day: 1.15, night: 1.1, colour: 0xff9a45, warm: 0.45 } as const
 

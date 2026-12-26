@@ -9,12 +9,15 @@ import type { CaptainState } from '../../game/captain.ts'
 import { easeYaw } from '../../game/smooth.ts'
 import { Dummy } from './dummy.ts'
 import { PROMPT, SOLID, SPOT, STAND, ZONE } from './place.ts'
+import { Shade } from './shade.ts'
 
 export interface CityHost {
   /** the walkable city is on the screen */
   here(): boolean
   reduceMotion(): boolean
   phone(): boolean
+  /** the settings drawer's Shadows */
+  shadows(): boolean
   /** Somebody steps up to the dummy. */
   ask(): void
   /** A frame of the bout: moves it on, tells the hero's body, and answers with the seconds the hero lives through. */
@@ -41,6 +44,7 @@ const STEP = { move: 9, turn: 12, up: 0.2, pace: 1.2 } as const
 
 export class CityDummy {
   dummy: Dummy | null = null
+  shade: Shade | null = null
   faction: FactionId = 'stone'
   fighting = false
   private hero: BaseHero | null = null
@@ -154,7 +158,9 @@ export class CityDummy {
         const d = (this.dummy = new Dummy(this.faction, { calm: this.host.reduceMotion(), light: this.host.phone() }))
         d.group.position.set(SPOT.x, 0, SPOT.z)
         d.group.rotation.y = SPOT.yaw
-        scene.add(d.group)
+        const shade = (this.shade = new Shade(d.solid, h.root))
+        d.onDraw = (renderer, s) => shade.look(renderer, s)
+        scene.add(d.group, shade.mesh)
         this.join()
       } catch (e) {
         console.error('duel-practice-dummy', e)
@@ -166,6 +172,10 @@ export class CityDummy {
     if (!this.dummy) return dt
     // (the yard that is defended is a battlefield, and its walker knows of no dummy)
     this.dummy.group.visible = view !== 'defend'
+    if (this.shade) {
+      this.shade.wanted = this.host.shadows()
+      if (view === 'defend') this.shade.mesh.visible = false
+    }
     if (this.fighting) return this.host.fight(dt, h.state)
     this.dummy.update(dt, null, false)
     return dt
@@ -182,7 +192,8 @@ export class CityDummy {
     if (this.fighting) this.fight(false)
     this.part()
     this.dummy?.dispose()
-    this.dummy = this.hero = null
+    this.shade?.dispose()
+    this.dummy = this.shade = this.hero = null
   }
 
   dispose(): void {

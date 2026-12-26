@@ -90,7 +90,8 @@ const unmount = plugin.mount!(ctx) as () => void
   const coat = new THREE.MeshStandardMaterial({name:'coat'})
   const skin = new THREE.MeshStandardMaterial({name:'face_skin'})
   twist.add(new THREE.Mesh(new THREE.BoxGeometry(),coat),new THREE.Mesh(new THREE.BoxGeometry(),skin))
-  assert.equal(compile(coat).uniforms.acRim.value.getHex(),profiles.tide.rim)
+  assert.equal(compile(coat).uniforms.acAlloy.value.getHex(),profiles.tide.plate)
+  assert.ok(!/totalEmissiveRadiance \+=|acFinish\.[xy]/.test(compile(coat).fragmentShader))
   assert.equal(skin.onBeforeCompile,original)
 
   const shot = new THREE.Group()
@@ -123,8 +124,8 @@ const unmount = plugin.mount!(ctx) as () => void
   crowd.add(a,b)
   plugin.update!(ctx,.03)
   assert.equal(compile(gear).uniforms.acAlloy.value.getHex(),profiles.stone.plate)
-  const shadows = scene.getObjectByName('combat-contacts') as THREE.InstancedMesh
-  assert.ok(shadows.count >= 2 && shadows.count <= 3)
+  const stamps = scene.getObjectByName('combat-contacts') as THREE.InstancedMesh
+  assert.equal(stamps.count,0,'the game grounds its own fighters and crowds')
   plugin.onModeChange!(ctx,'menu')
   assert.equal(gear.onBeforeCompile,original)
   assert.equal(coat.onBeforeCompile,original)
@@ -143,7 +144,11 @@ const unmount = plugin.mount!(ctx) as () => void
   const flat = new THREE.MeshBasicMaterial()
   const ball = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,2),flat,4)
   shots.add(ball)
-  group.add(defenders.group,attackers.group,shots)
+  const ram = new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({name:'raid-ram'}),2)
+  ram.name = 'raid-ram-shed'
+  ram.setMatrixAt(0,new THREE.Matrix4().makeTranslation(5,0,9))
+  ram.count = 1
+  group.add(defenders.group,attackers.group,shots,ram)
   city.add(group)
   const cityCtx = {...ctx,mode:'city'}
   plugin.onModeChange!(cityCtx,'city')
@@ -159,8 +164,8 @@ const unmount = plugin.mount!(ctx) as () => void
   assert.equal(compile(body.material).uniforms.acAlloy.value.getHex(),profiles.tide.plate)
   assert.notEqual(ball.material,flat)
   const shadows = city.getObjectByName('combat-contacts') as THREE.InstancedMesh
-  assert.equal(shadows.count,1)
-  assert.equal(shadows.instanceMatrix.array[12],3)
+  assert.equal(shadows.count,1,'the ram; the soldiers have theirs from world-realism-v2')
+  assert.equal(shadows.instanceMatrix.array[12],5)
   const lights = groupFx.children.filter(o => o instanceof THREE.PointLight) as THREE.PointLight[]
   assert.equal(lights[0].position.z,6)
   flying.length = 0

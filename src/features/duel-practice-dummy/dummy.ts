@@ -153,6 +153,8 @@ export class Dummy {
    * pictures the walk moves that to and fro.) */
   readonly eye = new THREE.Matrix4()
   seen = false
+  /** right before each picture it is in */
+  onDraw: ((renderer: THREE.WebGLRenderer, scene: THREE.Object3D) => void) | null = null
   private readonly body: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
   private readonly shell: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
   private readonly ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
@@ -187,7 +189,8 @@ export class Dummy {
     this.body.position.y = 0.24
     this.body.rotation.order = 'YXZ'
     this.foot = new THREE.Mesh(footShape(m.primaryStone.albedo), cloth.clone())
-    for (const x of [this.body, this.foot]) x.castShadow = x.receiveShadow = !o.light
+    // (a city without a shadow map asks nobody; one that has it finds them, on a phone too)
+    for (const x of [this.body, this.foot]) x.castShadow = x.receiveShadow = true
     this.shell = new THREE.Mesh(
       new THREE.IcosahedronGeometry(1, 1).scale(0.52, 0.86, 0.46).translate(0, 1.02, 0.06),
       new THREE.MeshStandardMaterial({ name: 'practice-dummy-ice', color: 0xbdeaff, roughness: 0.08, metalness: 0.05, transparent: true, opacity: 0.5, flatShading: true, depthWrite: false }),
@@ -206,7 +209,8 @@ export class Dummy {
     this.wave.position.set(0, 1.3, 0.42)
     this.wave.visible = false
     this.bits = new Particles((o.light ? 0.6 : 1) * (o.calm ? 0.6 : 1))
-    this.body.onBeforeRender = (_r, _s, camera) => {
+    this.body.onBeforeRender = (renderer, scene, camera) => {
+      this.onDraw?.(renderer, scene)
       this.eye.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       this.seen = true
     }
@@ -299,6 +303,11 @@ export class Dummy {
       }
     }
     bits.update(dt)
+  }
+
+  /** What throws a shadow. */
+  get solid(): readonly THREE.Object3D[] {
+    return [this.foot, this.body]
   }
 
   /** For checks. */
