@@ -9,7 +9,7 @@ import { ownedLooks, unworn, wear } from './store.ts'
 const LASTS = 4
 /** What pill and note keep clear of: everything of the city's page that can be pressed or read. */
 const CITY_PIECES = 'button,.ebcx-strip,.ebcx-disc,.ebnv-goal,.ebgd-hint,.ebtt-card,.ebct-hint:not(.gone),.ebwk-prompt,.ebcs-near'
-const PAGE_PIECES = '.ebcs-say,.ebfm-say,.ebtl-toast.on,.ebqa button'
+const PAGE_PIECES = '.ebcs-say,.ebfm-say,.ebtl-toast.on,.ebhr-card,.ebcg-note.on,.ebqa button'
 
 const ns = 'http://www.w3.org/2000/svg'
 const RING = 2 * Math.PI * 9

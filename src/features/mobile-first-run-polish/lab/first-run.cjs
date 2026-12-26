@@ -97,8 +97,9 @@ async function play(browser, part) {
   const running = () => until(() => ['intro', 'play'].includes(window.__bastions.state) && !window.__bastions.loadInfo().up)
   const home = async (what) => {
     await until(() => window.__bastions.state === 'ended')
-    await page.waitForTimeout(700) // (the end screen takes no press while it comes in)
-    await press('#rechoose')
+    // (the end screen takes no press while it comes in; a campaign siege lays its own summary over it)
+    await page.waitForTimeout(what === 'arena' ? 700 : 3000)
+    await press((await page.locator('.ebcf-home').first().isVisible()) ? '.ebcf-home' : '#rechoose')
     // (whoever set out on foot comes back on foot)
     await until(() => { const i = window.__bastions.cityInfo(); return i ? i.ready || i.failed : window.__bastions.baseInfo().open })
     const i = await b('cityInfo')
@@ -112,16 +113,30 @@ async function play(browser, part) {
     await door(label)
     if (id === 'war-gate') await press('.ebga-all')
   }
-  const siege = async (side) => {
+  const shown = (sel) => page.locator(sel).first().isVisible()
+  /** The gate's button, and a tactic where one is asked for (`war-gate-tactics`); then the queue or the practice siege is up, or the
+   *  siege of a rival bastion begins at once (`siege-campaign-progress`). */
+  const march = async (side) => {
     await press(side === 'attacker' ? '.ebwg-attack .ebwg-go' : '.ebwg-defend .ebwg-go')
-    const shown = (sel) => page.locator(sel).first().isVisible()
-    while (!(await shown('.ebqs-ai')) && !(await shown('.ebgd-play'))) await page.waitForTimeout(100)
+    for (let i = 0; !(await shown('.ebqs-ai')) && !(await shown('.ebgd-play')) && (await b('baseInfo')).fight?.state !== 'running' && (await page.evaluate(() => window.__bastions.state)) === 'menu'; i++) {
+      if (i > 300) throw new Error('no fight comes of the War Gate')
+      if (await shown('.ebtk-way')) await press('.ebtk-way')
+      await page.waitForTimeout(100)
+    }
+  }
+  /** The picture was taken: the base comes back by itself (`loop-qa-polish`), or is walked into from the menu. */
+  const backIn = async () => {
+    await page.waitForTimeout(1500)
+    if (!(await b('cityInfo'))) await walkIn()
+  }
+  const siege = async (side) => {
+    await march(side)
     if (await shown('.ebgd-play')) {
       await press('.ebgd-play .ebgd-head button')
       await until(() => document.querySelector('.ebgd-play').hidden)
       return false
     }
-    await press('.ebqs-ai')
+    if (await shown('.ebqs-ai')) await press('.ebqs-ai')
     await running()
     await until(() => { window.__bastions.siegeSkip(); return window.__bastions.state === 'play' })
     say(`${side}: the siege runs`, (await b('siegeInfo'))?.side === side)
@@ -179,7 +194,7 @@ async function play(browser, part) {
       await page.evaluate(() => localStorage.setItem('elemental-bases-save-v1', JSON.stringify({ version: 1, faction: 'tide', resources: { gold: 250, essence: 50 } })))
       await b('openBase', 'base')
       await enter('war-gate')
-      await press('.ebwg-defend .ebwg-go')
+      await march('defender')
       await press('.ebqs-ai')
       await running()
       await until(() => { window.__bastions.siegeSkip(); return window.__bastions.state === 'play' })
@@ -241,7 +256,7 @@ async function play(browser, part) {
       await door('war gate')
       say('the War Gate asks', await page.locator('.ebga-gate').first().isVisible())
       await lose()
-      await walkIn()
+      await backIn()
       if (!(await arrived('its picture lost under the question, the base opens again'))) return
       await door('war gate')
       say('and the War Gate asks again', await page.locator('.ebga-gate').first().isVisible().catch(() => false) || (await b('baseInfo')).open)
@@ -252,7 +267,7 @@ async function play(browser, part) {
       await page.waitForTimeout(500)
       await lose()
       await b('closeBase')
-      await walkIn()
+      await backIn()
       await arrived('its picture lost under a building\'s screen, it opens again')
     },
   }

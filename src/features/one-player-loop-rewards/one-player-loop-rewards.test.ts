@@ -11,7 +11,7 @@ import { freshProfile, heal, mirror } from '../../bases/integration/stage4/keep.
 import { queueTraining, soldiersOf } from '../../bases/training/index.ts'
 import { Loop, Whereabouts, titleOf, type Stage } from './loop.ts'
 import { STONE, bring, buildWing, change, changeWords, extraFor, holdings, payRaid, wingCost } from './rules.ts'
-import { REPORT_KEY, changeProfile, keepReport, loadReport, readReport } from './save.ts'
+import { REPORT_KEY, changeProfile, heroMark, keepReport, loadReport, readReport } from './save.ts'
 import { WayBack } from './way-back.ts'
 
 const store = new Map<string, string>()
@@ -258,7 +258,7 @@ const screen = { querySelector: () => line } as unknown as HTMLElement
   const gained = { gold: 1240, essence: -3, stone: 30, army: 1, cap: 1, level: 1 }
   assert.deepEqual(changeWords(gained), ['+1,240 gold', '\u22123 essence', '+30 stone', '+1 soldier', '+1 army cap', 'Hero level +1'])
   keepReport({ faction: 'gale', title: 'City held', gained })
-  assert.deepEqual(readReport(store.get(REPORT_KEY)!), { faction: 'gale', title: 'City held', gained })
+  assert.deepEqual(readReport(store.get(REPORT_KEY)!), { faction: 'gale', title: 'City held', gained, hero: heroMark(load()) })
   for (const bad of [null, '', '{', '[]', '7', JSON.stringify({ version: 2, faction: 'gale', title: 'x', gained }), JSON.stringify({ version: 1, faction: 'mud', title: 'x', gained })]) assert.equal(readReport(bad), null, String(bad))
   assert.equal(readReport(JSON.stringify({ version: 1, faction: 'gale', title: 'x', gained: { gold: 'x' } }))!.gained.gold, 0)
   keepReport(null)

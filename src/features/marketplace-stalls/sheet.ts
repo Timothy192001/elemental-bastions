@@ -53,6 +53,9 @@ export interface SheetHost {
   close(): void
 }
 
+/** Seconds after something was paid for in which the button takes no other press: a second tap of the same finger. */
+const TWICE = 0.45
+
 const TABS = [['today', 'Today'], ['pouch', 'Pouch']] as const
 type Tab = (typeof TABS)[number][0]
 
@@ -70,6 +73,7 @@ export class Sheet {
   private at: string | null = null
   private now: StallView
   private clock = 0
+  private rest = 0
 
   /** `root`: the city's layer on the page. It is open from the start. */
   constructor(root: HTMLElement, accent: string, host: SheetHost) {
@@ -120,6 +124,7 @@ export class Sheet {
   }
 
   private pick(id: string): void {
+    if (id !== this.at) this.rest = 0 // (another ware is meant)
     this.at = id
     this.host.look(this.tab === 'today' ? id : null)
     this.draw()
@@ -131,11 +136,12 @@ export class Sheet {
 
   /** What the one big button does now. */
   act(): void {
-    if (this.main.hidden || this.main.disabled) return
+    if (this.main.hidden || this.main.disabled || this.rest > 0) return
     if (this.tab === 'pouch') return this.host.use(this.now.pouch.find((p) => p.ware.id === this.at)!.ware.fest!.id)
     const o = this.offer
     if (!o) return
     const said = o.state === 'owned' ? this.host.wear(o.ware.id) : this.host.buy(o)
+    if (said.ok) this.rest = TWICE
     this.draw(said)
   }
 
@@ -155,6 +161,7 @@ export class Sheet {
 
   /** Once a frame: the clock on the page, and midnight. */
   update(dt: number): void {
+    if (this.rest > 0) this.rest -= dt
     this.clock += dt
     if (this.clock < 1) return
     this.clock = 0

@@ -19,8 +19,9 @@ One of the looks is the deal of the day, a quarter off. Looks are the main shop'
 they are owned and worn everywhere, and there as well at the full price. What costs Shards stays in the main shop, for
 Shards are only won in fights. Feast wares go into the pouch (the sheet's second tab), and are let off in the city.
 
-Coins are the one wallet of `src/progression`. A tap on a ware only looks at it; the button at the foot pays. All prices
-and amounts are a first setting, and stand in `stock.ts`.
+Coins are the one wallet of `src/progression`. A tap on a ware only looks at it; the button at the foot pays, and rests for
+0.45 s after it, so a double tap pays once. A device with no room left keeps the day's purchases and the pouch until there is
+room or the page closes. All prices and amounts are a first setting, and stand in `stock.ts`.
 
 ## Files
 

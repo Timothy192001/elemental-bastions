@@ -72,6 +72,7 @@ export class Note {
   private wait = 0
   private calm = 0
   private up = false
+  private at = ''
 
   constructor() {
     this.el.className = 'ebcg-note'
@@ -101,14 +102,19 @@ export class Note {
   /** The next fight has begun: a word on the last victory must not come up over how this one ends. A new rank still does. */
   private fought(): void {
     this.moved()
-    const keep = this.queue.filter((q) => q.rank)
-    this.queue.splice(0, this.queue.length, ...keep)
+    for (let i = this.queue.length - 1; i >= 0; i--) if (!this.queue[i].rank) this.queue.splice(i, 1)
   }
 
-  /** Every frame. `quiet`: nobody is fighting. */
-  update(dt: number, quiet: boolean): void {
+  /** Is there anything to tell? */
+  get waiting(): boolean {
+    return this.queue.length > 0
+  }
+
+  /** Every frame. `quiet`: nobody is fighting. `held`: something else is being told, and this comes after it. */
+  update(dt: number, quiet: boolean, held = false): void {
     if (!this.queue.length) return
     if (!quiet) return this.fought()
+    if (held) return this.moved()
     this.calm += dt
     if (this.up && (this.left -= dt) <= 0) {
       this.queue.shift()
@@ -134,8 +140,10 @@ export class Note {
     const safe = (side: string): number => parseFloat(css.getPropertyValue(`--${side}`)) || 0
     const edge = 10 + Math.max(safe('l'), safe('r'))
     const at = freePlace(w, h, { x: edge, y: 10 + safe('t'), w: innerWidth - 2 * edge, h: innerHeight - 20 - safe('t') - safe('b') }, taken(this.el))
-    if (at) this.el.style.transform = `translate(${at.x}px,${at.y}px)`
-    return !!at
+    if (!at) return false
+    const to = `translate(${at.x}px,${at.y}px)`
+    if (to !== this.at) this.el.style.transform = this.at = to
+    return true
   }
 
   private hide(): void {

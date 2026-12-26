@@ -112,6 +112,7 @@ Object.assign(globalThis, {
     body: new El(), head: new El(),
     createElement: () => { const e = new El(); made.push(e); return e },
     getElementById: (id: string) => (id === 'end' ? end : null),
+    getElementsByClassName: () => [],
     querySelector: () => null, querySelectorAll: () => [],
   },
 })

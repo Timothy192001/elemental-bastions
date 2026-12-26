@@ -36,6 +36,8 @@ export function normalizePage(raw: unknown): Page {
 export class Book {
   private readonly store: Store | null
   private last: Page = normalizePage(null)
+  /** The device had no room for `last`: what is stored is older, and must not take its place. */
+  private unsaved = false
 
   constructor(store: Store | null) {
     this.store = store
@@ -43,8 +45,9 @@ export class Book {
 
   /** Read again each time, for another tab may have bought something. A new day starts with nothing bought. */
   read(day: string): Page {
+    if (this.unsaved) this.write(this.last)
     try {
-      const s = this.store?.getItem(BOOK_KEY)
+      const s = this.unsaved ? null : this.store?.getItem(BOOK_KEY)
       if (s) this.last = normalizePage(JSON.parse(s))
     } catch {
       /* damaged, or no storage: what is known here */
@@ -56,8 +59,9 @@ export class Book {
     this.last = p
     try {
       this.store?.setItem(BOOK_KEY, JSON.stringify(p))
+      this.unsaved = false
     } catch {
-      /* private mode */
+      this.unsaved = true // (private mode, or full: tried again at the next look)
     }
   }
 }
