@@ -5,6 +5,7 @@
 // from the boot to where the sun's own shadow begins; and, when a body is down, soft ones under back, hips, head and
 // hands. The numbers are in grounding.ts. One instanced mesh, one draw call, no texture.
 import * as THREE from 'three'
+import './shadow-read.ts' // (before any material is compiled)
 import { GROUNDING, bootLook, bridgeLength, partDark, type BootLook } from './grounding.ts'
 
 export const CONTACT = {

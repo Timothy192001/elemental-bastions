@@ -9,9 +9,10 @@
 type V3 = { x: number; y: number; z: number }
 
 export const SUN_SHADOW = {
-  /** half the box's side (m) while playing, on a computer and on a touch phone (was 42 for both) */
-  span: 32,
-  spanPhone: 28,
+  /** half the box's side (m) while playing, on a computer and on a touch phone (42 for both, then 32 / 28: its far edge
+   *  now fades out, `softenShadows`, so it can be smaller and a seventh sharper without a line across the field) */
+  span: 28,
+  spanPhone: 25,
   /** the box's centre is pushed this far (m) ahead of the player along the camera's view */
   ahead: 12,
   /** a duel's box (two fighters, close): tighter, so crisper, and further ahead */
@@ -74,4 +75,46 @@ export function blobLook(size: number, height: number, contact = false): { radiu
   const k = Math.max(0, 1 - h / (contact ? c.fadeHeight : b.fadeHeight))
   const radius = b.radius * size * (1 + b.grow * (1 - k)) * (contact ? c.radiusK : 1)
   return { radius, alpha: (contact ? c.alpha : b.alpha) * k * k }
+}
+
+/** How the sun's shadow is read (`softenShadows`). */
+export const SHADOW_READ = {
+  /** the last part of the box over which a shadow fades out (1 = at the edge) */
+  fade: 0.9,
+  /** a steep face is moved off itself at most this many times as far as flat ground */
+  steep: 2,
+}
+
+/**
+ * three.js's shadow code with two things put right, for every material and every sun (pure text; shadow-read.ts puts it in
+ * once, before anything is compiled, so no program is made anew in a match):
+ * - the shadow box ended in a straight cut across the field. Its last part fades out.
+ * - every surface was moved off itself by one length. What stops a face from striping itself depends on how the sun
+ *   grazes it: flat ground keeps the length it is given, a wall the sun only brushes gets more, one that faces the sun gets
+ *   next to none, so shadows on it start where they are cast.
+ */
+export function softenShadows(vertex: string, fragment: string): { vertex: string; fragment: string } {
+  const move = 'worldPosition + vec4( shadowWorldNormal * directionalLightShadows[ i ].shadowNormalBias, 0 );'
+  const end = 'return mix( 1.0, shadow, shadowIntensity );'
+  const at = fragment.indexOf(end)
+  // (another three.js: leave its shadows as they come)
+  if (!vertex.includes(move) || at < 0) return { vertex, fragment }
+  const graze = 'sqrt( max( 1.0 - ebFace * ebFace, 0.0 ) / max( 1.0 - ebSun.y * ebSun.y, 0.04 ) )'
+  return {
+    vertex: vertex
+      .replace('vec4 shadowWorldPosition;', 'vec4 shadowWorldPosition;\n\tvec3 ebSun;\n\tfloat ebFace;')
+      .replace(
+        `shadowWorldPosition = ${move}`,
+        `ebSun = normalize( vec3( directionalShadowMatrix[ i ][ 0 ][ 2 ], directionalShadowMatrix[ i ][ 1 ][ 2 ], directionalShadowMatrix[ i ][ 2 ][ 2 ] ) );
+			ebFace = dot( shadowWorldNormal, ebSun );
+			ebFace = ${graze};
+			shadowWorldPosition = worldPosition + vec4( shadowWorldNormal * directionalLightShadows[ i ].shadowNormalBias * min( ebFace * max( ebFace, 1.0 ), ${SHADOW_READ.steep.toFixed(1)} ), 0 );`,
+      ),
+    fragment:
+      fragment.slice(0, at) +
+      `vec2 ebEdge = abs( shadowCoord.xy * 2.0 - 1.0 );
+		shadow = mix( shadow, 1.0, smoothstep( ${SHADOW_READ.fade.toFixed(2)}, 0.99, max( ebEdge.x, ebEdge.y ) ) );
+		` +
+      fragment.slice(at),
+  }
 }

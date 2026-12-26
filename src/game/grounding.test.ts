@@ -65,7 +65,12 @@ assert.ok(partDark(0.6, 0.17) < 0.05, 'nor a crouch')
   const sun = Math.sin(0.7)
   assert.ok(shadowOffset(0.047, sun) < shadowOffset(0.0625, sun))
   assert.ok(shadowOffset(0.001, sun) >= 0.012 && shadowOffset(1, sun) <= 0.09)
-  assert.ok(shadowOffset(0.0625, sun) >= 0.0625, 'a whole texel at least: no stripes')
+  // (a length n along the normal buys n / sunY toward the sun, the fixed slack the rest)
+  for (const texel of [0.027, 0.047, 0.0625]) {
+    const needs = (texel * Math.sqrt(1 - sun * sun)) / sun
+    assert.ok(shadowOffset(texel, sun) / sun + 0.03 >= needs * 1.4999, 'a texel and a half at least: no stripes')
+  }
+  assert.ok(shadowOffset(0.047, sun) < 1.5 * 0.047 * Math.sqrt(1 - sun * sun), 'nearer the feet than the map alone asks for')
 }
 
 // the ground throws back its own colour, more of it under a strong high sun

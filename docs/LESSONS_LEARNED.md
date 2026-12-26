@@ -27,6 +27,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: the touch was only taken in if its pointer had come first; told the other way round, a cancelled pointer left nobody walking -> whichever event comes first makes the finger and the other joins it, ids are never compared with 0, and a `lostpointercapture` that bubbles up from a child is no release; test both orders (`src/bases/walker/controls.test.ts`, `ORDER=touch` in `tools/shots/base-touch.cjs`).
 - 2026-12-26: a feature that puts its own `<style>` in the page comes after `src/style.css`, so at equal weight it takes only the properties it names: the base menu's chosen tab kept dark letters on its dark background -> outweigh it (`body ...`) and set letters and background in one rule (`tests/phone-play-audit.vitest.ts`).
 - 2026-12-26: `white-space: nowrap` on a line whose words come from elsewhere ran the siege announcer off an upright phone and under the status card sideways -> let such a line wrap, and check its box at both phone sizes with the longest sentence (`tests/phone-play-audit.vitest.ts`).
+- 2026-12-26: a phone's walkable base has no shadow map (its Low), so a fix to the sun's shadow map never shows there and everything went on floating -> its shadows are `src/features/base-sun-grounding`; look at both when a shadow is wrong.
 
 ## Speed
 
@@ -41,6 +42,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: two profiles taken minutes apart differed by half on the same build -> run the old and the new build side by side (`tools/shots/phone-profile.cjs`, `ROOT`), and trust counts before milliseconds.
 - 2026-12-26: a per-frame path passed on Node 24 and broke the 6,000 bytes a tick limit on Node 22, which CI runs: `Math.hypot`, `**`, array destructuring, closures, small lists, `addUpdateRange` and even a call to a shared quaternion helper leave garbage there -> `Math.sqrt` of written-out squares, hot quaternion and vector maths inline, results into fixed arrays, one reused range object; measure on Node 22 (`aim` in `src/game/motion-gait.ts`, `tests/trial2-all-modes-locomotion.vitest.ts`, `combat-vfx-polish.test.ts`).
 - 2026-12-26: a new `VERSION` alone still opened the old page: a plain `fetch` in the worker may be answered from the browser's own copy (GitHub Pages allows it ten minutes), and the new cache then keeps a stale file for good -> bump `VERSION` with each release, and ask for the page and unhashed files with `cache: 'no-cache'` (`public/sw.js`, `tests/sw-cache-refresh.vitest.ts`).
+- 2026-12-26: a ring or a `hidden` written every frame keeps the page's styles busy for a change nobody sees -> write on a change only, and give a cool-down's ring about eight steps a second (`src/game/ring-steps.ts`, `setPillar`).
 
 ## Sound
 

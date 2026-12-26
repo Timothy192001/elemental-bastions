@@ -17,7 +17,7 @@ import {
 } from './elements.ts'
 import type { ConcreteTier } from './perf.ts'
 import { buildArenaSet } from './arena-set-visuals.ts'
-import { GROUND_DETAIL, blackTexel, buildNature, detailGround, rockDetail, useScannedRock } from './nature.ts'
+import { GROUND_DETAIL, SOIL_ALPHA, blackTexel, buildNature, detailGround, rockDetail, useScannedRock } from './nature.ts'
 import { aoSize, contactMap } from './contact-ao.ts'
 import { RUINS, ruinAt } from './ruins.ts'
 import { buildRuins } from './ruin-visuals.ts'
@@ -415,6 +415,8 @@ const MORTAR_COLORS: [number, number, number][] = [
   [150, 160, 168],
   [60, 96, 124],
 ]
+/** How far trodden earth lowers the painting's alpha (of 255): the ground shader reads it back (`SOIL_ALPHA`), and never blends by it. */
+const PAINT_SOIL = 255 * SOIL_ALPHA
 /**
  * The ground's painted texture (smoothness pass, Tim: "very slow and laggy to start"). Painting all
  * 1024 x 1024 pixels took ~3 s of a desktop's CPU in one go before the menu could show (far longer on a
@@ -613,6 +615,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
 
       // roads, tinted by the land they cross, with ragged shoulders and ruts
       const rd = S[4]
+      let soil = 0 // how much of the ground here is trodden earth, not grass (the ground shader's: nature.ts)
       if (rd < 7.2) {
         const rag = noise(x * 0.55 + 5, z * 0.55 + 2)
         const k = clamp01(1 - (rd + (rag - 0.5) * 1.6) / 6.3)
@@ -630,6 +633,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
           const crown = 1 - smooth(0, 0.5, rd)
           const tone = 0.94 + gFine * 0.12 - rut * 0.2 + crown * 0.05
           mixTo(rr * tone, rg * tone, rb * tone, 0.6 * smooth(0, 0.75, k))
+          soil = smooth(0.1, 0.7, k) * (1 - S[2]) // (the wind city's roads are pale stone)
           // stepping stones out from each city's gate onto its road
           if (!noCities && S[7] < CITY.wallR + 18) {
             const step = (1 - smooth(CITY.wallR + 7, CITY.wallR + 18, S[7] + (rag - 0.5) * 3)) * (1 - smooth(1.7, 2.7, rd))
@@ -637,12 +641,16 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
               flags(x, z, 1.15, 0.4)
               mixTo(150 * fS, 142 * fS, 128 * fS, step * 0.75 * (1 - fM))
               mixTo(70, 62, 52, step * 0.6 * fM)
+              soil *= 1 - step * (1 - fM)
             }
           }
         }
         // worn, paler grass along the shoulders
         const edge = smooth(3.2, 4.6, rd) * (1 - smooth(5.2, 7.2, rd))
-        if (edge > 0) mixTo(pr * 1.1 + 8, pg * 1.05 + 5, pb * 0.9, edge * 0.32)
+        if (edge > 0) {
+          mixTo(pr * 1.1 + 8, pg * 1.05 + 5, pb * 0.9, edge * 0.32)
+          soil = Math.max(soil, edge * 0.3 * (1 - S[2]))
+        }
       }
 
       // central plaza: flagstones with an element-coloured inlay ring
@@ -650,6 +658,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
       if (cd < 17 && !fortress && !trialMap && !(arenaMap && currentMap().court)) {
         const k = 1 - smooth(11.5, 16.5, cd + (noise(x * 0.4, z * 0.4) - 0.5) * 3)
         if (k > 0) {
+          soil *= 1 - k
           flags(x, z, 1.5, 0.3)
           let r2 = (158 + (fId - 0.5) * 18) * fS
           let g2 = (140 + (fId - 0.5) * 16) * fS
@@ -787,9 +796,13 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
           if (k > 0) {
             const rut = 1 - smooth(0, 0.45, Math.abs(rd - half * 0.42))
             mixTo(150 + nl * 18 - rut * 26, 126 + nl * 14 - rut * 22, 92 + nl * 10 - rut * 16, k * 0.82)
+            soil = Math.max(soil, k)
           }
           const worn = (1 - smooth(half + 0.6, half + 4, rd)) * (1 - k) * fade
-          if (worn > 0) mixTo(132 + nl * 16, 118 + nl * 12, 78 + nl * 8, worn * 0.4)
+          if (worn > 0) {
+            mixTo(132 + nl * 16, 118 + nl * 12, 78 + nl * 8, worn * 0.4)
+            soil = Math.max(soil, worn * 0.4)
+          }
         }
       }
 
@@ -800,7 +813,7 @@ function* paintRows(size: number, data: Uint8ClampedArray): Generator<void> {
       data[i] = pr * grain
       data[i + 1] = pg * grain
       data[i + 2] = pb * grain
-      data[i + 3] = 255
+      data[i + 3] = 255 - Math.round(soil * PAINT_SOIL)
     }
     yield
   }

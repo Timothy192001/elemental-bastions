@@ -196,6 +196,12 @@ function groundDetailTextures(): NonNullable<typeof detailTex> {
   return t
 }
 
+/** Trodden earth in the painted map (world.ts): how much alpha it takes away. */
+export const SOIL_ALPHA = 0.4
+/** The painted map holds half a metre a pixel, so a path's edge and a land's border smeared: what is read from it is moved
+ *  about by this much (m), in patches this often (per m), and the border frays. */
+const FRAY = { by: 0.42, often: 0.115 }
+
 export function detailGround(mat: THREE.MeshStandardMaterial): { dispose(): void } {
   const court = courtGround(currentMap(), coarse)
   const u = {
@@ -256,7 +262,11 @@ export function detailGround(mat: THREE.MeshStandardMaterial): { dispose(): void
       )
       .replace(
         '#include <map_fragment>',
-        `#include <map_fragment>
+        `float gFray = texture2D(tPatch, vWorldPos.xz * ${FRAY.often.toFixed(3)} + 0.43).r * 18.0;
+        diffuseColor *= texture2D(map, vMapUv + vec2(cos(gFray), sin(gFray)) * ${FRAY.by.toFixed(2)} / (2.0 * uAoHalf));
+        // trodden earth, painted into the alpha (world.ts)
+        float gSoil = clamp((1.0 - diffuseColor.a) * ${(1 / SOIL_ALPHA).toFixed(2)}, 0.0, 1.0);
+        diffuseColor.a = 1.0;
         {
           vec2 w = vWorldPos.xz;
           // Two scales of each texture hide the tiling; within a few metres of the camera a third,
@@ -281,6 +291,8 @@ export function detailGround(mat: THREE.MeshStandardMaterial): { dispose(): void
           float patch2 = texture2D(tPatch, w * 0.023 + 0.5).r;
           // dirt in worn patches and where the ground starts to tilt (soil slips, grass thins)
           gDirtW = max(smoothstep(0.5, 0.66, patchy), smoothstep(0.07, 0.16, slope) * 0.75);
+          // and along the roads, whatever land they cross
+          gDirtW = max(gDirtW, gSoil * 0.9);
           gRockW = smoothstep(0.12, 0.28, slope);
           // soil and grass meet along their own grain (whichever stands higher shows), not in a soft smear
           float gl0 = dot(g, vec3(0.3, 0.59, 0.11));
@@ -318,7 +330,7 @@ export function detailGround(mat: THREE.MeshStandardMaterial): { dispose(): void
             g = mix(g, gl * vec3(1.42, 1.18, 0.66) + vec3(0.03, 0.02, 0.0), uDry * 0.7 * (1.0 - uLush));
             d = mix(d, d * vec3(1.18, 1.1, 0.98), uDry * 0.6);
             gWetW *= 1.0 - uDry * 0.9;
-            gDirtW *= 1.0 - uDry * 0.3;
+            gDirtW *= 1.0 - uDry * 0.3 * (1.0 - gSoil);
           }
           vec3 mud = d * vec3(0.52, 0.44, 0.36);
           vec3 detail = mix(mix(mix(g, d, gDirtW), mud, gWetW), r, gRockW);
