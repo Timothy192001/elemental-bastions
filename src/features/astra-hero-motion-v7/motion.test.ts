@@ -53,6 +53,7 @@ for (const city of [false, true]) {
   // Move the camera with the fighter so that a long run stays in the near tier.
   for (const speed of [.35, 1, 2]) {
     let opposition = 0
+    let peakSwing = 0
     for (let tick = 0; tick < 100; tick++) {
       ctx.camera.position.copy(hero.holder.position)
       hero.frame(Math.min(1, speed), 0, speed > 1)
@@ -66,11 +67,14 @@ for (const city of [false, true]) {
         const upper = elbow.clone().sub(arm)
         const flex = upper.angleTo(hand.sub(elbow))
         assert.ok(flex > .06 && flex < 2.35, 'elbow ' + flex)
-        assert.ok(Math.abs(Math.atan2(upper.z, -upper.y)) < 1.48, 'shoulder swing')
+        peakSwing = Math.max(peakSwing, Math.abs(Math.atan2(upper.z, -upper.y)))
       }
       opposition += (hero.at('hand_l', true).z - hero.at('hand_r', true).z) *
         (hero.at('calf_r', true).z - hero.at('calf_l', true).z)
     }
+    // The sprint drives the elbow back to shoulder height with the trunk pitched forward.
+    if (speed > 1) assert.ok(peakSwing > 1.48 && peakSwing < 96 * Math.PI / 180, 'sprint shoulder swing')
+    else assert.ok(peakSwing < 1.48, 'shoulder swing')
     assert.ok(opposition > 0, 'arm follows opposite knee')
   }
   hero.drive.reset()
