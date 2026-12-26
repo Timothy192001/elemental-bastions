@@ -86,12 +86,13 @@ const measure = () => {
     for (const [name, go] of Object.entries(STATES)) {
       await go()
       await frames(2)
+      if (name === 'rest') await page.waitForFunction(() => getComputedStyle(document.querySelector('#ebe-touch [data-move]')).opacity > 0.95, null, { timeout: 20000, polling: 100 }) // (the moves fade back in after a stun; a slow renderer takes seconds)
       const all = await page.evaluate(measure)
       if (OUT) await page.screenshot({ path: path.join(OUT, `${WHICH}-${SIDE}-${size}-${name}.jpg`), type: 'jpeg', quality: 88 })
       const say = []
       const at = (o) => `${o.name} [${[o.x, o.y, o.w, o.h].map(Math.round)}]`
       const buttons = all.filter((o) => o.button)
-      if (buttons.length < 4) say.push(`only ${buttons.length} buttons are there`)
+      if (buttons.length < (name === 'held' ? 4 : 10)) say.push(`only ${buttons.length} buttons are there`)
       for (const a of buttons) for (const b of all) {
         if (a === b || (b.home && !b.button) || (b.button && buttons.indexOf(b) < buttons.indexOf(a))) continue // (a panel holds its own button)
         const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
