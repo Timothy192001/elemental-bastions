@@ -2,6 +2,7 @@ import { lookFor } from './map-look.ts'
 import { splitInstances } from './instance-cells.ts'
 import { ridgeRockColliders, ridgeRocks } from './ridge-rocks.ts'
 import * as THREE from 'three'
+import { CORE_SIGN } from './arena.ts'
 import { seeThroughWorld } from './see-through.ts'
 import {
   ELEMENTS,
@@ -1237,6 +1238,7 @@ export function buildWorld(scene: THREE.Scene): World {
       }),
     )
     beam.position.y = 11
+    beam.name = CORE_SIGN
     root.add(beam)
 
     // the light stands in the scene, not in the core: a hidden core (the arena) must not change how many lights
@@ -1261,6 +1263,7 @@ export function buildWorld(scene: THREE.Scene): World {
 
     const label = makeLabel(arena ? 'Heartstone' : el.bastion, '#f3e6c8')
     label.position.y = 4.7
+    label.name = CORE_SIGN
     root.add(label)
 
     const rubble = new THREE.Group()

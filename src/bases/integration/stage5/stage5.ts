@@ -61,6 +61,10 @@ let arena: ArenaLiveUi | null = null
 let gates = false
 let sieged = false
 let menuWas = false
+/** the list was opened in the walkable base, so closing it leads back there */
+let fromCity = false
+/** frames until the walkable base opens again, 0 when it is not about to */
+let home = 0
 let asked = 0
 const cards = new Map<string, HTMLElement>()
 let cardBox: HTMLElement | null = null
@@ -268,12 +272,14 @@ function sync(): void {
   else client?.close()
 }
 
-function openList(): boolean {
-  if (list || tour || !host?.idle() || stage2.isOpen) return false
+/** `again`: a visit has ended, and the way back is still the one it began with. */
+function openList(again = false): boolean {
+  if (list || tour || home || !host?.idle() || stage2.isOpen) return false
   if (!faction()) {
     openFactionPicker({ reduceMotion: host.reduceMotion() })
     return false
   }
+  fromCity = city.isOpen || (again && fromCity)
   city.close()
   cover()
   list = openBases({
@@ -297,7 +303,10 @@ function closeList(): void {
   if (!list) return
   list.close()
   list = null
-  uncover()
+  // (in the frame after next: the features see to it in the one between, as after every visit, that they do not listen to
+  // the drawing twice, or the base cannot be built)
+  if (fromCity) home = 2
+  else uncover()
   sync()
 }
 
@@ -312,7 +321,7 @@ const uncover = (): void => void (host && (host.menu.hidden = menuWas))
 
 function visit(id: string): boolean {
   const f = faction()
-  if (tour || !f || !host?.idle()) return false
+  if (tour || home || !f || !host?.idle()) return false
   const outpost = NEIGHBOURS.some((b) => b.id === id)
   const social = outpost ? null : client
   if (!outpost && !social) return false
@@ -340,7 +349,7 @@ function visit(id: string): boolean {
         if (why) note(why)
         uncover()
         // back to where the visit was chosen
-        if (!openList()) sync()
+        if (!openList(true)) sync()
       },
     })
   } catch (e) {
@@ -408,6 +417,10 @@ export const stage5 = {
 
   /** Every frame, seconds. */
   update(dt: number): void {
+    if (home && --home === 0) {
+      uncover()
+      city.open()
+    }
     const siege = !!host?.underSiege()
     if (siege !== sieged) {
       sieged = siege
@@ -425,7 +438,8 @@ export const stage5 = {
 
   /** A match starts: everybody goes home. Open gates stay open. */
   close(): void {
-    if (!list && !tour) return
+    if (!list && !tour && !home) return
+    home = 0
     if (list) {
       list.close()
       list = null
@@ -446,7 +460,7 @@ export const stage5 = {
   },
 
   // ---- for the test hooks and tools/shots/stage5.cjs
-  open: openList,
+  open: (): boolean => openList(),
   visit,
   leave: (): void => tour?.leave(),
   info: () => ({

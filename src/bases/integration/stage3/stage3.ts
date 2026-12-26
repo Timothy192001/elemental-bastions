@@ -500,7 +500,7 @@ export class Stage3 {
       body: why[r.reason] ?? '',
       rows: [
         { label: 'Outer siege', value: clock(r.stage1Time) },
-        { label: 'Inside the walls', value: r.stage2Time ? clock(r.stage2Time) : 'Never breached' },
+        { label: 'Inside the walls', value: r.stage2Time ? clock(r.stage2Time) : 'Never' },
         { label: 'Destruction', value: `${Math.round(r.destroyed * 100)}%` },
         { label: 'Turrets down', value: String(r.turretsDestroyed) },
         { label: 'Your foes felled', value: String(this.kills) },

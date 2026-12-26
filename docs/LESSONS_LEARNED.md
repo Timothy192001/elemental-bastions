@@ -25,6 +25,8 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: a panel's `keydown` listener left on after closing blocks walking -> capture phase while open, removed on close; try WASD after closing.
 - 2026-12-25: a drag read from pointer events alone dies when the browser takes it for a gesture of its own (`pointercancel` within the stick's dead zone: nobody walks), and one release that never comes makes every later thumb a look -> follow the finger's touch events too, hold `touchmove` back, and let a new first finger drop the old ones (`src/bases/walker/controls.ts`, `tools/shots/base-touch.cjs` with `GRAB=1` / `LOST=1`).
 - 2026-12-25: the touch was only taken in if its pointer had come first; told the other way round, a cancelled pointer left nobody walking -> whichever event comes first makes the finger and the other joins it, ids are never compared with 0, and a `lostpointercapture` that bubbles up from a child is no release; test both orders (`src/bases/walker/controls.test.ts`, `ORDER=touch` in `tools/shots/base-touch.cjs`).
+- 2026-12-26: a feature that puts its own `<style>` in the page comes after `src/style.css`, so at equal weight it takes only the properties it names: the base menu's chosen tab kept dark letters on its dark background -> outweigh it (`body ...`) and set letters and background in one rule (`tests/phone-play-audit.vitest.ts`).
+- 2026-12-26: `white-space: nowrap` on a line whose words come from elsewhere ran the siege announcer off an upright phone and under the status card sideways -> let such a line wrap, and check its box at both phone sizes with the longest sentence (`tests/phone-play-audit.vitest.ts`).
 
 ## Speed
 
@@ -87,3 +89,6 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: a mode with no soldiers (`bots.cap` 0) divided by it, and every troop count of a duel was NaN -> check a divisor that comes from a mode's table.
 - 2026-12-25: a feature's `*.test.ts` that no script runs fails unseen -> name it in `package.json` or in a `tests/*.vitest.ts`.
 - Low-stick walking can freeze when inferred intent drops out before measured travel stops. Check world-space toe holds and arm travel below 0.5 m/s in both modes.
+- 2026-12-26: a soft card turned to the camera that reaches under the ground is cut off by it in a straight line, where it is thickest (the low mist lay across every field and yard as a brighter band) -> fade it by its height over the ground, as `eb-plume` and `eb-mist` do, and look at a still camera for ten seconds.
+- 2026-12-26: the walkable base opened in the same frame in which something else let go of it could not be built ("Maximum call stack size exceeded"): the features' listeners on `Scene.onBeforeRender` are untangled only in a frame outside -> leave one whole frame between closing a page over the city and opening the city (`stage5.ts` `home`).
+- 2026-12-26: the lab hooks change what they look at: `combatInfo()` turns Combat Depth on, and the pips and Surge button it brings look like faults of the HUD -> read `snapshot()` in an audit, and start a mode afresh before judging its page.

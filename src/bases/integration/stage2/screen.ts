@@ -143,12 +143,12 @@ export function createBaseScreen(host: BaseScreenHost): BaseScreen {
       place('army', 'Training Ground', 'Train soldiers for your army.', `${troopTotal(army.troops)} ready${waiting ? `, ${waiting} in training` : ''}`),
       place('blacksmith', 'Blacksmith', 'Forge weapons, gadgets and armor.', `Forges up to tier ${forgeTier(p)}`),
       place('arena', 'Arena', 'Duels and Free Training for Mastery XP.', `Hero level ${p.mastery.level}`),
-      place('war-gate', 'War Gate', 'Attack or defend for gold, essence and trophies. Until base sieges open, an attack is fought as Bastion Siege, a defense as Last Stand.', `${p.rating.rating} trophies, ${leagueFor(p.rating.rating).name}`),
+      place('war-gate', 'War Gate', 'Break into a rival base or hold your own walls, for gold, essence and trophies.', `${p.rating.rating} trophies, ${leagueFor(p.rating.rating).name}`),
     )]
   }
 
   function upgrades({ profile: p }: BaseView): Kid[] {
-    return [h('p', '', 'The vault, the Blacksmith and the Training Ground work at once. Walls and turrets will stand in the field when base sieges open.'),
+    return [h('p', '', 'Every upgrade works at once. Walls and turrets stand in the field when you defend your base.'),
       h('div', 'ebst-grid two', ...BUILDING_IDS.map((id) => {
       const level = p.levels[id]
       const cost = getUpgradeCost(id, level + 1)
@@ -194,7 +194,7 @@ export function createBaseScreen(host: BaseScreenHost): BaseScreen {
     const own = Object.keys(owner.gear)
     const fx = gearEffects(p, f)
     return [
-      h('p', '', `The hero's gear: ${effectText(fx.hero)}. The army's: ${effectText(fx.army)}. It counts in fights from your base (endurance once base sieges open).`),
+      h('p', '', `The hero's gear: ${effectText(fx.hero)}. The army's: ${effectText(fx.army)}. The hero's counts in fights from your base, but for endurance; the army's does not yet.`),
       h('section', 'ebst-group', h('h3', '', 'Carried'), h('div', 'ebst-grid', ...LOADOUT_PLACES.map((place) => {
         const now = worn[place]
         const others = own.filter((id) => id !== now && canEquip(owner, place, id))
