@@ -38,7 +38,8 @@ export class HeroTrails {
   private readonly was = new THREE.Vector3()
   /** the look at hand, shorter with Reduce motion (made when it changes) */
   private style: Style = STYLES.flame
-  private key = ''
+  private faction: FactionId | null = null
+  private calm = false
 
   constructor(scene: THREE.Object3D, look: Look) {
     this.ribbon = new RibbonMesh(scene, SMOOTH[look.tier])
@@ -54,9 +55,9 @@ export class HeroTrails {
     }
     const { limbs, trails, watch } = this
     if (!limbs) return
-    const key = `${faction}${look.calm ? '-calm' : ''}`
-    if (key !== this.key) {
-      this.key = key
+    if (faction !== this.faction || look.calm !== this.calm) {
+      this.faction = faction
+      this.calm = look.calm
       const own = STYLES[faction]
       this.style = look.calm ? { ...own, life: own.life * WATCH.calm.life } : own
     }
@@ -72,7 +73,9 @@ export class HeroTrails {
   private read(root: THREE.Object3D, { arms, legs }: Limbs): void {
     const { now } = this.trails
     for (let i = 0; i < 2; i++) {
-      const [elbow, wrist, knuckles] = arms[i]
+      const elbow = arms[i][0]
+      const wrist = arms[i][1]
+      const knuckles = arms[i][2]
       knuckles.updateWorldMatrix(true, false)
       _a.setFromMatrixPosition(elbow.matrixWorld)
       _b.setFromMatrixPosition(wrist.matrixWorld)
@@ -81,7 +84,8 @@ export class HeroTrails {
       // the forearm: its middle, and from there to the wrist
       _c.addVectors(_a, _b).multiplyScalar(0.5).toArray(now, (2 + i) * 6)
       _b.sub(_c).toArray(now, (2 + i) * 6 + 3)
-      const [ankle, ball] = legs[i]
+      const ankle = legs[i][0]
+      const ball = legs[i][1]
       ball.updateWorldMatrix(true, false)
       _a.setFromMatrixPosition(ankle.matrixWorld)
       _b.setFromMatrixPosition(ball.matrixWorld).lerp(_a, 0.4).toArray(now, (4 + i) * 6)

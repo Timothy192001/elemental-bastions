@@ -3,6 +3,7 @@
 import * as THREE from 'three'
 import { makeRng, toElement, type FactionId } from '../../bases/core/index.ts'
 import { teamHex, type TeamColors } from '../../game/palette.ts'
+import { SEEN_GLSL, pixelsPerMetre } from '../combat-hit-sparks-debris/legible.ts'
 import { FACTIONS, SHIELD, SPARK, SPARKS, type Grade } from './rules.ts'
 
 /** Whoever it is laid on; the shield goes with them. `y`: their feet. */
@@ -152,6 +153,8 @@ void main() {
 
 const SPARK_VERTEX = /* glsl */ `
 uniform float uTime;
+uniform float uPx; // pixels a metre is, seen from one metre off
+${SEEN_GLSL}
 attribute vec4 aFrom; // where, and when
 attribute vec4 aWay; // how fast, and seconds it lives
 attribute vec4 aAir; // fall, drag, half width, streak
@@ -179,6 +182,8 @@ void main() {
   float s = length(side);
   side = s > 1e-3 ? side / s : vec3(1.0, 0.0, 0.0);
   float w = aAir.z * (1.0 - 0.6 * vAge);
+  // (on a phone no thinner than can be seen)
+  w *= ebSeen(w * uPx / max(0.2, -head.z), ${SPARK.seen.toFixed(1)});
   vec3 p = mix(tail - along * w, head + along * w, position.y * 0.5 + 0.5) + side * position.x * w;
   gl_Position = projectionMatrix * vec4(p, 1.0);
 }`
@@ -197,13 +202,16 @@ void main() {
   gl_FragColor.a = a * 0.4;
 }`
 
-function material(name: string, vertexShader: string, fragmentShader: string, uTime: { value: number }): THREE.ShaderMaterial {
+function material(name: string, vertexShader: string, fragmentShader: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    name, vertexShader, fragmentShader, uniforms: { uTime }, side: THREE.DoubleSide,
+    name, vertexShader, fragmentShader, uniforms, side: THREE.DoubleSide,
     // light that is added, over a share of what is behind it: it reads at noon as well as at night
     transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   })
 }
+
+/** What the next shell is: kind, faction, 0-1 of its life, rings, brightness, the way it looks. */
+const ROW = new Float64Array(6)
 
 export class GuardLooks {
   readonly shells: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>
@@ -232,7 +240,7 @@ export class GuardLooks {
     shell.deleteAttribute('normal')
     shell.setAttribute('aWhat', (this.what = own(SLOTS, 4)))
     shell.setAttribute('aTint', (this.tint = own(SLOTS, 4)))
-    this.shells = new THREE.InstancedMesh(shell, material('elemental-guard-shell', SHELL_VERTEX, SHELL_FRAGMENT, this.time), SLOTS)
+    this.shells = new THREE.InstancedMesh(shell, material('elemental-guard-shell', SHELL_VERTEX, SHELL_FRAGMENT, { uTime: this.time }), SLOTS)
     this.shells.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     this.shells.count = 0
 
@@ -244,7 +252,11 @@ export class GuardLooks {
     quad.setAttribute('aAir', (this.air = own(SPARK.most, 4)))
     quad.setAttribute('aHue', (this.hue = own(SPARK.most, 3)))
     quad.instanceCount = 0
-    this.sparks = new THREE.Mesh(quad, material('elemental-guard-spark', SPARK_VERTEX, SPARK_FRAGMENT, this.time))
+    const uPx = { value: 600 }
+    this.sparks = new THREE.Mesh(quad, material('elemental-guard-spark', SPARK_VERTEX, SPARK_FRAGMENT, { uTime: this.time, uPx }))
+    this.sparks.onBeforeRender = (renderer, _scene, camera) => {
+      uPx.value = pixelsPerMetre(renderer, camera)
+    }
 
     for (const [m, name, order] of [[this.shells, 'elemental-guard-shell', 7], [this.sparks, 'elemental-guard-spark', 8]] as const) {
       m.name = name
@@ -280,6 +292,11 @@ export class GuardLooks {
     const c = this.colours[FACTIONS.indexOf(faction)]
     const { rnd } = this
     const now = this.time.value
+    // (written straight into the arrays: every fraction handed to a function may be put on the heap)
+    const from = this.from.array
+    const way = this.way.array
+    const air = this.air.array
+    const hue = this.hue.array
     for (let j = 0; j < n; j++) {
       const i = this.next
       this.next = (i + 1) % SPARK.most
@@ -289,15 +306,27 @@ export class GuardLooks {
       const cos = Math.cos(turn)
       const sin = Math.sin(turn)
       const life = k.life * (0.6 + 0.4 * rnd())
-      this.from.setXYZW(i, x, y, z, now)
-      this.way.setXYZW(i, (dx * cos + dz * sin) * v, k.speed * k.up * (rnd() * 1.6 - 0.4), (dz * cos - dx * sin) * v, life)
-      this.air.setXYZW(i, k.fall, k.drag, k.width * (0.7 + 0.6 * rnd()), k.streak)
-      this.hue.setXYZ(i, c.r, c.g, c.b)
+      const p = i * 4
+      from[p] = x
+      from[p + 1] = y
+      from[p + 2] = z
+      from[p + 3] = now
+      way[p] = (dx * cos + dz * sin) * v
+      way[p + 1] = k.speed * k.up * (rnd() * 1.6 - 0.4)
+      way[p + 2] = (dz * cos - dx * sin) * v
+      way[p + 3] = life
+      air[p] = k.fall
+      air[p + 1] = k.drag
+      air[p + 2] = k.width * (0.7 + 0.6 * rnd())
+      air[p + 3] = k.streak
+      hue[i * 3] = c.r
+      hue[i * 3 + 1] = c.g
+      hue[i * 3 + 2] = c.b
       this.out = Math.max(this.out, now + life)
     }
     this.made.sparks += n
     this.sparks.geometry.instanceCount = this.rows
-    for (const a of [this.from, this.way, this.air, this.hue]) a.needsUpdate = true
+    this.from.needsUpdate = this.way.needsUpdate = this.air.needsUpdate = this.hue.needsUpdate = true
   }
 
   /** Once a frame, before the rings are asked for. */
@@ -309,7 +338,15 @@ export class GuardLooks {
       s.age += dt
       const u = s.age / SHIELD.life[s.grade]
       if (u >= 1) s.on = false
-      else this.lay(0, s.faction, u, SHIELD.rings[s.grade], SHIELD.glow[s.grade], s.at, s.yaw)
+      else {
+        ROW[0] = 0
+        ROW[1] = s.faction
+        ROW[2] = u
+        ROW[3] = SHIELD.rings[s.grade]
+        ROW[4] = SHIELD.glow[s.grade]
+        ROW[5] = s.yaw
+        this.lay(s.at)
+      }
     }
     if (this.rows && this.time.value >= this.out) this.rows = this.next = this.sparks.geometry.instanceCount = 0
     // (the clock starts again whenever nothing is on, so it stays exact on a phone's card)
@@ -318,15 +355,22 @@ export class GuardLooks {
 
   /** The counter window round whoever stands open, for this frame; `left` 0-1 of it. */
   ring(faction: FactionId, at: Spot, left: number): void {
-    this.lay(RING, FACTIONS.indexOf(faction), Math.max(0, Math.min(1, left)), 0, 1.1, at, 0)
+    ROW[0] = RING
+    ROW[1] = FACTIONS.indexOf(faction)
+    ROW[2] = Math.max(0, Math.min(1, left))
+    ROW[3] = 0
+    ROW[4] = 1.1
+    ROW[5] = 0
+    this.lay(at)
   }
 
-  private lay(kind: number, faction: number, u: number, rings: number, glow: number, at: Spot, yaw: number): void {
+  /** One more shell, as `ROW` says, on whoever stands at `at`. */
+  private lay(at: Spot): void {
     const i = this.shells.count
     if (i >= SLOTS) return
     this.shells.count = i + 1
-    const c = Math.cos(yaw)
-    const s = Math.sin(yaw)
+    const c = Math.cos(ROW[5])
+    const s = Math.sin(ROW[5])
     const m = this.shells.instanceMatrix.array
     m.fill(0, i * 16, i * 16 + 16)
     m[i * 16] = m[i * 16 + 10] = c
@@ -336,9 +380,14 @@ export class GuardLooks {
     m[i * 16 + 12] = at.x
     m[i * 16 + 13] = at.y
     m[i * 16 + 14] = at.z
-    const hue = this.colours[faction]
-    this.what.setXYZW(i, kind, faction, u, rings)
-    this.tint.setXYZW(i, hue.r, hue.g, hue.b, glow)
+    const hue = this.colours[ROW[1]]
+    const what = this.what.array
+    const tint = this.tint.array
+    for (let k = 0; k < 4; k++) what[i * 4 + k] = ROW[k]
+    tint[i * 4] = hue.r
+    tint[i * 4 + 1] = hue.g
+    tint[i * 4 + 2] = hue.b
+    tint[i * 4 + 3] = ROW[4]
     this.shells.instanceMatrix.needsUpdate = this.what.needsUpdate = this.tint.needsUpdate = true
   }
 

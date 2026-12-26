@@ -46,7 +46,10 @@ export class Trails {
     const { rows, now } = this
     const had = this.count
     if (had) for (let t = 0; t < rows.length; t++) {
-      if (Math.hypot(now[t * 6] - rows[t][0], now[t * 6 + 1] - rows[t][1], now[t * 6 + 2] - rows[t][2]) > LEAP) {
+      const x = now[t * 6] - rows[t][0]
+      const y = now[t * 6 + 1] - rows[t][1]
+      const z = now[t * 6 + 2] - rows[t][2]
+      if (x * x + y * y + z * z > LEAP * LEAP) {
         this.count = 0
         break
       }
@@ -74,8 +77,12 @@ export class Trails {
       const { from } = TRACKS[t]
       let want = 0
       if (!fresh) {
-        if (strike > 0) want = strike * gate(Math.hypot(dx - bx, dy - by, dz - bz) / dt, from)
-        if (evade > 0) want = Math.max(want, evade * gate(Math.hypot(dx, dy, dz) / dt, from))
+        // (squares, not `Math.hypot`: that makes garbage at each call)
+        const x = dx - bx
+        const y = dy - by
+        const z = dz - bz
+        if (strike > 0) want = strike * gate(Math.sqrt(x * x + y * y + z * z) / dt, from)
+        if (evade > 0) want = Math.max(want, evade * gate(Math.sqrt(dx * dx + dy * dy + dz * dz) / dt, from))
       }
       for (let i = 0; i < 6; i++) r[i] = now[o + i]
       r[AGE] = 0
@@ -102,16 +109,18 @@ export class Trails {
       a = Math.max(0, a - 1)
       b = Math.min(this.count - 1, b + 1)
       if (a === b) continue
-      this.row(out, n++, t, a, 0, style, 0, true)
-      for (let i = a; i < b; i++) for (let s = 0; s < smooth; s++) this.row(out, n++, t, i, s / smooth, style, alpha, false)
-      this.row(out, n++, t, b - 1, 1, style, alpha, false)
-      this.row(out, n++, t, b - 1, 1, style, 0, true)
+      this.row(out, n++, t, a, 0, 1, style, 0, true)
+      for (let i = a; i < b; i++) for (let s = 0; s < smooth; s++) this.row(out, n++, t, i, s, smooth, style, alpha, false)
+      this.row(out, n++, t, b - 1, 1, 1, style, alpha, false)
+      this.row(out, n++, t, b - 1, 1, 1, style, 0, true)
     }
     return n
   }
 
-  /** The two vertices `f` of the way from place `i` to the next, on a smooth curve through its neighbours. */
-  private row(out: Strips, n: number, t: number, i: number, f: number, style: Style, alpha: number, shut: boolean): void {
+  /** The two vertices `s` parts of `of` on the way from place `i` to the next, on a smooth curve through its neighbours.
+   *  (Whole numbers: a fraction handed on may be put on the heap, some four hundred times a frame.) */
+  private row(out: Strips, n: number, t: number, i: number, s: number, of: number, style: Style, alpha: number, shut: boolean): void {
+    const f = s / of
     const r = this.rows[t]
     const { sheet, half, alpha: own } = TRACKS[t]
     const p1 = i * ROW
@@ -127,7 +136,10 @@ export class Trails {
       const side = e ? 1 : -1
       const v = n * 2 + e
       for (let c = 0; c < 3; c++) {
-        const [w, x, y, z] = [r[p0 + c], r[p1 + c], r[p2 + c], r[p3 + c]]
+        const w = r[p0 + c]
+        const x = r[p1 + c]
+        const y = r[p2 + c]
+        const z = r[p3 + c]
         const at = x + 0.5 * f * (y - w + f * (2 * w - 5 * x + 4 * y - z + f * (3 * (x - y) + z - w)))
         const h = r[p1 + 3 + c] + (r[p2 + 3 + c] - r[p1 + 3 + c]) * f
         // (a sheet narrows toward the hand's side: the elbow's end goes first)

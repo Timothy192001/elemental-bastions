@@ -17,6 +17,15 @@ Every piece falls at 9.81 m/s², is slowed by the air (so ash and leaves drift a
 really over: the drawn field and its slope in a match, the road or the ramparts in a raid. Fall and air are solved together, so
 it goes the same way at any frame rate. A piece that has come to rest lies there for a moment and shrinks away.
 
+## How a blow weighs
+
+- A hard blow throws more pieces, faster and up to half as big again as a tap does.
+- **Driven back.** One on one, whoever a hard blow drives over the ground scrapes dust off it along the way they slide, with a
+  little of the striker's element in it: at most nine scrapes a blow, none in the air, and none once they walk by themselves
+  again (`SKID`). Not with Reduce motion.
+- **Seen on a phone.** A chip 3 cm wide is a pixel or two there. The shader makes what would be too small on the page bigger, at
+  most 2.4 times and less the bigger it is already (`legible.ts`, `SEEN`); a large screen shows everything about as it is.
+
 ## What it costs
 
 - **One draw call while something flies, none otherwise.** All eight kinds are one 20-sided stone in one `InstancedMesh`,
@@ -24,14 +33,17 @@ it goes the same way at any frame rate. A piece that has come to rest lies there
 - 96 / 192 / 320 pieces at most on Low / Medium / High (6,400 triangles), in one array made up front. When it is full the
   oldest of a few give way. Fewer are thrown while frames run late or with a smaller Particles setting (`LOAD_SHED`), and half
   with Reduce motion.
+- About 400 bytes of garbage a frame while blows rain down (it was 3,200: fractions handed from function to function, and three
+  upload ranges made anew each frame). `tests/combat-impact-polish.vitest.ts` holds this, the trails, the guard, the counter ring
+  and the motion graph to 6,000 bytes a tick together.
 - No light is added. The scene's own sun and sky are read as uniforms. The mesh is in the scene from the match's intro on, so
   its one program is compiled then and not at the first blow.
 - Leaving the mode, the match or the raid takes the mesh out and frees geometry, material and buffers.
 
 ## Files
 
-`register.ts` the plugin · `rules.ts` numbers · `pool.ts` flight and bounce (pure) · `mesh.ts` the draw · `fights.ts` where a
-blow landed.
+`register.ts` the plugin · `rules.ts` numbers · `pool.ts` flight and bounce (pure) · `mesh.ts` the draw · `legible.ts` no smaller than can
+be seen · `fights.ts` where a blow landed, and who is driven back by it.
 
 ## Limits
 
@@ -47,7 +59,7 @@ blow landed.
 node --experimental-strip-types --disable-warning=ExperimentalWarning src/features/combat-hit-sparks-debris/combat-hit-sparks-debris.test.ts
 ```
 
-It is not in `npm test` yet: `package.json` is not this folder's to edit. In the built game, `npm run build` first:
+`npm test` runs it through `tests/combat-impact-polish.vitest.ts`. In the built game, `npm run build` first:
 
 ```bash
 FACTION=tide OUT=/tmp/debris node src/features/combat-hit-sparks-debris/lab/check.cjs

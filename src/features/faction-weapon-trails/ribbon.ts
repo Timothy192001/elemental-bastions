@@ -108,6 +108,8 @@ export class RibbonMesh {
   private strips: Strips
   private attributes: THREE.BufferAttribute[] = []
   private smooth: number
+  /** what goes to the card of each attribute: made once (three.js's own way makes one a frame each) */
+  private readonly ranges = [0, 1, 2].map(() => ({ start: 0, count: 0 }))
   /** drawn once already: its program is made in a quiet frame, not with the first blow */
   private seen = false
 
@@ -165,9 +167,13 @@ export class RibbonMesh {
     uniforms.uTime.value = (uniforms.uTime.value + dt) % 200
     uniforms.uStyle.value = style.look
     uniforms.uWind.value = style.wind
-    for (const a of this.attributes) {
-      a.clearUpdateRanges()
-      a.addUpdateRange(0, rows * 2 * a.itemSize)
+    for (let i = 0; i < this.attributes.length; i++) {
+      const a = this.attributes[i]
+      const range = this.ranges[i]
+      range.start = 0
+      range.count = rows * 2 * a.itemSize
+      a.updateRanges[0] = range
+      a.updateRanges.length = 1
       a.needsUpdate = true
     }
   }

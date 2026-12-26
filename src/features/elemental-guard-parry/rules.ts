@@ -49,6 +49,8 @@ export const SPARK = {
   count: [5, 20, 34],
   counter: 16,
   most: 128,
+  /** half as wide as this on the page a spark should be, to be seen on a phone (pixels) */
+  seen: 1.4,
   share: { low: 0.5, medium: 0.75, high: 1 } as Readonly<Record<Tier, number>>,
 } as const
 
@@ -76,6 +78,9 @@ export const COUNTER = {
 export function shotStagger(grade: Grade, stun: number, since: number): number {
   return grade === BLOCK || stun >= COUNTER.open || since < COUNTER.gap ? 0 : COUNTER.shot[grade]
 }
+
+/** While no guard is struck, no window is open and nothing shows, the match itself is looked at only this often (s). */
+export const IDLE = 0.25
 
 /** How often guards were struck in a match so far. `bot*`: the foe's own. */
 export interface Tally { struck: number; parried: number; botBlocks: number; botParries: number; auto: number }

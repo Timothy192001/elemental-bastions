@@ -7,6 +7,12 @@ import { getSettings } from '../../game/settings.ts'
 import { GuardLooks, type Spot } from './looks.ts'
 import { SHIELD, SPARK, sparksFor, type Grade, type Tier } from './rules.ts'
 
+function apart(a: { x: number; z: number }, b: { x: number; z: number }): number {
+  const x = a.x - b.x
+  const z = a.z - b.z
+  return Math.sqrt(x * x + z * z) || 1
+}
+
 export class Show {
   readonly looks: GuardLooks
   private readonly tier: Tier
@@ -25,7 +31,7 @@ export class Show {
 
   /** Whoever stands at `on` met a blow from `from`. */
   met(faction: FactionId, grade: Grade, on: Spot, from: { x: number; z: number }): void {
-    const far = Math.hypot(from.x - on.x, from.z - on.z) || 1
+    const far = apart(on, from)
     const dx = (from.x - on.x) / far
     const dz = (from.z - on.z) / far
     this.caught[grade]++
@@ -35,7 +41,7 @@ export class Show {
 
   /** A blow of `from`'s landed on whoever stands open at `on`. */
   counter(faction: FactionId, on: Spot, from: { x: number; z: number }): void {
-    const far = Math.hypot(on.x - from.x, on.z - from.z) || 1
+    const far = apart(on, from)
     const dx = (on.x - from.x) / far
     const dz = (on.z - from.z) / far
     this.counters++

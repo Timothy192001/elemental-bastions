@@ -6,15 +6,63 @@ import type { ElementId } from '../../game/elements.ts'
 import { surfaceAt } from '../../game/terrain.ts'
 import type { FeatureContext } from '../types.ts'
 import type { Ground } from './pool.ts'
-import { HIT, hardness } from './rules.ts'
+import { HIT, SKID, hardness } from './rules.ts'
 
 /** Told of a blow at (x, y, z), struck along (dx, dz), a unit vector, `hard` 0-1. */
 export type Land = (by: FactionId, x: number, y: number, z: number, dx: number, dz: number, hard: number, size: number) => void
 
+/** Told of somebody whom a blow drives over the ground at (x, y, z), going (dx, dz), a unit vector, at `speed` m/s. */
+export type Scrape = (by: FactionId, x: number, y: number, z: number, dx: number, dz: number, speed: number) => void
+
 export interface Fight {
   readonly ground: Ground
   /** False: this fight is over, or another one has begun. */
-  update(dt: number, land: Land): boolean
+  update(dt: number, land: Land, scrape: Scrape): boolean
+}
+
+interface Stands { y: number; stunT: number; downT: number; grounded: boolean }
+
+/** One fighter after a hard blow: are they driven back by it? */
+class Skid {
+  private left = 0
+  private age = 0
+  private count = 0
+  private gone = 0
+  private x = 0
+  private z = 0
+  private dx = 0
+  private dz = 1
+  private by: FactionId = 'stone'
+
+  struck(by: FactionId, x: number, z: number, dx: number, dz: number): void {
+    this.left = SKID.time
+    this.age = this.count = this.gone = 0
+    this.by = by
+    this.x = x
+    this.z = z
+    this.dx = dx
+    this.dz = dz
+  }
+
+  /** `dt` since the last look, and where they are now. */
+  look(dt: number, ctx: FeatureContext, side: Side, scrape: Scrape): void {
+    if (this.left <= 0) return
+    this.left -= dt
+    this.age += dt
+    const mx = side.x - this.x
+    const mz = side.z - this.z
+    this.x = side.x
+    this.z = side.z
+    const along = mx * this.dx + mz * this.dz
+    if (along < SKID.speed * dt || along > SKID.leap || this.count >= SKID.most) return
+    const u = ctx.hook<Stands | null>('unit', side.id)
+    if (!u?.grounded || (this.age > SKID.own && u.stunT <= 0 && u.downT < 0)) return
+    this.gone += along
+    if (this.count && this.gone < SKID.each) return
+    this.gone = 0
+    this.count++
+    scrape(this.by, side.x, surfaceAt(side.x, side.z) + u.y, side.z, this.dx, this.dz, along / dt)
+  }
 }
 
 interface Side { id: number; x: number; z: number; hp: number }
@@ -34,6 +82,9 @@ export class DuelFight implements Fight {
   private myHp: number
   private foeHp: number
   private wait = 0
+  private since = 0
+  private readonly mySkid = new Skid()
+  private readonly foeSkid = new Skid()
 
   private constructor(ctx: FeatureContext, me: Side, foe: Side) {
     this.ctx = ctx
@@ -51,29 +102,36 @@ export class DuelFight implements Fight {
     return d.active && d.player && d.foe ? new DuelFight(ctx, d.player, d.foe) : null
   }
 
-  update(dt: number, land: Land): boolean {
+  update(dt: number, land: Land, scrape: Scrape): boolean {
     const { ctx } = this
     if (!duelOn(ctx)) return false
-    if (ctx.paused || (this.wait -= dt) > 0) return true
+    if (ctx.paused) return true
+    this.since += dt
+    if ((this.wait -= dt) > 0) return true
     this.wait = HIT.every
+    const passed = this.since
+    this.since = 0
     const { active, player: me, foe } = ctx.hook<DuelInfo>('duelInfo')
     if (!active || me?.id !== this.me || foe?.id !== this.foe) return false
     const dealt = this.foeHp - foe.hp
     const taken = this.myHp - me.hp
     this.foeHp = foe.hp
     this.myHp = me.hp
-    if (dealt > HIT.duel) this.land(land, toFaction(ctx.element), me, foe, hardness(dealt, foe.maxHp))
-    if (taken > HIT.duel) this.land(land, this.theirs, foe, me, hardness(taken, ctx.player()?.maxHp ?? foe.maxHp))
+    this.foeSkid.look(passed, ctx, foe, scrape)
+    this.mySkid.look(passed, ctx, me, scrape)
+    if (dealt > HIT.duel) this.land(land, toFaction(ctx.element), me, foe, hardness(dealt, foe.maxHp), this.foeSkid)
+    if (taken > HIT.duel) this.land(land, this.theirs, foe, me, hardness(taken, ctx.player()?.maxHp ?? foe.maxHp), this.mySkid)
     return true
   }
 
-  private land(land: Land, by: FactionId, from: Side, on: Side, hard: number): void {
+  private land(land: Land, by: FactionId, from: Side, on: Side, hard: number, skid: Skid): void {
     const far = Math.hypot(on.x - from.x, on.z - from.z) || 1
     const dx = (on.x - from.x) / far
     const dz = (on.z - from.z) / far
     const up = this.ctx.hook<{ y: number } | null>('unit', on.id)?.y ?? 0
     const x = on.x - dx * HIT.skin
     const z = on.z - dz * HIT.skin
+    if (hard >= SKID.hard) skid.struck(by, on.x, on.z, dx, dz)
     land(by, x, surfaceAt(x, z) + up + HIT.chest, z, dx, dz, hard, 1)
   }
 }

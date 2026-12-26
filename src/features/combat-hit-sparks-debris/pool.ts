@@ -1,7 +1,7 @@
 // The pieces in flight (pure: no three.js). One flat array made up front; nothing is allocated when a blow lands or in a
 // frame. Each piece falls, is held back by the air and bounces off the ground it is really over.
 import { makeRng, type FactionId } from '../../bases/core/index.ts'
-import { BLOWS, DROP, GRAVITY, ICE, KINDS, pieces, type Kind } from './rules.ts'
+import { BLOWS, DROP, DUST, GRAVITY, HIT, ICE, KINDS, SCRAPES, pieces, type Kind } from './rules.ts'
 
 /** The ground's height there, for something at height `at` (the ramparts have a floor above another). */
 export type Ground = (x: number, z: number, at: number) => number
@@ -30,6 +30,7 @@ export class DebrisPool {
   private readonly ground: Ground
   private readonly rnd: () => number
   private turn = 0
+  private readonly plane = new Float64Array(3)
 
   constructor(max: number, ground: Ground, seed = 1) {
     this.max = max
@@ -53,22 +54,20 @@ export class DebrisPool {
       this.turn = (this.turn + 7) % this.max
       const o = this.turn * ROW
       const gone = data[o + F.AGE] / data[o + F.LIFE]
-      if (gone > most) [best, most] = [o, gone]
+      if (gone > most) {
+        best = o
+        most = gone
+      }
     }
     return best
   }
 
   /** A blow of `faction` at (x, y, z), struck along (dx, dz), a unit vector. `hard`, `share`: 0-1. */
   burst(faction: FactionId, x: number, y: number, z: number, dx: number, dz: number, hard: number, share = 1, size = 1): void {
-    const h = this.ground(x, z, y)
-    let sx = this.ground(x + 1, z, y) - h
-    let sz = this.ground(x, z + 1, y) - h
-    if (Math.abs(sx) > STEEP) sx = 0
-    if (Math.abs(sz) > STEEP) sz = 0
-    const c = h - sx * x - sz * z
+    this.under(x, y, z)
     const way = Math.atan2(dx, dz)
-    const { data } = this
     const force = 0.75 + 0.35 * hard
+    const big = size * (HIT.big[0] + (HIT.big[1] - HIT.big[0]) * hard)
     for (const [kind, count] of BLOWS[faction]) {
       const k = KINDS[kind]
       for (let n = pieces(count, hard, share); n > 0; n--) {
@@ -78,12 +77,41 @@ export class DebrisPool {
         const up = this.between(k.steep)
         const v = this.between(k.speed) * force
         const flat = Math.cos(up) * v
-        this.set(o, k, kind, x + (this.rnd() - 0.5) * 0.24, y + (this.rnd() - 0.5) * 0.4, z + (this.rnd() - 0.5) * 0.24, Math.sin(yaw) * flat, Math.sin(up) * v, Math.cos(yaw) * flat, this.between(k.size) * size)
-        data[o + F.C] = c
-        data[o + F.SX] = sx
-        data[o + F.SZ] = sz
+        this.set(o, k, kind, x + (this.rnd() - 0.5) * 0.24, y + (this.rnd() - 0.5) * 0.4, z + (this.rnd() - 0.5) * 0.24, Math.sin(yaw) * flat, Math.sin(up) * v, Math.cos(yaw) * flat, this.between(k.size) * big)
+        this.lay(o)
       }
     }
+  }
+
+  /** Somebody driven back by a blow of `faction` scrapes over the ground at (x, y, z), going (dx, dz), a unit vector, at
+   *  `speed` m/s: a puff of dust that is dragged along a little, and one piece of the element. */
+  scrape(faction: FactionId, x: number, y: number, z: number, dx: number, dz: number, speed: number): void {
+    this.under(x, y, z)
+    for (let n = 0; n < 2; n++) {
+      const kind = n ? SCRAPES[faction] : DUST
+      const k = KINDS[kind]
+      const o = this.row()
+      const side = (this.rnd() - 0.5) * (n ? 3 : 0.9)
+      const along = speed * (n ? 0.55 : 0.3) * (0.7 + 0.6 * this.rnd())
+      this.set(o, k, kind, x + (this.rnd() - 0.5) * 0.3, y + (n ? 0.06 : 0.12), z + (this.rnd() - 0.5) * 0.3, dx * along + dz * side, n ? 1.2 + 1.6 * this.rnd() : 0.35, dz * along - dx * side, this.between(k.size))
+      this.lay(o)
+    }
+  }
+
+  /** The ground under what is thrown next, as a plane. */
+  private under(x: number, y: number, z: number): void {
+    const h = this.ground(x, z, y)
+    let sx = this.ground(x + 1, z, y) - h
+    let sz = this.ground(x, z + 1, y) - h
+    if (Math.abs(sx) > STEEP) sx = 0
+    if (Math.abs(sz) > STEEP) sz = 0
+    this.plane[0] = h - sx * x - sz * z
+    this.plane[1] = sx
+    this.plane[2] = sz
+  }
+
+  private lay(o: number): void {
+    for (let i = 0; i < 3; i++) this.data[o + F.C + i] = this.plane[i]
   }
 
   private set(o: number, k: Kind, kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number): void {
@@ -178,7 +206,7 @@ export class DebrisPool {
     const h = this.floor(o)
     if (d[o + F.Y] >= h) return
     d[o + F.Y] = h
-    const len = Math.hypot(sx, 1, sz)
+    const len = Math.sqrt(sx * sx + 1 + sz * sz)
     const nx = -sx / len
     const ny = 1 / len
     const nz = -sz / len

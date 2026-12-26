@@ -2,8 +2,9 @@
 // flies). What it is a piece of is told per instance; the shader pulls the stone into a crystal, a leaf or a puff of dust.
 // It is lit by the scene's own sun and sky, read as uniforms, so it changes no light and no other material's program.
 import * as THREE from 'three'
+import { SEEN_GLSL, pixelsPerMetre } from './legible.ts'
 import { F, ROW, sizeNow, type DebrisPool } from './pool.ts'
-import { ASH, DROP, DUST, ICE, KINDS, LEAF, ROCK, SPARK, STREAK } from './rules.ts'
+import { ASH, DROP, DUST, ICE, KINDS, LEAF, ROCK, SEEN, SPARK, STREAK } from './rules.ts'
 
 const VERTEX = /* glsl */ `
 attribute vec4 aTint; // colour, and how much it covers what is behind it (0: light only)
@@ -14,6 +15,8 @@ varying vec3 vAt;
 varying vec3 vRound;
 varying vec3 vOn;
 varying vec2 vPuff; // its half width, and how high over the ground
+uniform float uPx; // pixels a metre is, seen from one metre off
+${SEEN_GLSL}
 void main() {
   vec3 p = position;
   vOn = p;
@@ -24,6 +27,10 @@ void main() {
     p.y += abs(p.z) * 2.2 - p.x * p.x * 1.4;
   }
   mat4 m = modelMatrix * instanceMatrix;
+  // no smaller than can be seen on a phone; what flies as a streak only gets wider, and a puff is large enough
+  float px = uPx / max(0.2, -(viewMatrix * m[3]).z);
+  if (kind == ${SPARK}.0 || kind == ${STREAK}.0) p.xz *= ebSeen(length(m[0].xyz) * px, ${SEEN.thread.toFixed(1)});
+  else if (kind != ${DUST}.0) p *= ebSeen(max(length(m[0].xyz), max(length(m[1].xyz), length(m[2].xyz))) * px, kind == ${DROP}.0 ? ${SEEN.drop.toFixed(1)} : kind == ${ASH}.0 ? ${SEEN.flake.toFixed(1)} : ${SEEN.chip.toFixed(1)});
   vec4 w = m * vec4(p, 1.0);
   vec4 v = viewMatrix * w;
   vAt = v.xyz;
@@ -92,9 +99,9 @@ function lampsOf(scene: THREE.Object3D): Lamps {
   return found
 }
 
-/** r, g, b by a piece's own chance: stone, and leaves from green to rust. */
-const ROCKS = [[0.24, 0.215, 0.185], [0.16, 0.15, 0.145], [0.3, 0.245, 0.18]] as const
-const LEAVES = [[0.2, 0.36, 0.07], [0.42, 0.44, 0.08], [0.62, 0.34, 0.05], [0.5, 0.14, 0.04]] as const
+/** r, g, b by a piece's own chance: stone (dark ones read against their dust and a pale robe, the freshly split one against the ground), and leaves from green to rust. */
+const ROCKS = [[0.105, 0.09, 0.078], [0.17, 0.15, 0.135], [0.62, 0.53, 0.4]] as const
+const LEAVES = [[0.28, 0.48, 0.1], [0.56, 0.58, 0.12], [0.78, 0.44, 0.08], [0.64, 0.2, 0.06]] as const
 
 export class DebrisMesh {
   readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>
@@ -102,6 +109,8 @@ export class DebrisMesh {
   private readonly tint: THREE.InstancedBufferAttribute
   private readonly look: THREE.InstancedBufferAttribute
   private readonly lamps: Lamps
+  /** what goes to the card of each of the three: made once (three.js's own way makes one a frame each) */
+  private readonly ranges = [0, 1, 2].map(() => ({ start: 0, count: 0 }))
 
   constructor(pool: DebrisPool, scene: THREE.Object3D) {
     this.pool = pool
@@ -113,7 +122,7 @@ export class DebrisMesh {
     g.setAttribute('aLook', (this.look = own()))
     const material = new THREE.ShaderMaterial({
       name: 'combat-hit-debris', vertexShader: VERTEX, fragmentShader: FRAGMENT,
-      uniforms: { uSun: { value: new THREE.Color() }, uSunWay: { value: new THREE.Vector3(0, 1, 0) }, uSky: { value: new THREE.Color() }, uEarth: { value: new THREE.Color() } },
+      uniforms: { uSun: { value: new THREE.Color() }, uSunWay: { value: new THREE.Vector3(0, 1, 0) }, uSky: { value: new THREE.Color() }, uEarth: { value: new THREE.Color() }, uPx: { value: 600 } },
       // solid pieces cover, sparks only add their light: both in one draw
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     })
@@ -125,6 +134,9 @@ export class DebrisMesh {
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = 1
     this.mesh.matrixAutoUpdate = false
+    this.mesh.onBeforeRender = (renderer, _scene, camera) => {
+      material.uniforms.uPx.value = pixelsPerMetre(renderer, camera)
+    }
     this.lamps = lampsOf(scene)
     scene.add(this.mesh)
   }
@@ -155,72 +167,75 @@ export class DebrisMesh {
     if (!n) return
     this.light()
     for (let i = 0; i < n; i++) this.write(i)
-    this.send(mesh.instanceMatrix)
-    this.send(this.tint)
-    this.send(this.look)
+    this.send(mesh.instanceMatrix, 0)
+    this.send(this.tint, 1)
+    this.send(this.look, 2)
   }
 
   /** Only the rows in use go to the card. */
-  private send(a: THREE.InstancedBufferAttribute): void {
-    a.clearUpdateRanges()
-    a.addUpdateRange(0, this.pool.live * a.itemSize)
+  private send(a: THREE.InstancedBufferAttribute, which: number): void {
+    const range = this.ranges[which]
+    range.start = 0
+    range.count = this.pool.live * a.itemSize
+    a.updateRanges[0] = range
+    a.updateRanges.length = 1
     a.needsUpdate = true
   }
 
+  // (Every number of a piece is read from the pool or left in `M` and `S`, never handed on: a fraction given to another
+  // function may be put on the heap, and with a full pool that was 3 kB a frame.)
   private write(i: number): void {
     const d = this.pool.data
     const o = i * ROW
     const kind = d[o + F.KIND]
     const k = KINDS[kind]
-    const age = d[o + F.AGE]
-    const life = d[o + F.LIFE]
-    const t = age / life
-    const lies = d[o + F.LIES] === 1
     const size = d[o + F.SIZE]
-    let x = size * k.shape[0]
-    let y = size * k.shape[1]
-    let z = size * k.shape[2]
-    if (kind === DUST) x = y = z = size * (1 + 1.9 * (1 - (1 - t) * (1 - t)))
-    else if (kind !== STREAK) {
-      const s = sizeNow(kind, age, life)
-      x *= s
-      y *= s
-      z *= s
-    }
-    const speed = Math.hypot(d[o + F.VX], d[o + F.VY], d[o + F.VZ])
+    let s = size
+    if (kind === DUST) {
+      const left = 1 - d[o + F.AGE] / d[o + F.LIFE]
+      s *= 1 + 1.9 * (1 - left * left)
+    } else if (kind !== STREAK) s *= sizeNow(kind, d[o + F.AGE], d[o + F.LIFE])
+    S[0] = s * (kind === DUST ? 1 : k.shape[0])
+    S[1] = s * (kind === DUST ? 1 : k.shape[1])
+    S[2] = s * (kind === DUST ? 1 : k.shape[2])
+    const vx = d[o + F.VX]
+    const vy = d[o + F.VY]
+    const vz = d[o + F.VZ]
+    const speed = Math.sqrt(vx * vx + vy * vy + vz * vz)
     if (k.trail && speed > 0.05) {
-      y += speed * k.trail
-      this.along(i, o, speed, x, y, z)
-    } else if (lies && (kind === DROP || kind === ASH || kind === LEAF)) {
-      // flat on the ground (a drop has become a splash)
-      if (kind === DROP) {
-        x *= 2.6
-        y *= 0.2
-        z *= 2.6
+      S[1] += speed * k.trail
+      this.along(o)
+    } else {
+      const flat = d[o + F.LIES] === 1 && (kind === DROP || kind === ASH || kind === LEAF)
+      if (flat && kind === DROP) {
+        // (flat on the ground, a drop has become a splash)
+        S[0] *= 2.6
+        S[1] *= 0.2
+        S[2] *= 2.6
       }
-      this.turned(i, o, 0, 1, 0, d[o + F.ANGLE], x, y, z)
-    } else this.turned(i, o, d[o + F.AX], d[o + F.AY], d[o + F.AZ], d[o + F.ANGLE], x, y, z)
-    this.colour(i, o, kind, t)
-  }
-
-  private place(i: number, o: number, m: ArrayLike<number>, x: number, y: number, z: number): void {
-    const d = this.pool.data
+      this.turned(o, flat)
+    }
     const e = this.mesh.instanceMatrix.array
     const p = i * 16
     for (let c = 0; c < 3; c++) {
-      e[p + c] = m[c] * x
-      e[p + 4 + c] = m[3 + c] * y
-      e[p + 8 + c] = m[6 + c] * z
+      e[p + c] = M[c] * S[0]
+      e[p + 4 + c] = M[3 + c] * S[1]
+      e[p + 8 + c] = M[6 + c] * S[2]
       e[p + 12 + c] = d[o + c]
     }
     e[p + 3] = e[p + 7] = e[p + 11] = 0
     e[p + 15] = 1
+    this.colour(i, o, kind)
   }
 
-  /** Turned by `a` about a unit axis. */
-  private turned(i: number, o: number, ax: number, ay: number, az: number, a: number, x: number, y: number, z: number): void {
-    const s = Math.sin(a)
-    const c = Math.cos(a)
+  /** `M`: turned about its own axis, or, lying `flat`, about the upright. */
+  private turned(o: number, flat: boolean): void {
+    const d = this.pool.data
+    const ax = flat ? 0 : d[o + F.AX]
+    const ay = flat ? 1 : d[o + F.AY]
+    const az = flat ? 0 : d[o + F.AZ]
+    const s = Math.sin(d[o + F.ANGLE])
+    const c = Math.cos(d[o + F.ANGLE])
     const r = 1 - c
     M[0] = r * ax * ax + c
     M[1] = r * ax * ay + s * az
@@ -231,17 +246,20 @@ export class DebrisMesh {
     M[6] = r * ax * az + s * ay
     M[7] = r * ay * az - s * ax
     M[8] = r * az * az + c
-    this.place(i, o, M, x, y, z)
   }
 
-  /** Its long side along the way it flies. */
-  private along(i: number, o: number, speed: number, x: number, y: number, z: number): void {
+  /** `M`: its long side along the way it flies. */
+  private along(o: number): void {
     const d = this.pool.data
-    const ux = d[o + F.VX] / speed
-    const uy = d[o + F.VY] / speed
-    const uz = d[o + F.VZ] / speed
+    let ux = d[o + F.VX]
+    let uy = d[o + F.VY]
+    let uz = d[o + F.VZ]
+    const speed = Math.sqrt(ux * ux + uy * uy + uz * uz)
+    ux /= speed
+    uy /= speed
+    uz /= speed
     // (any side will do for something as thin: across, or north for one that falls straight down)
-    const flat = Math.hypot(ux, uz)
+    const flat = Math.sqrt(ux * ux + uz * uz)
     const sx = flat > 1e-3 ? uz / flat : 1
     const sz = flat > 1e-3 ? -ux / flat : 0
     M[0] = sx
@@ -253,11 +271,11 @@ export class DebrisMesh {
     M[6] = -uy * sz
     M[7] = ux * sz - uz * sx
     M[8] = uy * sx
-    this.place(i, o, M, x, y, z)
   }
 
-  private colour(i: number, o: number, kind: number, t: number): void {
+  private colour(i: number, o: number, kind: number): void {
     const d = this.pool.data
+    const t = d[o + F.AGE] / d[o + F.LIFE]
     const chance = d[o + F.SEED]
     let r = 1
     let g = 1
@@ -265,11 +283,11 @@ export class DebrisMesh {
     let cover = 1
     let alpha = 1
     if (kind === SPARK) {
-      // white-hot, then orange, then a dull red
-      const hot = Math.max(0, 1 - t * 3.2)
+      // white-hot for a moment, then orange (white is lost on a pale robe), then a dull red
+      const hot = Math.max(0, 1 - t * 9)
       const warm = Math.max(0, 1 - t)
       r = 0.4 + 4.5 * warm + 2.5 * hot
-      g = 0.03 + 1.5 * warm * warm + 4.4 * hot
+      g = 0.03 + 1.2 * warm * warm + 4.4 * hot
       b = 0.01 + 0.15 * warm * warm + 3.2 * hot
       cover = 0
       alpha = 1 - t * t
@@ -329,4 +347,6 @@ export class DebrisMesh {
   }
 }
 
+/** a piece's turn, and its three half sides, while it is written */
 const M = new Float32Array(9)
+const S = new Float32Array(3)

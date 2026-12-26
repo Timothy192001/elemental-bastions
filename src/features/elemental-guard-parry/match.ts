@@ -6,7 +6,7 @@ import type { ElementId } from '../../game/elements.ts'
 import { surfaceAt } from '../../game/terrain.ts'
 import type { FeatureContext } from '../types.ts'
 import type { Show } from './show.ts'
-import { BLOCK, COUNTER, metIn, shotStagger, type Grade, type Met, type Tally } from './rules.ts'
+import { BLOCK, COUNTER, IDLE, metIn, shotStagger, type Grade, type Met, type Tally } from './rules.ts'
 
 interface Side { id: number; x: number; z: number; hp: number; alive: boolean }
 interface DuelInfo { active: boolean; phase?: string; player?: Side; foe?: Side }
@@ -31,6 +31,9 @@ export class MatchGuards {
   private window = 0
   private left = 0
   private sinceGiven = 99
+  private idle = 0
+  /** the match was looked at in the frame before this one */
+  private near = false
 
   private constructor(ctx: FeatureContext, show: Show, me: Side, foe: Side) {
     this.ctx = ctx
@@ -54,19 +57,26 @@ export class MatchGuards {
     const { ctx, show } = this
     if (!matchOn(ctx)) return false
     if (ctx.paused) return true
+    show.looks.step(dt)
+    this.sinceGiven += dt
+    const struck = this.struck()
+    const auto = this.auto()
+    const quiet = struck === this.was.struck && auto === this.was.auto && this.window <= 0 && !show.looks.live
+    // (the match's own report is a dozen numbers made anew at each look: only for somebody to see)
+    const near = this.near
+    this.near = !quiet
+    if (quiet && (this.idle += dt) < IDLE) return true
+    this.idle = 0
     const d = ctx.hook<DuelInfo>('duelInfo')
     const { player: me, foe } = d
     if (!d.active || me?.id !== this.me.id || foe?.id !== this.foe.id) return false
-    show.looks.step(dt)
-    this.sinceGiven += dt
-    const dealt = this.foe.hp - foe.hp
+    // (what they lost while nobody looked was no answer to this parry)
+    const dealt = near ? this.foe.hp - foe.hp : 0
     Object.assign(this.me, me)
     Object.assign(this.foe, foe)
     this.stand(this.mySpot, me)
     this.stand(this.foeSpot, foe)
 
-    const struck = this.struck()
-    const auto = this.auto()
     if (struck !== this.was.struck || auto !== this.was.auto) {
       const met = this.look(struck, auto)
       // (nothing is given before the count, between two rounds or to somebody who has fallen)
