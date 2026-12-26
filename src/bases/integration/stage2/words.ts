@@ -57,16 +57,16 @@ const BONUS_TEXT: Readonly<Record<BonusId, string>> = {
   baseDefense: 'base defense', income: 'gold and essence from sieges',
 }
 
-/** The bonuses today's fights use (rules.ts `heroEdge`, and a siege's pay). The rest is ready for the base sieges. */
+/** The bonuses the fights use (rules.ts `heroEdge`, and a siege's pay). No fight reads the rest yet, base sieges neither. */
 export const LIVE_BONUSES: readonly BonusId[] = ['heroDamage', 'heroHealth', 'healing', 'income']
 
-/** What a skill adds, and whether that waits for the base sieges. */
+/** What a skill adds, and whether no fight uses it yet. */
 export function bonusText(node: SkillNode): string {
   const ids = (Object.keys(BONUS_CAPS) as BonusId[]).filter((id) => node.bonuses?.[id])
   const text = ids.map((id) => `+${node.bonuses![id]}% ${BONUS_TEXT[id]}`)
   const waits = !ids.some((id) => LIVE_BONUSES.includes(id))
   if (node.tactic) text.unshift('A squad order')
-  return text.length ? `${text.join(', ')}${waits ? ', from the first base sieges on' : ''}.` : ''
+  return text.length ? `${text.join(', ')}${waits ? ', not used in battle yet' : ''}.` : ''
 }
 
 export const effectText = (e: Readonly<StatBlock>): string =>

@@ -352,6 +352,7 @@ export function makeMotes(u: AirUniforms, count: number, seed: number): THREE.Me
     varying vec2 vP;
     varying float vMist;
     varying float vLevel;
+    varying float vHigh;
     varying vec3 vSalt;
     void main() {
       const vec3 box = vec3(${MOTE_BOX.x.toFixed(1)}, ${MOTE_BOX.y.toFixed(1)}, ${MOTE_BOX.z.toFixed(1)});
@@ -378,6 +379,8 @@ export function makeMotes(u: AirUniforms, count: number, seed: number): THREE.Me
       float d = length(mv.xyz);
       float size = mix(uMoteK.z * (0.55 + aSalt.w * 0.9), 3.4 + aSalt.w * 2.6, vMist);
       float ribbon = uClimate.z * step(0.86, aSalt.y) * (1.0 - vMist);
+      // how far over the ground this corner of a bank of mist is (it reaches further down than it hangs high)
+      vHigh = mix(9.0, p.y - uFloor + position.y * size * 0.34 * viewMatrix[1][1], vMist);
       mv.xy += position.xy * mix(vec2(size, size * mix(1.0, 0.34, vMist)), vec2(2.7, 0.32), ribbon);
       float twinkle = 0.55 + 0.45 * sin(uTime * (1.4 + aSalt.y * 2.6) + aSalt.z * 40.0);
       vLevel = edge * mix(twinkle * smoothstep(0.7 + 2.3 * ribbon, 1.8 + 5.2 * ribbon, d), 0.15 * smoothstep(3.0, 9.0, d), vMist);
@@ -393,6 +396,7 @@ export function makeMotes(u: AirUniforms, count: number, seed: number): THREE.Me
     varying vec2 vP;
     varying float vMist;
     varying float vLevel;
+    varying float vHigh;
     varying vec3 vSalt;
     void main() {
       float r = length(vP);
@@ -400,6 +404,8 @@ export function makeMotes(u: AirUniforms, count: number, seed: number): THREE.Me
       if (vMist > 0.5) {
         float n = texture2D(uNoise, vP * vec2(0.22, 0.12) + vSalt.xy + uTime * 0.012).r;
         float a = (1.0 - smoothstep(0.1, 1.0, r)) * smoothstep(0.25, 0.75, n);
+        // gone before the ground cuts it: else a straight line lies across the field
+        a *= smoothstep(0.05, 0.95, vHigh);
         paint(mix(uFog, uMote * light, 0.35), a * vLevel * min(1.0, uMoteK.x * 1.6), 0.0);
         return;
       }

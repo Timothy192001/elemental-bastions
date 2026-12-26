@@ -119,12 +119,9 @@ const CSS = `
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #bfb093;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .ebbc-stat dd {
-  margin: 0;
+  margin: auto 0 0;
   font-size: 17px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;

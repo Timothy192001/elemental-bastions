@@ -228,3 +228,6 @@ export function arenaParts(a: ArenaDef, rand: () => number): ArenaPart[] {
   }
   return out
 }
+
+/** What a core says of itself over its stone (its name and its shaft of light): what they are called in the scene. */
+export const CORE_SIGN = 'core-sign'

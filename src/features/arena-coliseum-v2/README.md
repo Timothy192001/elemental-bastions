@@ -12,6 +12,9 @@ coliseum. `registry.ts` finds it by `register.ts`. No page elements, no buttons,
 - **Dust and light.** Thin streaks of dust run before the wind close over the ground (not on Low), low drifts lie along the
   foot of the seats, and 24 fires light the stone and the dust round them. A knockout stirs up the dust and makes the fires flare.
 
+- **No Heartstone sign.** The field's core keeps its stone here (it is solid), but not its name nor its shaft of light, which hung
+  between the two fighters (`CORE_SIGN` in `src/game/arena.ts`). Last Stand has them as before.
+
 ## With `arena-crowd-atmosphere`
 
 That feature's people stay on the lower rows: our steps are laid out from its `STAND` and `layBays`, so there is stone under

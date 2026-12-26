@@ -1,6 +1,7 @@
 // The arena's court (1v1, 2v2 and 3v3) inside a stone coliseum: seats in tiers, gates and an arcade, the four factions'
 // banners, an upper tier of people who go wild over a knockout, dust along the ground and firelight. See README.md.
 import type * as THREE from 'three'
+import { CORE_SIGN } from '../../game/arena.ts'
 import { currentMap } from '../../game/maps.ts'
 import { ruinAt } from '../../game/ruins.ts'
 import { getSettings } from '../../game/settings.ts'
@@ -31,6 +32,7 @@ class Coliseum {
   private readonly banners: Banners
   private readonly air: Air
   private timber: THREE.Object3D | null = null
+  private readonly signs: readonly THREE.Object3D[]
   private wait = 0
   private t = 0
   private readonly calm: boolean
@@ -48,6 +50,10 @@ class Coliseum {
     this.banners = new Banners(hangBanners(bays), this.feeling)
     this.air = new Air(airGeometry(surfaceAt, DRIFTS.high, firePlaces(l)), this.fires)
     for (const { mesh } of [this.bowl, this.watchers, this.banners, this.air]) ctx.scene.add(mesh)
+    // Nobody holds a Heartstone here: its name hung in letters a metre high between the two fighters, and its light stood
+    // through the picture. The stone stays, for it is solid. (By layer: the game sets the light's `visible` every frame.)
+    this.signs = ctx.scene.getObjectsByProperty('name', CORE_SIGN)
+    for (const o of this.signs) o.layers.disableAll()
   }
 
   update(ctx: FeatureContext, dt: number): void {
@@ -80,6 +86,7 @@ class Coliseum {
 
   dispose(): void {
     if (this.timber) this.timber.visible = true
+    for (const o of this.signs) o.layers.set(0)
     for (const part of [this.bowl, this.watchers, this.banners, this.air]) part.dispose()
   }
 }

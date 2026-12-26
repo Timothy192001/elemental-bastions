@@ -751,8 +751,8 @@ body[data-state='menu'] .ebs-settings-button {
   white-space: nowrap;
 }
 #ebf-call[hidden] { display: none; }
-/* on a phone the bending buttons have the right side: the line stays left of Block */
-body.eb-phone.ebe-open #ebf-call { left: 0; right: auto; width: calc(100% - 350px * var(--eb-hud, 1)); padding: 0 12px; box-sizing: border-box; text-align: center; transform: none; }
+/* on a phone the move buttons have the right side: the line stays left of Block, and a long one takes a second row */
+body.eb-phone.ebe-open #ebf-call { left: 0; right: auto; width: calc(100% - 350px * var(--eb-hud, 1)); padding: 0 12px; box-sizing: border-box; text-align: center; transform: none; white-space: normal; text-wrap: balance; }
 #ebf-call span { display: inline-block; animation: ebf-call-in 0.35s ease-out both; }
 @keyframes ebf-call-in {
   from { opacity: 0; transform: translateY(8px); }
@@ -874,6 +874,13 @@ body.eb-siege #ebf-call { top: 25%; font-size: clamp(16px, 3.2vh, 24px); }
 body.eb-siege.eb-phone #ebx-brief { display: none !important; }
 body.eb-siege.eb-phone.ebe-open #ebf-call { left: calc(258px + env(safe-area-inset-left)); width: calc(100% - 510px - env(safe-area-inset-left) - env(safe-area-inset-right)); top: calc(48px + env(safe-area-inset-top)); padding: 0; font-size: 15px; line-height: 1.25; }
 
+/* a phone: the thin line of a punch's breath lies right under the stamina, not over the moves (a duel has its own places) */
+body.eb-phone.ebe-ontouch #eb-tac-stamina {
+  box-sizing: border-box; height: 5px !important; width: auto !important; max-width: 180px; margin-inline: auto; transform: none !important;
+  left: calc(env(safe-area-inset-left) + 130px) !important; right: calc(max(4px, env(safe-area-inset-right)) + 326 * var(--ebe-u, 1px)) !important;
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) - 7px) !important;
+}
+
 /* Bastion metalwork. Keep the bevels inside the existing controls and hit areas. */
 :root {
   --hud-edge: #b9935f;
@@ -992,7 +999,8 @@ body:not(.eb-bend) #pad button:active { background: #65421b; }
 }
 #ebf-pause .ebf-actions .ebf-primary, .ebct-root .ebct-top button[aria-pressed=true],
 .ebct-root .ebct-builder :is(button[aria-pressed=true], [data-do=place]),
-.ebst-root .ebst-tabs button[aria-selected=true], .ebsg-root button.ebsg-order[aria-expanded=true] {
+/* (`body`: the base's own sheet comes later and says the ground of the open tab as strongly; dark words were left on it) */
+body .ebst-root .ebst-tabs button[aria-selected=true], .ebsg-root button.ebsg-order[aria-expanded=true] {
   color: #251808;
   background: var(--hud-bronze);
   border-color: #ffdea0;
@@ -1061,4 +1069,14 @@ body .ebst-root button.ebst-place {
   body.eb-phone .ebsg-root .ebsg-left { top: calc(var(--safe-t) + 72px); }
   body.eb-phone:has(.ebsg-root:not([hidden])) #hud #mute { top: calc(max(10px, env(safe-area-inset-top)) + 188px); }
   body.eb-phone .ebsg-root .ebsg-squads { max-width: calc(100vw - 160px); }
+  body.eb-phone.ebe-ontouch #eb-tac-stamina {
+    left: 8px !important; right: 8px !important;
+    bottom: calc(max(4px, env(safe-area-inset-bottom)) + 264 * var(--ebe-u, 1px) - 8px) !important;
+  }
+  /* the announcer: the whole width, for the buttons are under it; in a siege under the status card, beside the squads */
+  body.eb-phone.ebe-open #ebf-call { width: 100%; }
+  body.eb-siege.eb-phone.ebe-open #ebf-call { left: auto; right: max(10px, env(safe-area-inset-right)); width: 180px; top: calc(max(8px, env(safe-area-inset-top)) + 166px); text-align: right; }
+  /* seven numbers, four to a row */
+  #endstats .stat { padding-inline: 6px 4px; }
+  #endstats dd { font-size: 17px; }
 }

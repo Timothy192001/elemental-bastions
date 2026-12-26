@@ -115,16 +115,23 @@ const FOG_MIX = 'gl_FragColor.rgb = mix( gl_FragColor.rgb, distCol, fogFar01 );'
  *  Set from `SkyLook.farDim` in game.ts `applyTimeOfDay` (realism pass: moonlit night). */
 export const FAR_LOOK = { dim: { value: 1 }, cap: { value: 0.5 } }
 
-export function farHaze<T extends THREE.Material>(m: T): T {
+/** How far past the field's edge the land goes over from the field's own fog to the far haze (m). */
+const SEAM = 160
+
+/** `half`: this is the land that begins at the field's edge, half a field from the middle. There it is as deep in the fog as
+ *  the field's last metre: from above (a duel's fly-in) the far haze ended the field in a hard line, corners and all. */
+export function farHaze<T extends THREE.Material>(m: T, half = 0): T {
   m.onBeforeCompile = (sh) => {
+    const far = 'min( fogDist, 120.0 ) + max( fogDist - 120.0, 0.0 ) * 0.12'
     const chunk = THREE.ShaderChunk.fog_fragment
-      .replace(FOG_FROM, 'float fogDist = length( fogRel ); fogDist = min( fogDist, 120.0 ) + max( fogDist - 120.0, 0.0 ) * 0.12;')
-      .replace(FOG_MIX, 'gl_FragColor.rgb *= uFarDim; gl_FragColor.rgb = mix( gl_FragColor.rgb, distCol, min( fogFar01, uFarCap ) );')
+      .replace(FOG_FROM, `float fogDist = length( fogRel ); float farK = ${half ? `smoothstep( 0.0, ${SEAM}.0, max( abs( vFogWorld.x ), abs( vFogWorld.z ) ) - uFarHalf )` : '1.0'}; fogDist = mix( fogDist, ${far}, farK );`)
+      .replace(FOG_MIX, 'gl_FragColor.rgb *= mix( 1.0, uFarDim, farK ); gl_FragColor.rgb = mix( gl_FragColor.rgb, distCol, min( fogFar01, mix( 1.0, uFarCap, farK ) ) );')
     sh.uniforms.uFarDim = FAR_LOOK.dim
     sh.uniforms.uFarCap = FAR_LOOK.cap
-    sh.fragmentShader = 'uniform float uFarDim;\nuniform float uFarCap;\n' + sh.fragmentShader.replace('#include <fog_fragment>', chunk)
+    sh.uniforms.uFarHalf = { value: half }
+    sh.fragmentShader = 'uniform float uFarDim;\nuniform float uFarCap;\nuniform float uFarHalf;\n' + sh.fragmentShader.replace('#include <fog_fragment>', chunk)
   }
-  m.customProgramCacheKey = () => 'eb-far-haze'
+  m.customProgramCacheKey = () => (half ? 'eb-far-haze-land' : 'eb-far-haze')
   return m
 }
 
@@ -371,7 +378,7 @@ export function buildBackdrop(scene: THREE.Scene, bd: Backdrop | null): { meshes
     added.push(o)
   }
   // the land out to the horizon
-  const land = new THREE.Mesh(farLand(bd), farHaze(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 })))
+  const land = new THREE.Mesh(farLand(bd), farHaze(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }), WORLD_HALF))
   land.geometry.computeBoundingSphere()
   put(land)
   // the capital

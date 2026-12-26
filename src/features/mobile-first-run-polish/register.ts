@@ -9,9 +9,9 @@ import { HINT, ThumbHint, fieldOf, isDue, readSeen, type Field, type Seen } from
 import { Thumbs } from './thumbs.ts'
 import { DrawHooks, answerLost } from './way-back.ts'
 
-/** Whatever lies over a field and wants an answer first. The city itself says it is a dialog. An open Orders drawer reaches
- *  down to where the thumb is shown. (Those that say they are hidden need not be measured.) */
-const OVER = ':is([role="dialog"],[aria-modal="true"],.ebod-drawer):not(.ebct-root,[hidden])'
+/** Whatever lies over a field and wants an answer first. The city itself says it is a dialog. An open Orders drawer and the
+ *  Build sheet reach over where the thumbs are shown. (Those that say they are hidden need not be measured.) */
+const OVER = ':is([role="dialog"],[aria-modal="true"],.ebod-drawer,.ebct-builder):not(.ebct-root,[hidden])'
 
 function covered(): boolean {
   for (const e of document.querySelectorAll(OVER)) if (e.getClientRects().length) return true

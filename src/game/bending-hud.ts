@@ -484,8 +484,9 @@ export class BendHud {
     this.unmark()
     this.note.classList.remove('on')
     this.noteT = 0
+    // (said at once, not with the first update: that comes after the fly-in, which showed a phone the keyboard's strip)
+    document.body.classList.toggle('ebe-ontouch', on && this.input.device() === 'touch')
     if (on) this.fit(true)
-    else document.body.classList.remove('ebe-ontouch')
   }
 
   /** Puts the page in use on the buttons, and says which it is. */
