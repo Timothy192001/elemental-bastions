@@ -22,6 +22,8 @@ function walksInCity(body: THREE.Object3D): boolean {
   return !!hero?.name.startsWith('base-hero-') && !!hero.parent?.children.some((o) => o.name === 'outpost' || o.name === 'city' || o.name === 'defend')
 }
 
+const cityPage = (): HTMLElement | null => document.querySelector<HTMLElement>('.ebct-root')
+
 const viewOf = (mode: string): ChargeView | null => (ELSEWHERE.includes(mode) ? null : mode === 'city' ? chargeNow.wall : chargeNow.match)
 
 export function createHoldCharge(): FeaturePlugin {
@@ -31,6 +33,7 @@ export function createHoldCharge(): FeaturePlugin {
   /** the hero's body, and the one a city's glow was made ready for */
   let mine: MotionBody | null = null
   let known: MotionBody | null = null
+  let matchPage: (() => HTMLElement) | null = null
   let failed = false
   let tierT = 0
   const kept = makePose()
@@ -107,7 +110,7 @@ export function createHoldCharge(): FeaturePlugin {
         on = false
         glow?.dispose()
         bar?.dispose()
-        glow = bar = mine = known = null
+        glow = bar = mine = known = matchPage = null
         // (somebody may have wrapped them again after us: theirs stay, and ours only pass on)
         if (drive.update === posed) drive.update = was.drive
         if (walk.update === walked) walk.update = was.walk
@@ -136,8 +139,7 @@ export function createHoldCharge(): FeaturePlugin {
         }
       } else glow.lean(slope.set(0, 1, 0))
       glow.update(dt, v, calm)
-      const host = mode === 'city' ? document.querySelector<HTMLElement>('.ebct-root') : ctx.hud
-      if (host) bar.update(dt, v, host, calm)
+      bar.update(dt, v, mode === 'city' ? cityPage : (matchPage ??= () => ctx.hud), calm)
     },
 
     onModeChange(ctx, mode) {
