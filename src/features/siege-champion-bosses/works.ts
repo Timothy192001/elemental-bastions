@@ -13,7 +13,8 @@ import { payBounty } from './ledger.ts'
 import { Plate } from './plate.ts'
 import { CHAMPIONS, rankOf, thin, type Rank } from './rules.ts'
 
-type Draw = (raid: { raiders: Raider[]; pots: Raid['pots'] }, ...rest: unknown[]) => void
+type Drawn = { raiders: Raider[]; pots: Raid['pots'] }
+type Draw = (raid: Drawn, ...rest: unknown[]) => void
 
 /** What is reached of the raid by name; a part that is gone one day is simply not used. */
 interface Inside {
@@ -66,8 +67,11 @@ export class SiegeChampions {
   private readonly own: CityDefense['update']
   private readonly wrapped: CityDefense['update']
   private readonly undraw: () => void
+  /** whom it sees: the list and what is in it are the same each frame */
   private readonly targets: BossTarget[] = []
   private readonly gate: BossTarget
+  private readonly man: BossTarget = { id: HERO, kind: 'hero', x: 0, z: 0, r: 0.45, airborne: false }
+  private readonly guards: BossTarget[] = []
   private compiled = false
   private gone = false
   private clock: number
@@ -103,9 +107,15 @@ export class SiegeChampions {
     const was = looks?.update
     if (!looks || !was) return () => undefined
     const own = Object.hasOwn(looks, 'update')
+    // (what the raid draws from is read and let go within the call: one list does for every frame)
+    const seen: Drawn = { raiders: [], pots: [] }
     const mine: Draw = (raid, ...rest) => {
       const { proxy } = this
-      was.call(looks, proxy ? { raiders: raid.raiders.filter((r) => r !== proxy), pots: raid.pots } : raid, ...rest)
+      if (!proxy) return was.call(looks, raid, ...rest)
+      seen.pots = raid.pots
+      seen.raiders.length = 0
+      for (const r of raid.raiders) if (r !== proxy) seen.raiders.push(r)
+      was.call(looks, seen, ...rest)
     }
     looks.update = mine
     return () => {
@@ -187,14 +197,26 @@ export class SiegeChampions {
   }
 
   private look(): BossTarget[] {
-    const { targets, gate } = this
+    const { targets, gate, man, guards } = this
     const { space, garrison } = this.defense.walls
     const { hero } = this.inside
-    const out = (s: { y: number; z: number }): boolean => s.z > gate.z && !space.isUp(s.y)
     targets.length = 0
     targets.push(gate)
-    if (hero && out(hero)) targets.push({ id: HERO, kind: 'hero', x: hero.x, z: hero.z, r: 0.45, airborne: hero.y > 0.5 })
-    for (const s of garrison.living) if (out(s)) targets.push({ id: s.id, kind: 'guard', x: s.x, z: s.z, r: 0.45 })
+    if (hero && hero.z > gate.z && !space.isUp(hero.y)) {
+      man.x = hero.x
+      man.z = hero.z
+      man.airborne = hero.y > 0.5
+      targets.push(man)
+    }
+    let n = 0
+    for (const s of garrison.soldiers) {
+      if (s.hp <= 0 || s.z <= gate.z || space.isUp(s.y)) continue
+      const t = (guards[n++] ??= { id: 0, kind: 'guard', x: 0, z: 0, r: 0.45 })
+      t.id = s.id
+      t.x = s.x
+      t.z = s.z
+      targets.push(t)
+    }
     return targets
   }
 

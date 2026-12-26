@@ -5,6 +5,7 @@ import type { CityDefense } from '../../bases/integration/city-defense/index.ts'
 import {
   ARMY, ORDER_OF, bears, gunnerPost, holdPlan, keptCannon, phaseOf, stanceOf, stepLine, type Facts, type Line, type Phase, type Stance,
 } from './rules.ts'
+import { leaveByGate } from './raid-watch.ts'
 
 export interface Spot {
   x: number
@@ -38,15 +39,24 @@ export class Army {
   /** spears that mend behind the gate, and the post each goes back to */
   private readonly resting = new Map<number, Post>()
   private readonly line: Line = { ahead: ARMY.form, aside: 0 }
-  private readonly since = new Map<string, number>()
+  /** what each cannon's count was, in the order of the wall's list */
+  private readonly since: Float64Array
+  /** the cannons that reach the road, the nearest to the gate first: they are built in, so this is asked once */
+  private readonly road: readonly WallCannon[]
+  private readonly wanted: WallCannon[] = []
+  /** who is outside now */
+  private readonly afield: Soldier[] = []
+  private readonly mark: Spot = { x: 0, y: 0, z: 0 }
   private free = false
   private recalled = 0
   private mending = 0
-  private last: Facts = { free: false, men: 0, out: 0, nearest: Infinity, guns: 0, crewed: 0, foes: 0 }
+  private readonly last: Facts = { free: false, men: 0, out: 0, nearest: Infinity, guns: 0, crewed: 0, foes: 0 }
 
   constructor(raid: CityDefense) {
     this.raid = raid
-    for (const c of raid.walls.cannons.list) this.since.set(c.id, c.since)
+    const { list } = raid.walls.cannons
+    this.since = Float64Array.from(list, (c) => c.since)
+    this.road = list.filter((c) => bears(c, this.gate)).sort((a, b) => Math.abs(a.x) - Math.abs(b.x))
     this.adopt()
   }
 
@@ -59,13 +69,15 @@ export class Army {
     return this.raid.walls.space.plan.gate.maxZ
   }
 
-  /** Where the banner belongs: ahead of the line, or over the gate. */
+  /** Where the banner belongs: ahead of the line, or over the gate. The same object each time. */
   get banner(): Spot {
     const { space } = this.raid.walls
-    const z = this.gate + this.line.ahead
-    return this.stance === 'charge' && this.free
-      ? { x: this.line.aside, y: space.ground(this.line.aside, z), z }
-      : { x: 0, y: space.ground(0, this.gate + 2.5), z: this.gate + 2.5 }
+    const { mark, line } = this
+    const out = this.stance === 'charge' && this.free
+    mark.x = out ? line.aside : 0
+    mark.z = this.gate + (out ? line.ahead : 2.5)
+    mark.y = space.ground(mark.x, mark.z)
+    return mark
   }
 
   /** False: that order stands already. */
@@ -100,12 +112,14 @@ export class Army {
 
   /** Once a frame, after the raid's own. `dt`: the raid's seconds (0 while it stands still). */
   update(dt: number): void {
-    const { raid, stance } = this
+    const { raid } = this
     this.listen()
     if (raid.walls.posts !== this.known) this.adopt()
+    // (read only now: the order before it would shut the gate on a sally that the other bar has just given)
+    const { stance } = this
     if (dt <= 0 || raid.raid.over) return
     // whoever is behind the walls has their wounds seen to
-    for (const s of raid.walls.garrison.living) if (!this.outside(s)) s.hp = Math.min(GARRISON.health, s.hp + ARMY.mend * dt)
+    for (const s of raid.walls.garrison.soldiers) if (s.hp > 0 && !this.outside(s)) s.hp = Math.min(GARRISON.health, s.hp + ARMY.mend * dt)
     if (stance === 'charge') this.charge(dt)
     else if (stance === 'hold') this.hold(dt)
     this.look()
@@ -113,13 +127,15 @@ export class Army {
 
   private listen(): void {
     this.shots.length = 0
-    for (const c of this.raid.walls.cannons.list) {
-      if (c.since < this.since.get(c.id)! && c.since < 0.5) {
+    const { list } = this.raid.walls.cannons
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i]
+      if (c.since < this.since[i] && c.since < 0.5) {
         const m = muzzleOf(c)
         const v = Math.hypot(m.v.x, m.v.y, m.v.z)
         this.shots.push({ from: { ...m.from }, dir: { x: m.v.x / v, y: m.v.y / v, z: m.v.z / v }, mine: c.gunner === 'player' })
       }
-      this.since.set(c.id, c.since)
+      this.since[i] = c.since
     }
   }
 
@@ -129,21 +145,14 @@ export class Army {
   }
 
   private charge(dt: number): void {
-    const { gate, walls } = this.raid
     if (!this.free) {
-      this.free = gate.doorsFree && gate.portcullis.state === 'raised' && walls.space.gateWay
-      // a way looked for while the gate is barred leads round by the back of the city: they wait for the front one
-      for (const s of walls.garrison.living) {
-        if (!s.post || s.post.up || s.arrived || this.outside(s)) continue
-        s.path = null
-        s.retry = this.free ? 0 : 1
-      }
+      this.free = leaveByGate(this.raid)
       return
     }
     this.relieve()
     // the line forms up first
     if (this.phase !== 'engage' && this.phase !== 'field') return
-    stepLine(this.line, this.raid.raid.living, this.gate, dt)
+    stepLine(this.line, this.raid.raid.raiders, this.gate, dt)
     for (const f of this.field) {
       f.post.x = f.x + this.line.aside
       // (the bows behind it never back into the gateway)
@@ -153,13 +162,15 @@ export class Army {
 
   private hold(dt: number): void {
     const { walls } = this.raid
-    const men = walls.garrison.living
-    const out = men.some((s) => this.outside(s))
+    let out = false
+    for (const s of walls.garrison.soldiers) if (s.hp > 0 && this.outside(s)) out = true
     this.recalled += dt
     // (the walls themselves wait a while longer after this, but not for ever)
     walls.posts!.gate = out && this.recalled < ARMY.recall ? 'open' : 'shut'
     if ((this.mending -= dt) > 0 || out) return
     this.mending = MEND
+    // (from here on now and then, not each frame)
+    const men = walls.garrison.living
     if (walls.manning) this.kept = walls.manning
     for (const c of this.guns()) {
       if (c.gunner !== null || men.some((s) => s.post?.cannon === c.id)) continue
@@ -177,7 +188,8 @@ export class Army {
   /** The wounded come in, one place each behind the gate, and go out again once they are fit. */
   private relieve(): void {
     const { garrison, space } = this.raid.walls
-    for (const s of garrison.living) {
+    for (const s of garrison.soldiers) {
+      if (s.hp <= 0) continue
       const back = this.resting.get(s.id)
       if (back ? s.hp < ARMY.fit : s.role !== 'guard' || !s.post || s.hp >= ARMY.hurt) continue
       if (back) this.resting.delete(s.id)
@@ -194,11 +206,12 @@ export class Army {
     s.stuck = s.retry = 0
   }
 
-  /** The cannons this order wants a crew at. */
-  private guns(): WallCannon[] {
-    const { cannons } = this.raid.walls
-    return cannons.list.filter((c) => c !== this.kept && c.gunner !== 'player' && bears(c, this.gate))
-      .sort((a, b) => Math.abs(a.x) - Math.abs(b.x)).slice(0, ARMY.crews)
+  /** The cannons this order wants a crew at. The same list each time. */
+  private guns(): readonly WallCannon[] {
+    const { wanted } = this
+    wanted.length = 0
+    for (const c of this.road) if (wanted.length < ARMY.crews && c !== this.kept && c.gunner !== 'player') wanted.push(c)
+    return wanted
   }
 
   /** The cannon the player would walk to: on the wall, near enough, nobody of theirs at one yet. */
@@ -206,9 +219,16 @@ export class Army {
     const p = this.player
     const { walls, raid } = this.raid
     if (this.stance !== 'hold' || !p || raid.over || walls.manning || !walls.space.isUp(p.y)) return null
-    const near = walls.cannons.list.filter((c) => bears(c, this.gate) && Math.hypot(c.x - p.x, c.z - p.z) < WALK)
-    const cost = (c: WallCannon): number => Math.hypot(c.x - p.x, c.z - p.z) - (c === this.kept ? 4 : 0)
-    return near.length ? near.reduce((a, b) => (cost(b) < cost(a) ? b : a)) : null
+    let best: WallCannon | null = null
+    let least = Infinity
+    for (const c of this.road) {
+      const d = Math.sqrt((c.x - p.x) ** 2 + (c.z - p.z) ** 2)
+      const cost = d - (c === this.kept ? 4 : 0)
+      if (d >= WALK || cost >= least) continue
+      best = c
+      least = cost
+    }
+    return best
   }
 
   /** To the player's own cannon; a soldier who serves it goes to the one that was kept. */
@@ -225,19 +245,47 @@ export class Army {
     return true
   }
 
+  /** What the order has come to. */
   private look(): void {
-    if (!this.stance) return
-    const men = this.raid.walls.garrison.living
-    const foes = this.raid.raid.living
-    // (on their way out they count once they are through the gate, on their way in until they are)
-    const out = men.filter((s) => this.outside(s) && (this.stance === 'hold' || s.z > this.gate))
-    const guns = this.stance === 'hold' ? this.guns() : []
-    let nearest = Infinity
-    for (const f of foes) for (const s of out) nearest = Math.min(nearest, Math.hypot(f.x - s.x, f.z - s.z))
-    this.last = {
-      free: this.free, men: men.length, out: out.length, nearest, foes: foes.length,
-      guns: Math.min(guns.length, men.filter((s) => s.role === 'guard').length), crewed: guns.filter((c) => typeof c.gunner === 'number').length,
+    const { stance, gate, last, afield } = this
+    if (!stance) return
+    const { garrison } = this.raid.walls
+    const { raiders } = this.raid.raid
+    const hold = stance === 'hold'
+    let men = 0
+    let guards = 0
+    afield.length = 0
+    for (const s of garrison.soldiers) {
+      if (s.hp <= 0) continue
+      men++
+      if (s.role === 'guard') guards++
+      // (on their way out they count once they are through the gate, on their way in until they are)
+      if (!this.outside(s) || (!hold && s.z <= gate)) continue
+      afield.push(s)
     }
-    this.phase = phaseOf(this.stance, this.phase, this.last)
+    let foes = 0
+    let nearest = Infinity
+    for (const f of raiders) {
+      if (f.hp <= 0) continue
+      foes++
+      if (!afield.length) continue
+      // (a champion's stand-in works its place out each time it is asked)
+      const { x, z } = f
+      for (const s of afield) nearest = Math.min(nearest, (x - s.x) ** 2 + (z - s.z) ** 2)
+    }
+    let guns = 0
+    let crewed = 0
+    if (hold) for (const c of this.guns()) {
+      guns++
+      if (typeof c.gunner === 'number') crewed++
+    }
+    last.free = this.free
+    last.men = men
+    last.out = afield.length
+    last.nearest = Math.sqrt(nearest)
+    last.foes = foes
+    last.guns = Math.min(guns, guards)
+    last.crewed = crewed
+    this.phase = phaseOf(stance, this.phase, last)
   }
 }

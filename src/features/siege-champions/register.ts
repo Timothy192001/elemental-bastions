@@ -24,11 +24,14 @@ body.eb-phone.${SHOWN} #ebw-bar:not([hidden]) { display: block !important; top: 
 
 let now: Encounter | null = null
 let body: ChampionBody | null = null
+/** the page knows of a champion */
+let shown = false
 
 function end(): void {
   now?.dispose()
   body?.dispose()
   now = body = null
+  shown = false
   document.body.classList.remove(SHOWN)
 }
 
@@ -81,7 +84,8 @@ const plugin: FeaturePlugin = {
 
   update(ctx) {
     if (now && ctx.hook('siegeMatch') !== now.match) end()
-    document.body.classList.toggle(SHOWN, !!now?.foe)
+    const stands = !!now?.foe
+    if (stands !== shown) document.body.classList.toggle(SHOWN, (shown = stands))
   },
 }
 

@@ -1,9 +1,10 @@
 // The army's answer to an order, made while it sounds (Web Audio; no file, no borrowed tune): drums at once, and the squads'
 // horns from both sides after the captain's call (war-gate-army-orders blows that one). A feature cannot reach the game's
-// mixer, so it has a context of its own, made at a tap, and obeys the Master and Effects sliders and mute.
-import { audioContextClass, unlockOnGesture, type GesturePage } from '../../audio/unlock.ts'
+// mixer, so it has one shared with the raid's other horns, and obeys the Master and Effects sliders and mute.
+import type { GesturePage } from '../../audio/unlock.ts'
 import type { FactionId } from '../../bases/core/index.ts'
 import { groupLevel, type MixVolumes } from '../../game/mix.ts'
+import { HornAir } from '../war-gate-army-orders/horn-air.ts'
 import type { Call } from './rules.ts'
 
 /** [s, how hard 0-1] */
@@ -100,35 +101,35 @@ function horn(ctx: BaseAudioContext, out: AudioNode, [low, open]: readonly [numb
 export class AnswerHorn {
   /** answers sounded (for checks) */
   sounded = 0
-  private ctx: AudioContext | null = null
+  private readonly air: HornAir
+  private out: GainNode | null = null
   private noise: AudioBuffer | null = null
   private now: GainNode | null = null
-  private readonly deaf: () => void
 
   constructor(page: GesturePage) {
-    this.deaf = unlockOnGesture(page, () => this.open(), () => this.ctx)
+    this.air = new HornAir(page)
   }
 
-  private open(): AudioContext | null {
-    const Ctx = audioContextClass()
-    if (this.ctx || !Ctx) return this.ctx
-    const ctx = (this.ctx = new Ctx())
-    this.noise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.45), ctx.sampleRate)
-    const d = this.noise.getChannelData(0)
+  /** Made with the first answer. */
+  private breath(ctx: AudioContext): AudioBuffer {
+    const noise = (this.noise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.45), ctx.sampleRate))
+    const d = noise.getChannelData(0)
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
-    return ctx
+    return noise
   }
 
   /** False when it stays silent: no tap yet, or the player wants none. A new order cuts the last one's answer short. */
   sound(faction: FactionId, what: Call | 'formed', volumes: MixVolumes, muted: boolean): boolean {
-    const { ctx, noise } = this
+    const { ctx } = this.air
     if (what !== 'formed') this.hush()
     const level = groupLevel(volumes, 'effects', muted)
-    if (!ctx || !noise || ctx.state !== 'running' || level <= 0) return false
+    if (ctx?.state !== 'running' || level <= 0) return false
+    const noise = this.noise ?? this.breath(ctx)
+    if (!this.out) (this.out = ctx.createGain()).connect(ctx.destination)
     const a = ANSWERS[what]
     const bus = ctx.createGain()
     bus.gain.value = level * TRIM
-    bus.connect(ctx.destination)
+    bus.connect(this.out)
     const t = ctx.currentTime + 0.02
     for (const [at, hard] of a.drums) drum(ctx, bus, noise, t + at, hard, false)
     for (const [at, hard] of a.shields) drum(ctx, bus, noise, t + at, hard, true)
@@ -146,14 +147,14 @@ export class AnswerHorn {
   }
 
   hush(): void {
-    if (this.ctx && this.now) this.now.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04)
+    const { ctx } = this.air
+    if (ctx && this.now) this.now.gain.setTargetAtTime(0, ctx.currentTime, 0.04)
     this.now = null
   }
 
   dispose(): void {
-    this.deaf()
-    const { ctx } = this
-    this.ctx = this.now = this.noise = null
-    if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => undefined)
+    this.out?.disconnect()
+    this.out = this.now = this.noise = null
+    this.air.leave()
   }
 }

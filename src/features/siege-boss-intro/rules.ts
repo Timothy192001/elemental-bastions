@@ -37,6 +37,9 @@ export const phaseCall = (p: Phase): string => `Phase ${NUMERAL[p]} · ${PHASE_N
 /** The attack it keeps for its second half. */
 export const heldBack = (faction: FactionId): string => BOSS_ATTACKS[faction].find((a) => a.phase === 2)?.name ?? ''
 
+/** The line of its roar: told for a second or two, so made once. */
+const NEW: Partial<Record<FactionId, string>> = {}
+
 export type LineKind = '' | 'attack' | 'now' | 'open' | 'rage'
 export interface Line {
   kind: LineKind
@@ -59,7 +62,7 @@ export function lineOf(f: ChampionNow, out: Line): Line {
     out.k = Math.max(0, 1 - f.t / BOSS.poise.broken)
   } else if (f.state === 'roar') {
     out.kind = 'rage'
-    out.text = `New: ${heldBack(f.faction)}`
+    out.text = NEW[f.faction] ??= `New: ${heldBack(f.faction)}`
     out.k = 1
   }
   return out

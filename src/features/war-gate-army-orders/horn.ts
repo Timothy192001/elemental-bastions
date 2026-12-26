@@ -1,8 +1,9 @@
 // The rally horn: two calls, made while they sound (Web Audio, no file). A feature cannot reach the game's mixer, so it has
-// a context of its own, made at a tap, and obeys the game's Master and Effects sliders and mute.
-import { audioContextClass, unlockOnGesture, type GesturePage } from '../../audio/unlock.ts'
+// one shared with the raid's other horns (horn-air.ts), and obeys the game's Master and Effects sliders and mute.
+import type { GesturePage } from '../../audio/unlock.ts'
 import type { FactionId } from '../../bases/core/index.ts'
 import { groupLevel, type MixVolumes } from '../../game/mix.ts'
+import { HornAir } from './horn-air.ts'
 import type { Stance } from './rules.ts'
 
 /** [s from the start, s it is blown, half tones over the city's own note] */
@@ -18,30 +19,21 @@ const TRIM = 0.3
 const FADE = 0.22
 
 export class RallyHorn {
-  private ctx: AudioContext | null = null
+  private readonly air: HornAir
   private out: GainNode | null = null
-  private level = 0
-  private readonly deaf: () => void
 
   constructor(page: GesturePage) {
-    this.deaf = unlockOnGesture(page, () => this.open(), () => this.ctx)
-  }
-
-  private open(): AudioContext | null {
-    const Ctx = audioContextClass()
-    if (this.ctx || !Ctx) return this.ctx
-    this.ctx = new Ctx()
-    this.out = this.ctx.createGain()
-    this.out.connect(this.ctx.destination)
-    return this.ctx
+    this.air = new HornAir(page)
   }
 
   /** False when it stays silent: no tap yet, or the player wants none. */
   sound(faction: FactionId, stance: Stance, volumes: MixVolumes, muted: boolean): boolean {
-    const { ctx, out } = this
-    this.level = groupLevel(volumes, 'effects', muted)
-    if (!ctx || !out || ctx.state !== 'running' || this.level <= 0) return false
-    out.gain.value = this.level * TRIM
+    const { ctx } = this.air
+    const level = groupLevel(volumes, 'effects', muted)
+    if (ctx?.state !== 'running' || level <= 0) return false
+    if (!this.out) (this.out = ctx.createGain()).connect(ctx.destination)
+    const { out } = this
+    out.gain.value = level * TRIM
     const [low, open] = PIPES[faction]
     const now = ctx.currentTime + 0.02
     for (const [at, dur, up] of CALLS[stance]) {
@@ -78,9 +70,8 @@ export class RallyHorn {
   }
 
   dispose(): void {
-    this.deaf()
-    const { ctx } = this
-    this.ctx = this.out = null
-    if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => undefined)
+    this.out?.disconnect()
+    this.out = null
+    this.air.leave()
   }
 }

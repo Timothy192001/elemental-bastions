@@ -8,13 +8,18 @@ import type { Shot, Spot } from './army.ts'
 
 export const PULSE = { time: 1.5, ring: 9, swell: 0.55 } as const
 
-/** 0 at rest: how far the banner swells and where its ring is, `t` seconds after an order. Two beats. */
-export function pulseAt(t: number): { swell: number; ring: number; light: number } {
-  if (t >= PULSE.time) return { swell: 0, ring: 1, light: 0 }
+/** 0 at rest: how far the banner swells and where its ring is, `t` seconds after an order. Two beats. Written into `out`. */
+export function pulseAt(t: number, out = { swell: 0, ring: 1, light: 0 }): { swell: number; ring: number; light: number } {
+  out.swell = out.light = 0
+  out.ring = 1
+  if (t >= PULSE.time) return out
   const half = PULSE.time / 2
   const u = (t % half) / half
   const fade = 1 - t / PULSE.time
-  return { swell: Math.sin(u * Math.PI) * fade * PULSE.swell, ring: 1 - (1 - u) ** 2, light: (1 - u) * (t < half ? 1 : 0.7) }
+  out.swell = Math.sin(u * Math.PI) * fade * PULSE.swell
+  out.ring = 1 - (1 - u) ** 2
+  out.light = (1 - u) * (t < half ? 1 : 0.7)
+  return out
 }
 
 type Cards = Pick<Plumes, 'flame' | 'smoke' | 'wisp' | 'coil' | 'glow' | 'count'>
@@ -63,6 +68,9 @@ export class RallyBanner {
   private t: number = PULSE.time
   private time = 0
   private placed = false
+  private readonly pulse = { swell: 0, ring: 1, light: 0 }
+  /** the picture has had it in it once, so its three programs are there */
+  private seen = false
 
   constructor(faction: FactionId, calm: () => boolean) {
     const c = FACTION_COLORS[faction]
@@ -82,6 +90,7 @@ export class RallyBanner {
       new THREE.MeshBasicMaterial({ color: c.accent, transparent: true, opacity: 0, depthWrite: false }),
     )
     this.flag.frustumCulled = this.pole.frustumCulled = this.ring.frustumCulled = false
+    this.ring.onAfterRender = () => void (this.seen = true)
     this.group.add(this.pole, this.flag, this.ring)
     this.group.scale.setScalar(1e-3)
   }
@@ -99,15 +108,18 @@ export class RallyBanner {
     if (!at) {
       group.scale.setScalar(1e-3)
       ring.material.opacity = 0
+      // (three draw calls less while there is nothing to see)
+      group.visible = !this.seen
       return
     }
     // (it is carried, not thrown: only a new order sets it down elsewhere at once)
+    group.visible = true
     const k = this.placed ? 1 - Math.exp(-6 * dt) : 1
     this.placed = true
     group.position.x += (at.x - group.position.x) * k
     group.position.y += (at.y - group.position.y) * k
     group.position.z += (at.z - group.position.z) * k
-    const p = pulseAt(this.t)
+    const p = pulseAt(this.t, this.pulse)
     const s = this.calm() ? 1 : 1 + p.swell
     group.scale.setScalar(s)
     ring.position.y = 0.12 / s

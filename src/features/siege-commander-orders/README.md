@@ -1,7 +1,8 @@
 # Siege commander orders
 
 A command bar for the raid on the walkable city ("Defend"), in place of wall-defense's round Orders button. `registry.ts`
-finds it by `register.ts`; nothing outside this folder was changed, and without it the old button is back.
+finds it by `register.ts`; without it the old button is back. The raid's clock and the wait behind the gate are
+`war-gate-army-orders/raid-watch.ts`'s, shared with the army's switch.
 
 | Key | Order | wall-defense's order | What the bar adds | Again after |
 | --- | --- | --- | --- | --- |

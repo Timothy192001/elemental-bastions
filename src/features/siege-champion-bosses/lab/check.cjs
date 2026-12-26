@@ -72,7 +72,10 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   const wave = async () => { await page.evaluate(() => window.__bastions.cityRaid().raid.sound()); await run(0.1) }
   await wave()
   for (let i = 0; i < 40 && await page.evaluate(() => window.__bastions.cityRaid().raid.phase === 'wave'); i++) { await sweep(); await page.evaluate(() => window.__bastions.cityRun(0.25, false)) }
-  for (let rank = 1; rank <= 3; rank++) {
+  // (every wave between the first and the last has one: war-gate-tactics lays three waves, the raid's own are five)
+  const waves = Number(/of (\d+)/.exec(await page.textContent('.ebcw-state'))?.[1])
+  say('the page tells how many waves', waves >= 3, String(waves))
+  for (let rank = 1; rank <= Math.min(3, waves - 2); rank++) {
     await wave()
     await run(3.5)
     const c = await champion()

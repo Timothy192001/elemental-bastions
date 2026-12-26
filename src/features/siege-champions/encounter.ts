@@ -27,6 +27,9 @@ export const CHAMPION_ID = 330_000
 /** The siege's own happenings that sound, burst and shake like each element: a trap's, which the siege already plays. */
 const LIKE: Readonly<Record<FactionId, string>> = { flame: 'lava-pit', tide: 'frost-snare', stone: 'stone-spikes', gale: 'wind-mine' }
 
+/** s between two counts of the waves */
+const COUNT = 0.1
+
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v))
 
 export class Encounter implements Followers {
@@ -53,6 +56,7 @@ export class Encounter implements Followers {
   private readonly nobody: BossTarget[] = []
   private readonly bar: { hp: number; maxHp: number; el: ElementId; name: string }
   private readonly names: { enters: string; stands: string }
+  private countIn = 0
   private lookIn = 0
   private planIn = 0
   private nibbleIn = 0
@@ -110,9 +114,12 @@ export class Encounter implements Followers {
     const { match: m } = this
     if (this.gone || m.result || m.phase === 'intro_cutscene' || !(dt > 0)) return
     if (!this.actor) {
+      // (it comes once; and the match counts its men anew each time it is asked)
+      if (this.felled || (this.countIn -= dt) > 0) return
+      this.countIn = COUNT
       const { left, total } = m.own('attacker')
       this.wave = Math.max(this.wave, waveOf(m.stage1Time, total ? 1 - left / total : 0, m.stage !== 'outer')) as 1 | 2 | 3
-      if (this.felled || this.wave < SIEGE_CHAMPION.wave || m.stage === 'closed') return
+      if (this.wave < SIEGE_CHAMPION.wave || m.stage === 'closed') return
       this.enter()
       if (!this.actor) return
     }
@@ -124,7 +131,10 @@ export class Encounter implements Followers {
     if (open) {
       if ((this.planIn -= dt) <= 0) this.plan(fight)
       if ((this.lookIn -= dt) <= 0) this.look(fight)
-      if (m.hero) Object.assign(this.hero, { x: m.hero.x, z: m.hero.z })
+      if (m.hero) {
+        this.hero.x = m.hero.x
+        this.hero.z = m.hero.z
+      }
       this.hero.airborne = fight.pending.length > 0 && this.airborne()
     }
     for (const e of this.actor.update(dt, open ? this.near : this.nobody)) this.happened(e)
@@ -212,7 +222,7 @@ export class Encounter implements Followers {
       return
     }
     const h = m.hero
-    if (h?.up && Math.hypot(h.x - f.x, h.z - f.z) < 25) {
+    if (h?.up && (h.x - f.x) ** 2 + (h.z - f.z) ** 2 < 25 ** 2) {
       goal.x = h.x
       goal.z = h.z
       return
@@ -232,7 +242,7 @@ export class Encounter implements Followers {
     if (m.hero?.up && (this.inside || m.hero.z < FACE)) near.push(this.hero)
     let n = 0
     for (const t of this.own.targets.call(m, this.side)) {
-      if (Math.hypot(t.x - f.x, t.z - f.z) - t.r > SIEGE_CHAMPION.minds || (!t.thing && !this.inside && t.z > FACE)) continue
+      if ((t.x - f.x) ** 2 + (t.z - f.z) ** 2 > (SIEGE_CHAMPION.minds + t.r) ** 2 || (!t.thing && !this.inside && t.z > FACE)) continue
       const q = (pool[n++] ??= { id: 0, kind: 'guard', x: 0, z: 0, r: 0 })
       q.id = t.id
       q.kind = t.thing ? 'wall' : 'guard'
@@ -246,8 +256,9 @@ export class Encounter implements Followers {
   private nibble(f: ChampionFight): void {
     const { men, reach, every, damage } = SIEGE_CHAMPION.nibble
     this.nibbleIn = every
+    const far = (f.radius + reach) ** 2
     let n = 0
-    for (const t of this.near) if (t.kind === 'guard' && Math.hypot(t.x - f.x, t.z - f.z) < f.radius + reach) n++
+    for (const t of this.near) if (t.kind === 'guard' && (t.x - f.x) ** 2 + (t.z - f.z) ** 2 < far) n++
     if (n) this.actor!.hurt(Math.min(men, n) * damage)
   }
 

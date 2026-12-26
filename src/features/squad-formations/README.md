@@ -30,7 +30,7 @@ champions keep their own way. Squads on the wall, in a gate or inside the base a
 
 | File | |
 | --- | --- |
-| `register.ts` | the plugin: finds the siege or the raid, places the pennants |
+| `register.ts` | the plugin: finds the siege or the raid, places the pennants. The siege's own list of men (`figures()`) is asked for once: the match writes it anew for every picture it draws |
 | `formations.ts` | pure: the twelve shapes, what an order means, the answer |
 | `siege.ts` | pure: one base siege, told by `joinSieges`; lays its shape over each squad's `slots` |
 | `raid.ts` | pure: one raid; moves the spears' posts as an order is carried out, and raiders on the road |

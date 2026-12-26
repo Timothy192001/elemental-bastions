@@ -113,15 +113,19 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     await page.evaluate(() => { window.__bastions.cityWarp(0, 20, 0); window.__bastions.cityHold(true); window.__bastions.cityRun(0.3, true) })
     await settle(700)
     say('no button more than before, away from the gate', await visible('.ebct-root button') <= buttons, `${await visible('.ebct-root button')} / ${buttons}`)
+    // (war-gate-tactics asks how, before either)
+    const tactic = async () => { if (await page.waitForSelector('.ebtk-way', { timeout: 5000 }).catch(() => null)) await press('.ebtk-way') }
     // Defend
     await openGate()
     await press('.ebga-way[data-go="defend"]')
+    await tactic()
     await page.waitForFunction(() => window.__bastions.cityRaid(), null, { polling: 100 })
     say('Defend: up on the walls', !!(await info()).defense)
     await page.evaluate(() => window.__bastions.cityDefend(false))
     // Attack: a new player's practice siege, or the search
     await openGate()
     await press('.ebga-way[data-go="attack"]')
+    await tactic()
     await settle(1500)
     const went = await page.evaluate(() => {
       const seen = (q) => { const e = document.querySelector(q); return !!e && e.getClientRects().length > 0 }

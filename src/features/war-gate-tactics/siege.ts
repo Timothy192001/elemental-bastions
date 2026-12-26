@@ -143,6 +143,10 @@ export class SiegeTactic implements Followers {
 
   private outside(): void {
     const { m, tactic } = this
+    // (once all have been told, only a new squad is news)
+    let news = false
+    for (const b of m.bands.values()) if (b.q.side === 'attack' && b.q.members.length && !this.told.has(b.id)) news = true
+    if (!news) return
     const lanes = m.ground.field.lanes
     const goals: Record<LaneId, string> = { left: lanes.left.goal, center: lanes.center.goal, right: lanes.right.goal }
     // one order for all who get the same: a march gathers its squads
