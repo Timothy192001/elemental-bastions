@@ -158,6 +158,7 @@ const frames = (o: Partial<Game>, n = 3): void => {
 }
 game.duel = { foe: 'fire', dojo: null }
 end.dataset.result = 'win'
+end.hidden = false
 frames({ mode: 'duel', phase: 'play' })
 frames({ phase: 'ended' })
 assert.equal(seen.length, 1, 'once an end screen')

@@ -16,6 +16,9 @@ export function createCampaignProgression(load: () => Promise<Live> = () => impo
     label: 'Campaign progression',
 
     mount(ctx: FeatureContext) {
+      // (one at a time: two would each count a victory, and the second would take the lowered star count for the map's own)
+      live?.dispose()
+      live = null
       const mine = (mounted = {})
       load().then((m) => {
         if (mounted !== mine) return
