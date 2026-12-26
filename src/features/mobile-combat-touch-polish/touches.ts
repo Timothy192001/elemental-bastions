@@ -29,6 +29,8 @@ export const BASE: Controls = {
 export const DOWN = 'ebtp-down'
 
 type Watched = Held<Element>
+/** No finger is left on the glass. */
+const NONE: ArrayLike<Touch> = []
 
 /** The game has seen this tap of Block for as long as it can parry. */
 const seen = (h: Watched): boolean => h.frames >= GUARD_FRAMES && h.time >= GUARD_TIME
@@ -50,6 +52,8 @@ export class Touches {
   /** Block pressed again while it was still up: the game must see it down for a frame, or it is no new press */
   private again: { held: Watched; frames: number } | null = null
   private passing = false
+  /** a touchcancel of our own is on its way to a control */
+  private telling = false
 
   /** `ordered`: an order has just been given by a tap. */
   constructor(win: EventTarget, ordered: () => void = () => {}) {
@@ -133,12 +137,21 @@ export class Touches {
     return null
   }
 
-  /** Tells the control what it would have been told had the browser not lost the finger: a cancelled touch throws nothing. */
-  private release(h: Watched): void {
+  /** Tells the control what it would have been told had the browser not lost the finger: a cancelled touch throws nothing.
+   *  `left`: the fingers still on the glass. The event has all three lists of a real one, for others on the window read them. */
+  private release(h: Watched, left: ArrayLike<Touch> = NONE): void {
     if (h.kind === 'order' || !this.fingers.by(h.on)) h.on.classList.remove(DOWN)
     if (h.kind === 'order') return
-    if (h.pointer >= 0) h.on.dispatchEvent(Object.assign(new Event('pointercancel', { bubbles: true }), { pointerId: h.pointer }))
-    else h.on.dispatchEvent(Object.assign(new Event('touchcancel', { bubbles: true }), { changedTouches: [{ identifier: h.touch, clientX: h.x, clientY: h.y }] }))
+    if (h.pointer >= 0) {
+      h.on.dispatchEvent(Object.assign(new Event('pointercancel', { bubbles: true }), { pointerId: h.pointer }))
+      return
+    }
+    this.telling = true
+    try {
+      h.on.dispatchEvent(Object.assign(new Event('touchcancel', { bubbles: true }), { touches: left, targetTouches: NONE, changedTouches: [{ identifier: h.touch, clientX: h.x, clientY: h.y }] }))
+    } finally {
+      this.telling = false
+    }
   }
 
   private down = (e: PointerEvent): void => {
@@ -204,7 +217,7 @@ export class Touches {
   private touchMove = (e: TouchEvent): void => this.check(e.touches)
 
   private touchUp = (e: TouchEvent): void => {
-    if (!e.touches) return // one of our own
+    if (this.telling || !e.touches) return // one of our own
     const given: Element[] = []
     for (const t of e.changedTouches) {
       const h = this.fingers.liftTouch(t.identifier, e.timeStamp / 1000)
@@ -236,6 +249,6 @@ export class Touches {
     let well = true
     for (const h of this.fingers.held) if (h.touch >= 0 && !isDown(touches, h.touch)) well = false
     if (well) return
-    for (const h of this.fingers.lost((id) => isDown(touches, id))) this.release(h)
+    for (const h of this.fingers.lost((id) => isDown(touches, id))) this.release(h, touches)
   }
 }

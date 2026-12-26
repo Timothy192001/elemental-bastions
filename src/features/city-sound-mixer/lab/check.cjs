@@ -1,6 +1,7 @@
 // The mixer in the running game (`npm run dev` first, freshly started: an edit while it runs leaves the page with two
 // copies of the plugin). On each page size: button and drawer lie on nothing while walking, in the Giant City and in a
-// raid; sliders and mute reach the game's sound and are kept. PASS / FAIL for each.
+// raid; sliders and mute reach the game's sound and are kept. PASS / FAIL for each. The way in is the one a player has: the
+// city's Menu while walking (city-hud-clean), the Orders drawer in a raid on a phone (orders-drawer), else the round button.
 // env: PORT (47321), FACTION (tide), OUT=<folder> (pictures), ONLY=844x390 (one size), PART=walk / kept / raid (all). The city is
 // held still (a software renderer takes seconds a frame), so one part of one size takes about a minute.
 const { chromium } = require('playwright')
@@ -38,13 +39,39 @@ async function run(browser, [width, height]) {
     await page.evaluate(async () => {
       window.mx = (await import('/src/features/city-sound-mixer/register.ts')).mixerInfo
       window.wd = (await import('/src/features/soundscape-wardrums/register.ts')).soundscapeInfo
+      window.seen = (e) => !!e && e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden'
+      // what leads to the mixer just now
+      window.way = () => ['.ebmx-open', '.eb-hud-menu-btn', '.ebod-open'].map((s) => document.querySelector('.ebct-root ' + s)).find(window.seen) ?? null
       window.__bastions.openCity(undefined, { quality: 'low' })
     })
-    await page.waitForFunction(() => window.__bastions.cityInfo()?.ready && document.querySelector('.ebmx-open')?.offsetParent, null, { polling: 200 })
+    await page.waitForFunction(() => window.__bastions.cityInfo()?.ready && document.querySelector('.ebct-veil.gone, .ebct-root:not(:has(.ebct-veil))') && document.querySelector('.ebmx-open') && window.seen(window.way()), null, { polling: 200 })
     await page.waitForTimeout(700)
     await page.evaluate(() => window.__bastions.cityHold(true))
   }
   const press = (sel) => (phone ? page.tap(sel) : page.click(sel))
+  const has = (sel) => page.evaluate((s) => window.seen(document.querySelector(s)), sel)
+  /** A tile of the city's Menu. */
+  const menu = async (words) => {
+    await press('.eb-hud-menu-btn')
+    await press(`.ebhc-tile:has-text("${words}")`)
+  }
+  /** Opens the mixer. */
+  const mixer = async (state) => {
+    let by = 'its own button'
+    if (await has('.ebmx-open')) await press('.ebmx-open')
+    else if (await has('.eb-hud-menu-btn')) {
+      by = 'the Menu'
+      await menu('Sound')
+    } else {
+      by = 'the Orders drawer'
+      await press('.ebod-open')
+      const chip = await page.locator('.ebod-drawer [data-chip=sound]').boundingBox()
+      say(`${state}: Sound in the Orders drawer takes a thumb`, chip.width >= 43.5 && chip.height >= 43.5 && chip.x >= 0 && chip.y >= 0 && chip.x + chip.width <= width && chip.y + chip.height <= height, JSON.stringify(chip))
+      await press('.ebod-drawer [data-chip=sound]')
+    }
+    const now = await page.evaluate(() => ({ open: window.mx().open, others: [...document.querySelectorAll('.ebhc-backdrop,.ebod-drawer')].filter(window.seen).map((e) => e.className) }))
+    say(`${state}: ${by} opens the mixer and gives way to it`, now.open && !now.others.length, JSON.stringify(now))
+  }
   const info = () => page.evaluate(() => ({ ...window.mx(), mix: window.__bastions.mixInfo().levels, drumsHeard: window.wd().levels, overlay: !!document.getElementById('ebs-settings-overlay') }))
   // everything seen that can be pressed or read, against the button or the drawer
   const clean = async (state) => {
@@ -52,9 +79,9 @@ async function run(browser, [width, height]) {
     const wrong = await page.evaluate(() => {
       const root = document.querySelector('.ebct-root')
       const box = (e) => e.getBoundingClientRect()
-      const seen = (e) => box(e).width && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none'
+      const { seen } = window
       const drawer = root.querySelector('.ebmx-drawer')
-      const mine = drawer.hidden ? root.querySelector('.ebmx-open') : drawer
+      const mine = drawer.hidden ? window.way() : drawer
       if (!seen(mine)) return ['not on the page']
       const out = []
       const label = (e) => `${e.className || e.tagName} ${['x', 'y', 'right', 'bottom'].map((k) => Math.round(box(e)[k]))}`
@@ -82,7 +109,7 @@ async function run(browser, [width, height]) {
   }
   const both = async (state) => {
     await clean(state)
-    await press('.ebmx-open')
+    await mixer(state)
     await clean(`${state} drawer`)
   }
   /** A real thumb on the slider. */
@@ -111,6 +138,8 @@ async function run(browser, [width, height]) {
     say('an arrow turns the slider', near((await info()).levels.voice, 0.41))
     await page.keyboard.press('Escape')
     say('Escape shuts the drawer and not the city', await page.evaluate(() => !window.mx().open && !!window.__bastions.cityInfo()))
+    // (a slider out of sight keeps the focus, and the keys with it, until the next frame is drawn)
+    await page.waitForFunction(() => !document.activeElement?.closest('.ebmx-drawer'), null, { timeout: 5000 })
     const from = await page.evaluate(() => window.__bastions.cityInfo().at)
     await page.keyboard.down('KeyW')
     say('and one walks on', await page.evaluate((a) => {
@@ -133,14 +162,14 @@ async function run(browser, [width, height]) {
   }
   if (part('raid')) {
     if (env.PART) await open()
-    await press('.ebct-root [data-do="city"]')
+    await menu('Giant City')
     await both('giant city')
     if ((await info()).muted) await press('.ebmx-mute')
     await press('.ebmx-reset')
     const r = await info()
     say('reset', !r.muted && r.drums === null && r.levels.master === 1 && r.levels.drums === 0.7 && r.levels.city === 0.8 && r.levels.combat === 1 && r.levels.voice === 1, JSON.stringify(r))
     await press('.ebmx-shut')
-    await press('.ebct-root [data-do="defend"]')
+    await menu('Defend')
     await page.waitForFunction(() => window.__bastions.cityInfo().defense, null, { polling: 200 })
     const go = await page.waitForSelector('.ebwp-go', { timeout: 6000 }).catch(() => null)
     if (go) await press('.ebwp-go')
