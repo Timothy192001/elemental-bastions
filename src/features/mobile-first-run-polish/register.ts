@@ -65,6 +65,8 @@ class Due {
     this.hint = new ThumbHint(field)
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) addEventListener(type, this.fingers, { capture: true, passive: true })
     addEventListener('resize', this.sized)
+    addEventListener('blur', this.away)
+    document.addEventListener('visibilitychange', this.away)
   }
 
   get over(): boolean {
@@ -76,8 +78,13 @@ class Due {
   /** Is a finger on the stick's side? Only listened to, and only while this hint is due. */
   private readonly fingers = (e: TouchEvent): void => {
     this.thumb = false
-    for (let i = 0; i < e.touches.length; i++) this.thumb ||= e.touches[i].clientX < this.wide * 0.46
+    // (a cancel that another feature sends to a button may come without its list: nobody is on the glass then)
+    const on = e.touches as TouchList | undefined
+    if (on) for (let i = 0; i < on.length; i++) this.thumb ||= on[i].clientX < this.wide * 0.46
   }
+
+  /** Another window, or the app put away: the browser may never tell of the finger again. */
+  private readonly away = (): void => void (this.thumb = false)
 
   update(ctx: FeatureContext, dt: number): void {
     if ((this.beat += dt) < HINT.look) return
@@ -110,6 +117,8 @@ class Due {
   dispose(): void {
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) removeEventListener(type, this.fingers, { capture: true })
     removeEventListener('resize', this.sized)
+    removeEventListener('blur', this.away)
+    document.removeEventListener('visibilitychange', this.away)
     this.thumbs?.dispose()
     this.thumbs = null
   }

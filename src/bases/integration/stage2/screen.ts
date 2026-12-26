@@ -63,6 +63,9 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, ...kids: 
   return e
 }
 
+/** Milliseconds after a button was paid on in which it takes no other press: a second tap of the same finger. */
+const TWICE = 450
+
 const HELD_BACK = ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mousemove', 'mouseup', 'touchstart', 'touchmove', 'touchend', 'wheel', 'contextmenu', 'click']
 
 export function createBaseScreen(host: BaseScreenHost): BaseScreen {
@@ -72,6 +75,8 @@ export function createBaseScreen(host: BaseScreenHost): BaseScreen {
   let returnFocus: HTMLElement | null = null
   let acts = new Map<string, BaseAct>()
   let drawn = ''
+  /** when a button (by what it asks for) was last paid on */
+  const paid = new Map<string, number>()
 
   const root = h('div', 'ebst-root')
   root.hidden = true
@@ -101,8 +106,14 @@ export function createBaseScreen(host: BaseScreenHost): BaseScreen {
   document.body.append(root)
 
   main.addEventListener('click', (e) => {
-    const a = acts.get((e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act ?? '')
-    if (a) host.act(a)
+    const key = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act ?? ''
+    const a = acts.get(key)
+    // (when the finger tapped, not when a slow phone got round to it: the button has been drawn anew by then)
+    if (!a || e.timeStamp - (paid.get(key) ?? -Infinity) < TWICE) return
+    const had = host.view().profile.wallet
+    host.act(a)
+    const has = host.view().profile.wallet
+    if (has.gold < had.gold || has.essence < had.essence) paid.set(key, e.timeStamp)
   })
   for (const type of HELD_BACK) root.addEventListener(type, (e) => e.stopPropagation(), { passive: true })
 
