@@ -2,7 +2,7 @@
 // standard over its back, with a bar under it for each rank. One body serves all waves of a raid.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { SIEGE_BOSSES, SiegeBoss, type BossDetail, type BossSetup } from '../../bases/city-expansion/faction-siege-bosses/index.ts'
+import { SIEGE_BOSSES, SiegeBoss, type BossDetail, type BossEvent, type BossSetup, type BossTarget } from '../../bases/city-expansion/faction-siege-bosses/index.ts'
 import { FACTION_COLORS } from '../../bases/core/index.ts'
 import { crestGeometry } from './crest.ts'
 import { ChampionFight } from './fight.ts'
@@ -62,8 +62,8 @@ export class Champion extends SiegeBoss {
     this.model.root.visible = this.fx.root.visible = on
   }
 
-  override update(...args: Parameters<SiegeBoss['update']>): ReturnType<SiegeBoss['update']> {
-    const events = super.update(...args)
+  override update(dt: number, targets: readonly BossTarget[] = []): readonly BossEvent[] {
+    const events = super.update(dt, targets)
     // (the body crumbles in its shader; the standard goes down with it)
     const f = this.fight
     if (!f.alive) this.standard.scale.setScalar(f.state === 'gone' ? 1e-3 : Math.max(1e-3, 1 - Math.max(0, f.t - 3) / 1.6))

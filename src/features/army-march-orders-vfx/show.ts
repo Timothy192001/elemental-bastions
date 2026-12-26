@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import type { OrderPlan } from '../../bases/city-expansion/wall-defense/index.ts'
 import type { CityDefense } from '../../bases/integration/city-defense/index.ts'
 import type { MixVolumes } from '../../game/mix.ts'
+import { RaidClock } from '../war-gate-army-orders/raid-watch.ts'
 import { AnswerHorn } from './horn.ts'
 import { GroundMarks } from './marks.ts'
 import { DRILL, Drill, callOf } from './rules.ts'
@@ -30,7 +31,7 @@ export class OrderShow {
   private readonly marks: GroundMarks
   private readonly standards: Standards
   private posts: OrderPlan | null = null
-  private clock = -1
+  private readonly clock = new RaidClock()
   private flash = 0
 
   constructor(raid: Raided, host: ShowHost, horn: OrderShow['horn'] = new AnswerHorn(window)) {
@@ -50,9 +51,8 @@ export class OrderShow {
   update(dt: number): void {
     const { drill, raid: { raid, walls } } = this
     // the raid's own time: it stands still while another screen is open
-    const since = walls.cannons.list[0]?.since ?? 0
-    const step = since !== this.clock ? dt : 0
-    this.clock = since
+    this.clock.tick(walls)
+    const step = this.clock.ran ? dt : 0
     const call = raid.over ? null : callOf(walls.order)
     if (!call) {
       if (drill.call && this.posts) {

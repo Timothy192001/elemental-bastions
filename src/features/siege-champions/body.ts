@@ -1,7 +1,7 @@
 // A champion as it is seen: the siege bosses' armoured body and marked ground in its own size, and the aura. Loaded with the
 // first siege, built and compiled before the walk-up is over, shown only when it comes.
 import * as THREE from 'three'
-import { SIEGE_BOSSES, SiegeBoss, type BossSetup } from '../../bases/city-expansion/faction-siege-bosses/index.ts'
+import { SIEGE_BOSSES, SiegeBoss, type BossEvent, type BossSetup, type BossTarget } from '../../bases/city-expansion/faction-siege-bosses/index.ts'
 import type { FactionId } from '../../bases/core/index.ts'
 import { getSettings } from '../../game/settings.ts'
 import { surfaceAt } from '../../game/terrain.ts'
@@ -38,11 +38,11 @@ export class ChampionBody extends SiegeBoss implements Actor {
     this.model.root.visible = this.fx.root.visible = this.aura.root.visible = on
   }
 
-  override update(...args: Parameters<SiegeBoss['update']>): ReturnType<SiegeBoss['update']> {
-    const events = super.update(...args)
+  override update(dt: number, targets: readonly BossTarget[] = []): readonly BossEvent[] {
+    const events = super.update(dt, targets)
     const f = this.fight
-    this.share += ((f.alive ? 1 : 0) - this.share) * Math.min(1, args[0] * 2.5)
-    this.aura.update(args[0], f.x, surfaceAt(f.x, f.z), f.z, this.share, f.charge, getSettings().reduceMotion)
+    this.share += ((f.alive ? 1 : 0) - this.share) * Math.min(1, dt * 2.5)
+    this.aura.update(dt, f.x, surfaceAt(f.x, f.z), f.z, this.share, f.charge, getSettings().reduceMotion)
     if (this.gone) this.show(false)
     return events
   }

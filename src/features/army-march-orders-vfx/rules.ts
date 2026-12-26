@@ -150,7 +150,7 @@ export class Drill {
     if (s.hp <= 0 || !p || (this.call === 'charge' && p.z < plan.gate.maxZ)) return
     const floor = p.up ? plan.height : 0
     this.men++
-    if (Math.hypot(s.x - p.x, s.z - p.z) < DRILL.near && Math.abs(s.y - floor) < 1.5) this.been[i] = 1
+    if ((s.x - p.x) ** 2 + (s.z - p.z) ** 2 < DRILL.near ** 2 && Math.abs(s.y - floor) < 1.5) this.been[i] = 1
     this.there += this.been[i]
     const kind = p.stance === 'gunner' ? MARK.gun : p.stance === 'shoot' ? MARK.bow : p.stance === 'charge' ? MARK.spear : MARK.shield
     const from = Math.min(1, Math.abs(p.z - plan.gate.maxZ) / 16 + Math.abs(p.x) / 40) * DRILL.spread

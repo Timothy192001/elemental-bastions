@@ -6,12 +6,15 @@ import { joinSieges, type SiegeMatch } from '../../bases/integration/stage3/inde
 import { getSettings } from '../../game/settings.ts'
 import { heightAt } from '../../game/terrain.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
+import { RaidClock } from '../war-gate-army-orders/raid-watch.ts'
 import { Pennants } from './pennants.ts'
 import { RaidFormations, type Lead } from './raid.ts'
 import { SiegeFormations } from './siege.ts'
 
-let siege: { rules: SiegeFormations; pennants: Pennants; seen: boolean } | null = null
-let raid: { of: CityDefense; rules: RaidFormations; pennants: Pennants; clock: number } | null = null
+/** `figures`: everybody on the field. The match keeps one list and writes it anew for each picture it draws, so it is asked
+ *  for once: asking again would lay all of it out a second time a frame. */
+let siege: { rules: SiegeFormations; pennants: Pennants; seen: boolean; figures: ReturnType<SiegeMatch['figures']> | null } | null = null
+let raid: { of: CityDefense; rules: RaidFormations; pennants: Pennants; clock: RaidClock } | null = null
 /** seconds for the wind in the cloth */
 let wind = 0
 
@@ -27,19 +30,19 @@ function endRaid(): void {
   raid = null
 }
 
-/** squads that have shown their leader in this picture */
-const led = new Set<string>()
-
-function drawSiege({ rules, pennants }: NonNullable<typeof siege>): void {
+function drawSiege(now: NonNullable<typeof siege>): void {
+  const { rules, pennants } = now
   const m = rules.match
-  led.clear()
+  now.figures ??= m.figures()
+  // (a squad's men stand together in the list)
+  let led = ''
   pennants.begin()
   // (in the walk-up another picture of the attackers is on the screen)
   const walkUp = m.phase === 'intro_cutscene'
-  for (const f of m.figures()) {
+  for (const f of now.figures) {
     // the first of each squad who stands is its leader; champions have no squad
-    if (!f.alive || f.key < 0 || led.has(f.squad) || (walkUp && f.side === 'attacker')) continue
-    led.add(f.squad)
+    if (!f.alive || f.key < 0 || f.squad === led || (walkUp && f.side === 'attacker')) continue
+    led = f.squad
     pennants.add(f.x, heightAt(f.x, f.z) + f.lift, f.z, f.yaw, f.side === 'attacker' ? m.o.attacker : m.o.defender, rules.tacticOf(f.squad))
   }
   pennants.end(wind)
@@ -63,13 +66,12 @@ function followRaid(ctx: FeatureContext, dt: number): void {
   if (raid && raid.of !== now) endRaid()
   if (!now) return
   if (!raid) {
-    raid = { of: now, rules: new RaidFormations(now), pennants: new Pennants(), clock: -1 }
+    raid = { of: now, rules: new RaidFormations(now), pennants: new Pennants(), clock: new RaidClock() }
     now.group.add(raid.pennants.mesh)
   }
   // the raid's own time: it stands still while another screen is open
-  const clock = now.walls.cannons.list[0]?.since ?? 0
-  raid.rules.update(clock !== raid.clock ? dt : 0)
-  raid.clock = clock
+  raid.clock.tick(now.walls)
+  raid.rules.update(raid.clock.ran ? dt : 0)
   raid.pennants.begin()
   raid.rules.lead(carry)
   raid.pennants.end(wind)
@@ -83,7 +85,7 @@ const plugin: FeaturePlugin = {
     // asked as a siege is built, behind the loading screen: so the pennants are compiled with everything else
     const leave = joinSieges((m) => {
       endSiege()
-      siege = { rules: new SiegeFormations(m), pennants: new Pennants(), seen: false }
+      siege = { rules: new SiegeFormations(m), pennants: new Pennants(), seen: false, figures: null }
       ctx.scene.add(siege.pennants.mesh)
       return siege.rules
     })

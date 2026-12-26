@@ -26,7 +26,7 @@ It takes the place of the champion's own bar (`ebsb-`), which upright lay over t
 - The champion and its rules are `combat-siege`'s and `faction-siege-bosses`'. Phase III is only told: nothing about the
   champion changes there. If `combat-siege` is gone or changes what is read, this feature stays silent and the old bar shows.
 - While the banner stands, the raid's own lines (wave note, orders' banner) are hidden; under the bar they move down 68 px.
-- The horn has an AudioContext of its own, for the game's cannot be reached. It is made at the first tap in a raid and closed
+- The horn shares one AudioContext with the raid's other horns (`war-gate-army-orders/horn-air.ts`), for the game's cannot be reached. It is made at the first tap in a raid and closed
   with it, and follows Master, Effects and mute. Without a tap it stays silent, never late.
 - It adds nothing to the 3D scene: no draw call, no light, no shader. The banner moves by transform and opacity only. With
   Reduce motion it stands still.

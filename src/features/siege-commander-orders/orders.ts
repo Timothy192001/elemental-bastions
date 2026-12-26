@@ -45,22 +45,27 @@ export const COMMANDS: readonly Command[] = [
   },
 ]
 
-export const commandOf = (order: SoldierOrder): Command => COMMANDS.find((c) => c.order === order)!
+const placeOf = (order: SoldierOrder): number => {
+  for (let i = 0; i < COMMANDS.length; i++) if (COMMANDS[i].order === order) return i
+  return -1
+}
+export const commandOf = (order: SoldierOrder): Command => COMMANDS[placeOf(order)]
 
 /** Seconds an order still has to wait. */
 export class Cooldowns {
-  private readonly left = new Map<SoldierOrder, number>()
+  /** in the order of `COMMANDS` */
+  private readonly left = new Float64Array(COMMANDS.length)
 
   start(order: SoldierOrder): void {
-    this.left.set(order, commandOf(order).cooldown)
+    this.left[placeOf(order)] = commandOf(order).cooldown
   }
 
   wait(order: SoldierOrder): number {
-    return this.left.get(order) ?? 0
+    return this.left[placeOf(order)] ?? 0
   }
 
   step(dt: number): void {
-    for (const [o, t] of this.left) this.left.set(o, Math.max(0, t - dt))
+    for (let i = 0; i < this.left.length; i++) this.left[i] = Math.max(0, this.left[i] - dt)
   }
 }
 
@@ -134,19 +139,30 @@ const SQUADS: readonly { role: SoldierRole; name: string }[] = [{ role: 'archer'
 
 export function squadsOf(men: readonly Man[]): SquadBanner[] {
   return SQUADS.map(({ role, name }) => {
-    const all = men.filter((m) => m.role === role)
-    const up = all.filter((m) => m.hp > 0)
-    const there = up.filter((m) => m.arrived)
-    const guns = there.filter((m) => m.post?.cannon !== undefined)
-    const doing = !up.length ? 'fallen' : there.length < up.length * 0.7 ? 'marching' : guns.length * 2 >= up.length ? 'guns' : 'set'
-    return { role, name, alive: up.length, of: all.length, doing }
+    let [of, alive, there, guns] = [0, 0, 0, 0]
+    for (const m of men) {
+      if (m.role !== role) continue
+      of++
+      if (m.hp <= 0) continue
+      alive++
+      if (!m.arrived) continue
+      there++
+      if (m.post?.cannon !== undefined) guns++
+    }
+    const doing = !alive ? 'fallen' : there < alive * 0.7 ? 'marching' : guns * 2 >= alive ? 'guns' : 'set'
+    return { role, name, alive, of, doing }
   })
 }
 
 /** Those with a post who have reached it. A volley counts its gunners only. */
 export function inPlace(order: SoldierOrder | null, men: readonly Man[]): { there: number; of: number } {
-  const sent = men.filter((m) => m.hp > 0 && m.post && (order !== 'man-cannons' || m.post.cannon !== undefined))
-  return { there: sent.filter((m) => m.arrived).length, of: sent.length }
+  let [there, of] = [0, 0]
+  for (const m of men) {
+    if (m.hp <= 0 || !m.post || (order === 'man-cannons' && m.post.cannon === undefined)) continue
+    of++
+    if (m.arrived) there++
+  }
+  return { there, of }
 }
 
 /** The siege champion among raiders: it stands in as a ram with more health than any ram has. */
