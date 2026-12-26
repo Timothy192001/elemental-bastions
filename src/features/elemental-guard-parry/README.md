@@ -32,7 +32,9 @@ In the raid nothing is changed. The hero's guard there (K, or its button) and it
 ## What it costs
 
 Two draw calls while something shows, none otherwise; no light. Both programs are in the scene from the match's intro on, so
-nothing is compiled at the first blow. At most 6 shields, 4 rings and 128 sparks, in buffers made up front. Fewer sparks on Low
+nothing is compiled at the first blow. At most 6 shields, 4 rings and 128 sparks, in buffers made up front. A spark is
+never thinner than about three pixels of the page, so it is seen on a phone. While no guard is struck and nothing shows, the
+match's report is asked for four times a second and not every frame. Fewer sparks on Low
 and Medium, while frames run late, and with Reduce motion. All of it is freed with the match or the raid.
 
 ## Files
@@ -53,7 +55,7 @@ read · `show.ts` what a met blow looks like · `looks.ts` the two meshes and th
 node --experimental-strip-types --disable-warning=ExperimentalWarning src/features/elemental-guard-parry/elemental-guard-parry.test.ts
 ```
 
-It is not in `npm test` yet: `package.json` is not this folder's to edit. In the built game, `npm run build` first:
+`npm test` runs it through `tests/combat-impact-polish.vitest.ts`. In the built game, `npm run build` first:
 
 ```bash
 PART=duel FACTION=tide OUT=/tmp/guard node src/features/elemental-guard-parry/lab/check.cjs

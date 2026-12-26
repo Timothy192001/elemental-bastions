@@ -43,11 +43,11 @@ export const KINDS: readonly Kind[] = [
   /* STREAK */ { pull: 0.1, drag: 3, bounce: 0.2, grip: 0.9, speed: [6, 11], steep: [-0.1, 0.5], size: [0.007, 0.012], shape: [1, 1, 1], life: [0.18, 0.36], lies: 0.1, spin: 0, curl: 7, trail: 0.045 },
 ]
 
-/** What a full blow of each faction throws, and how many of each. */
+/** What a full blow of each faction throws, and how many of each. (They are drawn in this order: chips over their dust.) */
 export const BLOWS: Readonly<Record<FactionId, readonly (readonly [kind: number, count: number])[]>> = {
   flame: [[SPARK, 28], [ASH, 7]],
   tide: [[ICE, 10], [DROP, 14]],
-  stone: [[ROCK, 13], [DUST, 6]],
+  stone: [[DUST, 5], [ROCK, 16]],
   gale: [[LEAF, 10], [STREAK, 8]],
 }
 
@@ -58,6 +58,26 @@ export const tierFrom = (s: string | undefined): Tier => (s === 'low' || s === '
 export const POOL: Readonly<Record<Tier, number>> = { low: 96, medium: 192, high: 320 }
 export const SHARE: Readonly<Record<Tier, number>> = { low: 0.45, medium: 0.75, high: 1 }
 
+/** Half as wide as this (the page's pixels) a piece should be to be seen: sparks and torn air, drops, ash, chips and leaves. */
+export const SEEN = { thread: 1.3, drop: 2.2, flake: 3, chip: 5 } as const
+
+/** Whoever is driven back by a blow scrapes over the ground: dust off their feet, and a little of the element that did it. */
+export const SKID = {
+  /** a blow this hard (0-1) can do it, for so long after (s) */
+  hard: 0.3,
+  time: 0.5,
+  /** m/s along the blow: slower is a step of their own */
+  speed: 2.2,
+  /** ... unless they are still reeling, a step back is their own from here on (s) */
+  own: 0.2,
+  /** a scrape each so many metres, at most so many a blow; m of a single look that are no slide but a new place */
+  each: 0.28,
+  most: 9,
+  leap: 1.5,
+} as const
+/** What each faction's scrape has beside the dust. */
+export const SCRAPES: Readonly<Record<FactionId, number>> = { flame: SPARK, tide: DROP, stone: ROCK, gale: STREAK }
+
 export const HIT = {
   /** less health than this lost at once is a burn, not a blow: in a match, and by a raider on the road */
   duel: 1.5,
@@ -66,6 +86,8 @@ export const HIT = {
   hard: 0.2,
   /** how much of its pieces the lightest blow throws */
   least: 0.4,
+  /** times as big the pieces of the lightest and of the hardest blow are */
+  big: [0.85, 1.25],
   /** a blow lands this high on a body, and this far before its middle (m) */
   chest: 1.25,
   skin: 0.35,

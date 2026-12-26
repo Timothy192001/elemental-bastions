@@ -29,7 +29,8 @@ The Harmonist trails the element in use.
 
 - **One draw call for all six limbs while something shows, none otherwise**, one program for all four factions, no light, no
   texture of its own (the noise is the one of `element-glsl.ts`).
-- Everything is allocated once: samples in fixed arrays that are written over, one geometry. 2 / 3 / 4 pieces between two samples
+- Everything is allocated once: samples in fixed arrays that are written over, one geometry, one upload range an attribute. About
+  200 bytes of garbage a frame with all six limbs trailing. 2 / 3 / 4 pieces between two samples
   on Low / Medium / High.
 - The mesh is in the scene from the start, so its program is made behind the loading screen and not at the first blow.
 - Reduce motion: shorter and fainter. An error switches the trails off and leaves the game running.
@@ -52,7 +53,7 @@ draw · `hero.ts` joints of one body.
 node --experimental-transform-types --disable-warning=ExperimentalWarning src/features/faction-weapon-trails/faction-weapon-trails.test.ts
 ```
 
-It is not in `npm test` yet: `package.json` is not this folder's to edit. In the built game, `npm run build` first:
+`npm test` runs it through `tests/combat-impact-polish.vitest.ts`. In the built game, `npm run build` first:
 
 ```bash
 FACTION=tide PART=city OUT=/tmp/trails node src/features/faction-weapon-trails/lab/check.cjs

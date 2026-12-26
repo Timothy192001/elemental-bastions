@@ -43,7 +43,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(((Date.now() 
       was = now
       go(t)
     })
-    // our draws, known by the shader's own attribute; and every program that is made
+    // our draws, known by what only its shader has; and every program that is made
     const gl = WebGL2RenderingContext.prototype
     window.gl = { ours: 0, most: 0, made: 0 }
     const link = gl.linkProgram
@@ -55,7 +55,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(((Date.now() 
     for (const n of ['drawArraysInstanced', 'drawElementsInstanced']) {
       const was = gl[n]
       gl[n] = function (...a) {
-        if (now && !mine.has(now)) mine.set(now, this.getAttribLocation(now, 'aTint') >= 0 && this.getAttribLocation(now, 'aLook') >= 0)
+        if (now && !mine.has(now)) mine.set(now, this.getAttribLocation(now, 'aTint') >= 0 && !!this.getUniformLocation(now, 'uSunWay'))
         if (now && mine.get(now)) { window.gl.ours++; window.gl.most = Math.max(window.gl.most, a[a.length - 1]) }
         return was.apply(this, a)
       }
@@ -115,6 +115,23 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(((Date.now() 
     await page.evaluate(() => { const h = window.__bastions; h.hurtPlayer(50, 2) })
     f = await frames(6)
     say('a blow on the player too', f.draws === 1, JSON.stringify(f))
+    await frames(32, 0.1)
+    // a hard blow that drives them back: dust off their feet along the way they slide
+    const slid = await page.evaluate(async () => {
+      const h = window.__bastions
+      const { player: p, foe } = h.duelInfo()
+      h.warpFoe(p.x, p.z + 1.8)
+      h.pinCamera([p.x + 4.6, 1.7, p.z + 1.6], [p.x, 0.7, p.z + 3.4])
+      h.labStrike(foe.id, null, false, foe.maxHp * 0.12)
+      h.knockFoe(0, 13)
+      window.pace = 1000 / 30
+      for (let i = 0; i < 9; i++) { h.advanceSim(1 / 30); await new Promise((go) => requestAnimationFrame(go)) }
+      window.pace = 0
+      return h.duelInfo().foe.z - p.z - 1.8
+    })
+    f = await frames(1)
+    say('one who is driven back scrapes over the ground', slid > 1 && f.draws === 1, JSON.stringify({ slid, ...f }))
+    await shot(`${mode}-skid`)
     await frames(32, 0.1)
     f = await frames(3)
     say('all gone again', f.draws === 0, JSON.stringify(f))

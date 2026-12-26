@@ -1,5 +1,5 @@
 // The feature in the built game (npm run build first): PASS / FAIL and pictures. A foe really throws Lightning at the player,
-// who holds Block too long, or presses it just in time.
+// who holds Block too long, or presses it just in time. FACTION=flame: use PART=raid (no foe of theirs throws what can be blocked).
 // env: PART=duel / raid (they can run side by side), FACTION (whose guard; tide), PHONE=1 (844x390), QUALITY (low), OUT=<folder>, ROOT (dist)
 const { chromium } = require('playwright')
 const http = require('http')
@@ -91,6 +91,8 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(((Date.now() 
   const made = () => page.evaluate(() => window.gl.made)
 
   if (env.PART !== 'raid') {
+    // (Flame's bolt is the one skill of this kind a guard can catch: the others' come up from under the feet. Nobody fights
+    // their own element, so a Flame hero never meets it: their shield is looked at in the raid)
     const foe = element === 'fire' ? 'earth' : 'fire'
     await page.evaluate(([e, foe]) => { void window.__bastions.startMode(e, { mode: 'duel', map: 'ruined-plain', duel: { foe, rounds: 3, standoff: false, dojo: null } }) }, [element, foe])
     await page.waitForFunction(() => { const i = window.__bastions.loadInfo(); return !i.up && !i.hold && window.__bastions.duelInfo().active }, null, { polling: 300 })
@@ -99,6 +101,8 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(((Date.now() 
       h.skipIntro(); h.freezeSim(true)
       for (let i = 0; i < 40 && h.duelInfo().phase !== 'fight'; i++) h.advanceSim(0.25)
       h.autoBlock(false)
+      // (a duel's foe may not throw in the first moments of a round)
+      h.stillFoes(2); h.advanceSim(1.8)
     })
     await bare('#hud, #hud *, body > button, #touch, .ebe, [class^=ebhf]')
     say('no draw while nobody guards', (await frames(5)) === 0)
@@ -106,16 +110,18 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(((Date.now() 
     /** The foe throws from 5 m off. `press`: how long before it lands Block goes down (s); null: not at all. Ends as it lands. */
     const thrown = (press, lands) => page.evaluate(([press, lands]) => {
       const h = window.__bastions
-      h.hold({}); h.stillFoes(1.5); h.advanceSim(1.4); h.setHealth(1) // (held until just before it lands)
+      h.hold({}); h.stillFoes(1.5); h.advanceSim(1.4); h.setHealth(1); h.healFoes() // (held until just before it lands)
       const { player: p, foe: f } = h.duelInfo()
       h.warpFoe(p.x, p.z + 5, true)
-      h.advanceSim(0.02)
+      h.stillFoes(0.1); h.advanceSim(0.02)
       const yaw = 0
       h.pinCamera([p.x + 2.9, 1.9, p.z + 2.6], [p.x, 1, p.z + 1.2])
       h.hold({ yaw })
       const made = h.guardInfo().made.struck
       const hp = h.duelInfo().player.hp
-      const cast = h.labCast(f.id)
+      let cast = false
+      for (let i = 0; i < 20 && !(cast = h.labCast(f.id)); i++) { h.stillFoes(0.1); h.advanceSim(0.1) }
+      h.stillFoes(0.5) // (once thrown it comes by itself: no punch of theirs may land before it)
       for (let t = 0; t < 3; t += 1 / 60) {
         if (press !== null && t >= lands - press) h.hold({ yaw, block: true })
         h.advanceSim(1 / 60)
@@ -124,10 +130,12 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(((Date.now() 
       return { t: -1, cast, stun: 0 }
     }, [press, lands])
     const stun = () => page.evaluate(() => { const h = window.__bastions; return h.unit(h.duelInfo().foe.id).stunT })
-    const hit = await thrown(null, 0)
+    // (what lands may be a blow of the foe's own: the throw itself is what is timed here)
+    let hit
+    for (let i = 0; i < 6 && !hit?.cast; i++) hit = await thrown(null, 0)
     say('the foe\'s throw lands on an open player', hit.cast && hit.t > 0 && !hit.met, JSON.stringify(hit))
     say('and shows no shield', (await frames(3)) === 0)
-    for (const [name, press] of [['block', 0.6], ['parry', 0.13], ['perfect', 0.04]]) {
+    for (const [name, press] of element === 'fire' ? [] : [['block', 0.6], ['parry', 0.09], ['perfect', 0.04]]) {
       // (the foe thinks for themselves too: now and then the throw comes a little sooner or later than the first did)
       let r
       for (let tries = 0; tries < 4; tries++) {
