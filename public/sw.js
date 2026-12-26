@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION when you ship a new build so phones drop old files.
-const VERSION = 'elemental-bases-trial2-walk-v1'
+const VERSION = 'elemental-bases-phone-refresh-v1'
 
 // The character models (~16 MB of .glb) live in their own cache that outlives VERSION: a new build used to
 // throw them away and phones downloaded all of them again, though they rarely change. Each model is checked
@@ -36,13 +36,17 @@ self.addEventListener('activate', (event) => {
       for (const k of keys) {
         if (k === VERSION || k === MODELS || k === DROPIN) continue
         // keep the models an older build cached (they are checked against the server before use)
-        const old = await caches.open(k)
-        for (const req of await old.keys()) {
-          if (!isModel(new URL(req.url)) || (await models.match(req))) continue
-          const res = await old.match(req)
-          if (res) await models.put(req, res).catch(() => {})
+        try {
+          const old = await caches.open(k)
+          for (const req of await old.keys()) {
+            if (!isModel(new URL(req.url)) || (await models.match(req))) continue
+            const res = await old.match(req)
+            if (res) await models.put(req, res).catch(() => {})
+          }
+        } catch {
+          // a cache that cannot be read (a full phone) goes all the same, and does not keep the others here
         }
-        await caches.delete(k)
+        await caches.delete(k).catch(() => {})
       }
       await self.clients.claim()
     })(),
@@ -158,6 +162,17 @@ async function forgeFile(req) {
   return answer
 }
 
+// The build puts a hash in the name of everything under assets/, so such a file never changes. The page and what lies in
+// public/ keep their names from build to build, and GitHub Pages lets the browser hold on to them for ten minutes: a
+// plain fetch right after an update could bring back the old one, and VERSION's cache would then keep it. So the
+// server is asked whether they have changed (a 304 when not).
+function fromNetwork(req, isPage) {
+  // (by its address: not every browser fetches a page's own request again with options of ours)
+  if (isPage) return fetch(req.url, { cache: 'no-cache', credentials: 'same-origin', redirect: 'manual' })
+  if (new URL(req.url).pathname.includes('/assets/')) return fetch(req)
+  return fetch(req, { cache: 'no-cache' })
+}
+
 // waitUntil keeps the worker alive until the write finishes. A bare cache.put
 // can be dropped when the page moves on, and the big captain files go with it.
 function remember(cache, req, res) {
@@ -193,7 +208,7 @@ self.addEventListener('fetch', (event) => {
         if (hit) return hit
       }
       try {
-        const res = await fetch(req)
+        const res = await fromNetwork(req, isPage)
         if (res.ok) event.waitUntil(remember(cache, req, res))
         return res
       } catch {
