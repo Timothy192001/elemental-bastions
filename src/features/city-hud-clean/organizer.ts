@@ -79,8 +79,14 @@ function classifyControl(el: HTMLElement): { group: DrawerGroup; icon: string; f
   return { group: 'tools', icon: '•', fallbackLabel: 'Tool' }
 }
 
+/** Its words, with a gap between a name and the count beside it ("Quests 0/4"). */
+function wordsOf(node: Node): string {
+  if (!node.childNodes?.length) return node.textContent || ''
+  return Array.from(node.childNodes, wordsOf).join(' ')
+}
+
 export function labelForControl(ctrl: ManagedControl): string {
-  const raw = (ctrl.el.textContent || '').replace(/\s+/g, ' ').trim()
+  const raw = wordsOf(ctrl.el).replace(/\s+/g, ' ').trim()
   if (raw) return raw
   if (ctrl.el.classList.contains('ebcx-whole')) return 'City Map'
   const aria = (ctrl.el.getAttribute('aria-label') || '').trim()
@@ -100,6 +106,11 @@ const GROUP_TITLES: Record<DrawerGroup, string> = {
 }
 
 const GROUP_ORDER: DrawerGroup[] = ['views', 'city', 'tools']
+
+/** Written only when it is not so already: even the same value again works out the page's styles anew. */
+function setClass(el: HTMLElement, name: string, on: boolean): void {
+  if (el.classList.contains(name) !== on) el.classList.toggle(name, on)
+}
 
 export class CityHudOrganizer {
   private readonly doc: Document
@@ -220,23 +231,35 @@ export class CityHudOrganizer {
 
     if (typeof MutationObserver !== 'undefined') {
       this.observer = new MutationObserver((records) => {
-        if (this.refreshing) return
-        const external = records.some((r) => {
-          const t = r.target as Node | null
-          if (!t) return false
-          if (this.backdrop && (t === this.backdrop || this.backdrop.contains(t))) return false
-          if (this.menuBtn && (t === this.menuBtn || this.menuBtn.contains(t))) return false
-          return true
-        })
-        if (external) this.refresh()
+        if (records.some((r) => this.matters(r))) this.refresh()
       })
       this.observer.observe(root, {
         childList: true,
         subtree: true,
         attributes: true,
+        attributeOldValue: true,
         attributeFilter: ['class', 'aria-pressed', 'hidden'],
       })
     }
+  }
+
+  /**
+   * Does the menu have to look again for this? Much of the city's page is written every frame, most of it with what was
+   * there already; only a real change to the page's own state, to its rows of buttons or to a button in the menu counts.
+   * (What this misses, `sync` finds within a second.)
+   */
+  private matters(r: MutationRecord): boolean {
+    const t = r.target as HTMLElement
+    const { root } = this
+    if (!root) return false
+    if (r.type === 'attributes') {
+      if (t !== root && !this.managed.has(t) && t.parentElement !== root) return false
+      return t !== this.backdrop && t.getAttribute(r.attributeName!) !== r.oldValue
+    }
+    if (t === root || t.parentElement === root) return !t.closest('.ebhc-backdrop') && [...r.addedNodes, ...r.removedNodes].some((n) => n.nodeType === 1)
+    // the words on a button are read only while the menu shows them
+    if (this.open) for (const el of this.managed.keys()) if (el.contains(t)) return true
+    return false
   }
 
   refresh(): void {
@@ -247,14 +270,15 @@ export class CityHudOrganizer {
       this.refreshInner(root)
     } finally {
       this.refreshing = false
+      // (all of it has just been seen, and the rest was written here)
+      this.observer?.takeRecords()
     }
   }
 
   private refreshInner(root: HTMLElement): void {
-
     const defending = root.classList.contains('ebct-defend')
-    root.classList.toggle(ACTIVE_CLASS, !defending)
-    root.classList.toggle(SHOW_NAV_CLASS, this.showNav)
+    setClass(root, ACTIVE_CLASS, !defending)
+    setClass(root, SHOW_NAV_CLASS, this.showNav)
 
     if (this.menuBtn && this.menuBtn.hidden !== defending) {
       this.menuBtn.hidden = defending
@@ -333,13 +357,14 @@ export class CityHudOrganizer {
     this.hiddenEls = nextHidden
     this.managed = nextManaged
 
-    const sig = [...nextManaged.values()]
+    if (this.open && this.signature() !== this.lastSignature) this.renderDrawer()
+  }
+
+  /** What the open menu shows. */
+  private signature(): string {
+    return [...this.managed.values()]
       .map((c) => `${c.group}|${labelForControl(c)}|${c.el.getAttribute('aria-pressed') ?? ''}|${c.el.hidden ? '1' : '0'}`)
       .join('\n')
-    if (this.open && sig !== this.lastSignature) {
-      this.lastSignature = sig
-      this.renderDrawer()
-    }
   }
 
   setOpen(open: boolean): void {
@@ -351,15 +376,15 @@ export class CityHudOrganizer {
     if (this.backdrop) {
       this.backdrop.hidden = !open
     }
-    if (open) {
-      this.lastSignature = ''
-      this.renderDrawer()
-    }
+    if (open) this.renderDrawer()
   }
 
   private renderDrawer(): void {
     const body = this.bodyEl
     if (!body) return
+    this.lastSignature = this.signature()
+    // (drawn anew under a thumb that has scrolled it)
+    const { scrollTop } = body
     body.innerHTML = ''
 
     const grouped: Record<DrawerGroup, ManagedControl[]> = {
@@ -455,6 +480,7 @@ export class CityHudOrganizer {
       empty.textContent = 'No extra city tools available.'
       body.appendChild(empty)
     }
+    if (scrollTop > 0) body.scrollTop = scrollTop
   }
 
   private detach(): void {

@@ -1,11 +1,12 @@
 // The sun's day on one walkable city. The city has one look (`CityAtmosphere.look`) that its sky, shadows, windows,
 // lanterns, braziers and the lantern features all read: this writes the light into that one, right after the city has
 // stepped it, so everything follows and nothing is lit twice. Numbers only: no light, mesh, texture or shader is added.
+// It writes under the sun only: the moon's light is the city's own, and written once, by the city.
 import * as THREE from 'three'
 import { setAir, type AirUniforms } from '../../bases/city-details/lighting-atmosphere/effects.ts'
-import { ease, sunDirection, type AtmosphereLook, type CityAtmosphere, type TimeOfDay } from '../../bases/city-details/lighting-atmosphere/index.ts'
+import { ease, type AtmosphereLook, type CityAtmosphere, type Rgb, type TimeOfDay } from '../../bases/city-details/lighting-atmosphere/index.ts'
 import type { CityWorld } from '../../bases/integration/city-details/city.ts'
-import { LEAN_TIME, RAID, RAID_WAIT, READABLE, copyLook, hourLook, lateLook, layChange, layLight } from './rules.ts'
+import { LEAN_TIME, RAID, RAID_WAIT, READABLE, SUN_OWNED, copyLook, hourLook, lateLook, layChange, layLight } from './rules.ts'
 
 /** What is used of a `CityWorld`. */
 export type ArcWorld = Pick<CityWorld, 'scene' | 'plan' | 'view'>
@@ -20,11 +21,20 @@ const OFF = { sun: 84, rim: 56 } as const
 /** Where the city's light from behind stands: so far round from the sun, so high. */
 const RIM = { turn: 158, up: 24 } as const
 
+const RAD = Math.PI / 180
+/** `sunDirection`, `off` metres out, into `v`: for every frame, so without a list. */
+function stand(v: THREE.Vector3, azimuth: number, elevation: number, off: number): THREE.Vector3 {
+  const flat = Math.cos(elevation * RAD) * off
+  return v.set(Math.sin(azimuth * RAD) * flat, Math.sin(elevation * RAD) * off, Math.cos(azimuth * RAD) * flat)
+}
+
 const named = <T extends THREE.Object3D>(root: THREE.Object3D, name: string): T => {
   const o = root.children.find((c) => c.name === name)
   if (!o) throw new Error(`the city has no ${name}`)
   return o as T
 }
+
+const paint = (c: THREE.Color, rgb: Readonly<Rgb>): THREE.Color => c.setRGB(rgb[0], rgb[1], rgb[2])
 
 export class SunArc {
   hour: TimeOfDay
@@ -70,6 +80,7 @@ export class SunArc {
     this.was = { update: air.update, setTimeOfDay: air.setTimeOfDay }
     air.setTimeOfDay = this.turn
     air.update = this.step
+    root.userData[SUN_OWNED] = true
     this.lean(0)
   }
 
@@ -116,6 +127,8 @@ export class SunArc {
       // (counted as the city counts it, to the same frame)
       this.t = Math.min(1, this.t + step / this.length)
       if (this.t < 1) {
+        // (the moon's half of a change is the city's own)
+        if (this.air.look.moon) return
         layChange(this.air.look, this.from, this.to, ease(this.t))
         this.shine()
         return
@@ -131,6 +144,7 @@ export class SunArc {
     const k = ease(this.leant / time)
     if (k === this.laid) return
     this.laid = k
+    if (this.air.look.moon) return
     layLight(this.air.look, this.to, this.late, k)
     // the sky looks at whether it is still the same look, not into it
     const { sky } = this.world as unknown as Inside
@@ -143,16 +157,16 @@ export class SunArc {
     const { sun, rim, hemi, fog, air } = this
     const { look } = air
     // (a sun that casts shadows is put in its place by the city right after)
-    sun.position.set(...sunDirection(look.sunAzimuth, look.sunElevation)).multiplyScalar(OFF.sun).add(sun.target.position)
-    sun.color.setRGB(...look.sunColor)
+    stand(sun.position, look.sunAzimuth, look.sunElevation, OFF.sun).add(sun.target.position)
+    paint(sun.color, look.sunColor)
     sun.intensity = look.sunIntensity
-    rim.position.set(...sunDirection(look.sunAzimuth + RIM.turn, RIM.up)).multiplyScalar(OFF.rim)
-    rim.color.setRGB(...look.rimColor)
+    stand(rim.position, look.sunAzimuth + RIM.turn, RIM.up, OFF.rim)
+    paint(rim.color, look.rimColor)
     rim.intensity = look.rimIntensity
-    hemi.color.setRGB(...look.hemiSky)
-    hemi.groundColor.setRGB(...look.hemiGround)
+    paint(hemi.color, look.hemiSky)
+    paint(hemi.groundColor, look.hemiGround)
     hemi.intensity = look.hemiIntensity
-    fog.color.setRGB(...look.fogColor)
+    paint(fog.color, look.fogColor)
     setAir(this.uniforms, look)
   }
 
@@ -177,6 +191,7 @@ export class SunArc {
   /** The city goes on, or down, without it. */
   dispose(): void {
     const { air } = this
+    delete air.root.userData[SUN_OWNED]
     if (air.update === this.step) air.update = this.was.update
     if (air.setTimeOfDay === this.turn) air.setTimeOfDay = this.was.setTimeOfDay
     if (this.changing) return

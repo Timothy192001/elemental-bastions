@@ -46,7 +46,6 @@ export class Reopen<F extends string> {
       this.want = null
       return
     }
-    this.at.push(this.now)
     this.want = faction
     this.next = this.since = 0
     this.outside = false
@@ -69,7 +68,8 @@ export class Reopen<F extends string> {
       return
     }
     if (this.since >= REOPEN.tries[this.next]) {
-      this.next++
+      // (counted when it is really opened again, so a picture lost on the way out to somewhere else uses up nothing)
+      if (!this.next++) this.at.push(this.now)
       if (this.open(this.want) || this.next >= REOPEN.tries.length) return this.forget()
     }
     this.since += dt

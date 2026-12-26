@@ -31,8 +31,9 @@ const CSS = `
   margin-left: auto !important;
   order: 99 !important;
 }
-.ebct-root:has(.ebct-veil:not(.gone)) .eb-hud-menu-btn {
-  visibility: hidden;
+/* the narrow page's row break (city-details/styles.ts) would take all the room there is for the name */
+.ebct-root.ebhc-active:not(.ebct-defend) .ebct-top::before {
+  display: none !important;
 }
 .eb-hud-menu-btn {
   pointer-events: auto;
@@ -113,8 +114,8 @@ const CSS = `
   color: #f8e9cb;
 }
 .ebhc-close {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 10px;
   border: 1px solid rgba(243, 230, 200, 0.28);
   background: rgba(255, 255, 255, 0.06);
@@ -184,6 +185,33 @@ const CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1 1 auto;
+}
+/* a blur over a picture that is drawn anew every frame is worked out every frame as well */
+@media (pointer: coarse) {
+  .ebhc-backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+/* a phone held sideways: three in a row, less to scroll, and the base still in sight beside it */
+@media (max-height: 480px) and (orientation: landscape) {
+  .ebhc-drawer {
+    width: min(500px, 66vw);
+  }
+  .ebhc-head {
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+  }
+  .ebhc-body {
+    gap: 8px;
+  }
+  .ebhc-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .ebhc-tile-text {
+    white-space: normal;
+  }
 }
 .ebhc-empty {
   margin: 12px 0;

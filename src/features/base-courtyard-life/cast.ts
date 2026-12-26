@@ -132,7 +132,8 @@ export class Cast {
         f.doingT = 0
       } else f.doingT += dt
       const v = m.speed || 1
-      const [s, c] = [Math.sin(m.yaw), Math.cos(m.yaw)]
+      const s = Math.sin(m.yaw)
+      const c = Math.cos(m.yaw)
       const ahead = (m.vx * s + m.vz * c) / v
       const across = (m.vx * c - m.vz * s) / v
       if (p.look === 'spar') {

@@ -36,17 +36,20 @@ export function capShed(share: () => number, shed: Shed = LOAD_SHED): () => void
   }
 }
 
+/** What a card is told: thirteen numbers at most (`coil`). Named, for a list of them would be made for every particle. */
+type Card = (a?: number, b?: number, c?: number, d?: number, e?: number, f?: number, g?: number, h?: number, i?: number, j?: number, k?: number, l?: number, m?: number) => void
+
 const CARDS = ['flame', 'smoke', 'wisp', 'coil'] as const
 type Cards = Pick<Plumes, (typeof CARDS)[number]>
 
 /** Thins the cards of one pool (its bursts are made of the same four). A glow is a light, not a particle. */
 export function capCards(pool: Cards, share: () => number): () => void {
   const thin = new Thinner()
-  const own = pool as unknown as Record<string, (...a: number[]) => void>
+  const own = pool as unknown as Record<string, Card>
   const made = CARDS.map((k) => {
     const was = own[k]
-    const mine = (...a: number[]): void => {
-      if (thin.pass(share())) was.apply(pool, a)
+    const mine: Card = (a, b, c, d, e, f, g, h, i, j, l, m, n) => {
+      if (thin.pass(share())) was.call(pool, a, b, c, d, e, f, g, h, i, j, l, m, n)
     }
     own[k] = mine
     return [k, mine] as const

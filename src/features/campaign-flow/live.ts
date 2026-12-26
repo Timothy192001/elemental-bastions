@@ -40,7 +40,9 @@ export interface CampaignFlow {
 class Run {
   readonly match: Match
   readonly mission: CampaignMission
-  readonly was: Holdings
+  /** Read again once the siege has stood for a moment: one that was restarted is paid for only after the next has begun. */
+  was: Holdings
+  age = 0
   train: EngineTrain | null = null
   hud: EngineHud | null = null
   /** Seconds since the end; whether its summary has been shown. */
@@ -93,13 +95,15 @@ export function startCampaignFlow(ctx: FeatureContext): CampaignFlow {
   /** The end screen was looked at: from the menu it still goes home. */
   let after: FactionId | null = null
   let look = 0
+  let gone = false
 
   const matchNow = (): Match | null => ctx.hook<Match | null>('siegeMatch')
 
   // the plan, as its orders are given for the first time
   const outside = PlanOrders.prototype.outside
   function watched(this: PlanOrders, ...a: Parameters<typeof outside>): void {
-    planned((this as unknown as { d: Deployment }).d, a[0])
+    // (whoever wrapped it after us may still call it when we are off the page)
+    if (!gone) planned((this as unknown as { d: Deployment }).d, a[0])
     outside.apply(this, a)
   }
   PlanOrders.prototype.outside = watched
@@ -128,6 +132,9 @@ export function startCampaignFlow(ctx: FeatureContext): CampaignFlow {
     run = null
     other = null
     after = null
+    // (a summary, or a way home, of the siege before must not take the player out of this one)
+    going = null
+    close()
     const mission = missionOfMatch(m.o)
     if (mission) run = new Run(m, mission)
     else other = m
@@ -165,8 +172,12 @@ export function startCampaignFlow(ctx: FeatureContext): CampaignFlow {
 
   function travel(dt: number): void {
     if (!going) return
-    const there = ctx.mode === 'city' || ctx.hook<boolean>('openCity', going.to)
-    if (!there && (going.left -= dt) > 0) return
+    if (ctx.phase === 'menu') {
+      const there = ctx.mode === 'city' || ctx.mode === 'base' || ctx.hook<boolean>('openCity', going.to)
+      if (!there && (going.left -= dt) > 0) return
+      // no picture for a walk to be had: the base's own screen has every building as well
+      if (!there && !document.getElementById('menu')?.classList.contains('ebq-open')) stage2.open('base')
+    }
     going = null
     close()
   }
@@ -186,10 +197,13 @@ export function startCampaignFlow(ctx: FeatureContext): CampaignFlow {
       }
 
       if (run) {
+        if (run.age < FLOW.settle && (run.age += dt) >= FLOW.settle && !run.match.result) run.was = holdings(run.mission)
         const state = runState({ phase: ctx.phase, here: m === run.match, result: !!run.match.result })
         if (state === 'gone') {
           run.leave()
           run = null
+          // (left some other way: its summary goes with it. On the way home it stays until the city is there.)
+          if (!going) close()
         } else if (state === 'over' && !run.shown && (run.over += dt) >= FLOW.settle) {
           run.shown = true
           show(run)
@@ -204,9 +218,10 @@ export function startCampaignFlow(ctx: FeatureContext): CampaignFlow {
     info: () => ({ mission: run?.mission.id ?? null, engines: run?.train?.engines ?? [], banner: !!banner, towers: [...towers.ids] }),
 
     dispose() {
+      gone = true
       if (PlanOrders.prototype.outside === watched) PlanOrders.prototype.outside = outside
       run?.leave()
-      run = null
+      run = going = after = null
       close()
       towers.dispose()
       unstyle()

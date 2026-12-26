@@ -82,6 +82,8 @@ async function play(browser, part) {
     localStorage.setItem('eb_tutorial_seen', '1')
     localStorage.setItem('eb_settings', JSON.stringify({ quality: 'low', reduceMotion: true }))
     localStorage.setItem('elemental-bases-save-v1', JSON.stringify({ version: 1, faction: 'flame', resources: { gold: 250, essence: 50 } }))
+    // (the search for a rival, as this script has it; the gate's own campaign: rounds.cjs)
+    localStorage.setItem('eb_siege_campaign_v1', JSON.stringify({ version: 1, pick: 'rival' }))
     localStorage.setItem('elemental-bases-progress-v1', JSON.stringify({ ...save, at: Date.now() }))
   }, SAVE)
   const start = async () => {
@@ -127,11 +129,18 @@ async function play(browser, part) {
     }
     await enter()
     const shown = (sel) => page.locator(sel).first().isVisible()
-    while (!(await shown('.ebqs-ai')) && !(await shown('.ebgd-play'))) await page.waitForTimeout(100)
+    /** The gate asks for a tactic first (war-gate-tactics). */
+    const answered = async () => {
+      while (!(await shown('.ebqs-ai')) && !(await shown('.ebgd-play'))) {
+        if (await shown('.ebtk-way')) { await press('.ebtk-way[data-tactic]'); await page.waitForTimeout(300) } else await page.waitForTimeout(100)
+      }
+    }
+    await answered()
     if (await shown('.ebgd-play')) {
       await press('.ebgd-play .ebgd-head button')
       await until(() => document.querySelector('.ebgd-play').hidden)
       await enter()
+      await answered()
     }
     await press('.ebqs-ai')
   }

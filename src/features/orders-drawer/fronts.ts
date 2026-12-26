@@ -6,7 +6,7 @@ import type { SoldierOrder } from '../../bases/city-expansion/wall-defense/index
 import { PROBLEM_TEXT, type CommandId } from '../../bases/siege/commands/index.ts'
 import { ORDERS } from '../../bases/siege/hud/index.ts'
 import { OrdersDrawer, type Chip } from './drawer.ts'
-import { NOT_YET, TILES, attackCommand, defendTile, giveDefend, giveRaid, raidTile, type TileId } from './rules.ts'
+import { DRAWER, NOT_YET, TILES, attackCommand, defendTile, giveDefend, giveRaid, raidTile, type TileId } from './rules.ts'
 
 export interface Laid {
   /** the raid or the siege it lies over */
@@ -71,15 +71,24 @@ export function overRaid(raid: CityDefense): Laid | null {
     give: (id) => giveRaid(raid, id, send),
     chips,
     press: (id) => find(KEPT.find((k) => k.id === id)!.at)?.click(),
+    opened: (on) => page.classList.toggle('ebod-out', on),
   })
   page.append(drawer.root)
   page.classList.add('ebod-on')
-  const live = (): boolean => !raid.raid.over && !theirs.hasAttribute('data-off') && !document.querySelector('.ebst-root:not([hidden])')
+  const clear = (): boolean => !theirs.hasAttribute('data-off') && !document.querySelector('.ebst-root:not([hidden])')
+  const live = (): boolean => !raid.raid.over && clear()
+  let seen = true
+  let wait = 0
   return {
     of: raid,
     drawer,
     update(dt) {
-      const on = live()
+      // (the page is searched a few times a second, not every frame)
+      if ((wait -= dt) <= 0) {
+        wait = DRAWER.every
+        seen = clear()
+      }
+      const on = seen && !raid.raid.over
       if (drawer.root.hidden === on) {
         drawer.root.hidden = !on
         if (!on) drawer.toggle(false)
@@ -96,7 +105,7 @@ export function overRaid(raid: CityDefense): Laid | null {
       return true
     },
     dispose() {
-      page.classList.remove('ebod-on')
+      page.classList.remove('ebod-on', 'ebod-out')
       drawer.dispose()
     },
   }

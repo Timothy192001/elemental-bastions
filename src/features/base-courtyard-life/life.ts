@@ -92,8 +92,9 @@ export class CourtyardLife {
   private readonly turnY = new THREE.Matrix4()
   private readonly turnX = new THREE.Matrix4()
   private readonly rings: Ring[] = []
+  private readonly everybody: Ring[] = []
   /** the city's own people, for the cart to wait for */
-  private others: readonly Ring[] = []
+  private readonly others: Ring[] = []
   private shapes: readonly Shape[] | null = null
   private since = 1
   private print = ''
@@ -154,7 +155,13 @@ export class CourtyardLife {
     const own = Object.hasOwn(world, 'people')
     const all: World['people'] = () => {
       const list = people.call(world)
-      return this.gone || !this.group.visible ? list : [...list, ...this.rings]
+      if (this.gone || !this.group.visible) return list
+      // (asked for several times a frame: always the same list, read at once by whoever asks)
+      const { everybody } = this
+      everybody.length = 0
+      for (const p of list) everybody.push(p)
+      for (const p of this.rings) everybody.push(p)
+      return everybody
     }
     world.people = all
     this.unhook = () => {
@@ -269,7 +276,8 @@ export class CourtyardLife {
       this.rings[i++].z = p.mind.z
     }
     if (!this.body?.visible) return
-    const [s, c] = [Math.sin(this.heading), Math.cos(this.heading)]
+    const s = Math.sin(this.heading)
+    const c = Math.cos(this.heading)
     this.rings[i].x = this.axle.x
     this.rings[i++].z = this.axle.z
     this.rings[i].x = this.axle.x + s * 0.72
@@ -284,8 +292,8 @@ export class CourtyardLife {
     this.since += dt
     if (this.since >= 0.5) {
       this.since = 0
-      const mine = this.rings
-      this.others = this.world.people().filter((p) => !mine.includes(p))
+      this.others.length = 0
+      for (const p of this.world.people()) if (!this.rings.includes(p)) this.others.push(p)
       if (shapes !== this.shapes) {
         this.shapes = shapes
         this.settle(arrange(this.world.plan.layout, shapes, this.quality))
@@ -324,7 +332,7 @@ export class CourtyardLife {
   private step(m: Mind, x: number, z: number, dt: number): void {
     m.vx = (x - m.x) / dt
     m.vz = (z - m.z) / dt
-    m.speed = Math.hypot(m.vx, m.vz)
+    m.speed = Math.sqrt(m.vx * m.vx + m.vz * m.vz)
     m.walked += m.speed * dt
     m.x = x
     m.z = z
@@ -350,7 +358,10 @@ export class CourtyardLife {
   }
 
   private toPlayer(x: number, z: number): number {
-    return this.player ? Math.hypot(this.player.x - x, this.player.z - z) : Infinity
+    if (!this.player) return Infinity
+    const dx = this.player.x - x
+    const dz = this.player.z - z
+    return Math.sqrt(dx * dx + dz * dz)
   }
 
   private greet(p: Person, dt: number): void {
@@ -362,7 +373,8 @@ export class CourtyardLife {
   }
 
   private placePair(q: Pair): void {
-    const [s, c] = [Math.sin(q.spin), Math.cos(q.spin)]
+    const s = Math.sin(q.spin)
+    const c = Math.cos(q.spin)
     q.a.mind.x = q.at.x + s * q.r
     q.a.mind.z = q.at.z + c * q.r
     q.a.mind.yaw = wrap(q.spin + Math.PI)
@@ -385,7 +397,8 @@ export class CourtyardLife {
     sparAt(q.t, 1, q.b.shape, this.moment)
     q.spin += this.moment.turn * dt
     q.r = toward(q.r, this.moment.radius, SPAR.close * dt)
-    const [s, c] = [Math.sin(q.spin), Math.cos(q.spin)]
+    const s = Math.sin(q.spin)
+    const c = Math.cos(q.spin)
     for (let side = 1; side >= -1; side -= 2) {
       const p = side === 1 ? q.a : q.b
       const m = p.mind
@@ -404,8 +417,9 @@ export class CourtyardLife {
     if (this.meets(e.meet, this.toPlayer(m.x, m.z), dt)) return this.greet(p, dt)
     m.attending = false
     const to = posts[e.to]
-    const [dx, dz] = [to.x - m.x, to.z - m.z]
-    const d = Math.hypot(dx, dz)
+    const dx = to.x - m.x
+    const dz = to.z - m.z
+    const d = Math.sqrt(dx * dx + dz * dz)
     if (d > 0.04) {
       p.look = null
       this.become(m, 'walk')
@@ -455,8 +469,9 @@ export class CourtyardLife {
     const { tower } = this
     const { p, to } = tower
     const m = p.mind
-    const [dx, dz] = [to.x - m.x, to.z - m.z]
-    const d = Math.hypot(dx, dz)
+    const dx = to.x - m.x
+    const dz = to.z - m.z
+    const d = Math.sqrt(dx * dx + dz * dz)
     if (d > 0.04) {
       p.look = null
       this.become(m, 'walk')
@@ -484,7 +499,8 @@ export class CourtyardLife {
     const round = this.plan.round!
     const p = this.carter
     const m = p.mind
-    const [s, c] = [Math.sin(this.heading), Math.cos(this.heading)]
+    const s = Math.sin(this.heading)
+    const c = Math.cos(this.heading)
     const meets = this.v < 0.05 && this.meets(this.cartMeet, this.toPlayer(m.x, m.z), dt)
     m.attending = false
     if (this.left > 0) {
@@ -514,8 +530,9 @@ export class CourtyardLife {
       this.s = (this.s + go) % round.length
       along(round, this.s, this.at)
       this.step(m, this.at.x, this.at.z, dt)
-      const [ax, az] = [this.at.x - this.axle.x, this.at.z - this.axle.z]
-      const l = Math.hypot(ax, az) || 1
+      const ax = this.at.x - this.axle.x
+      const az = this.at.z - this.axle.z
+      const l = Math.sqrt(ax * ax + az * az) || 1
       const roll = l - CART.shaft
       this.axle.x += (ax / l) * roll
       this.axle.z += (az / l) * roll
@@ -531,7 +548,8 @@ export class CourtyardLife {
     }
     // where the shafts are, as the carter's own hands know it
     const off = wrap(this.heading - m.yaw)
-    const [os, oc] = [Math.sin(off), Math.cos(off)]
+    const os = Math.sin(off)
+    const oc = Math.cos(off)
     for (let i = 0; i < 6; i += 3) {
       const side = i ? -1 : 1
       const x = CART.grip[0] * side
@@ -549,7 +567,11 @@ export class CourtyardLife {
     const x = this.at.x + s * 0.9
     const z = this.at.z + c * 0.9
     if (this.toPlayer(x, z) < LIFE.way) return true
-    for (const o of this.others) if (Math.hypot(o.x - x, o.z - z) < 0.75) return true
+    for (const o of this.others) {
+      const dx = o.x - x
+      const dz = o.z - z
+      if (dx * dx + dz * dz < 0.75 * 0.75) return true
+    }
     return false
   }
 
@@ -559,7 +581,8 @@ export class CourtyardLife {
     turnY.makeRotationY(this.heading)
     body!.setMatrixAt(0, m4.copy(turnY).setPosition(x, 0, z))
     turnX.makeRotationX(this.rolled % (Math.PI * 2))
-    const [s, c] = [Math.sin(this.heading), Math.cos(this.heading)]
+    const s = Math.sin(this.heading)
+    const c = Math.cos(this.heading)
     for (let i = 0; i < 2; i++) {
       const side = i ? -CART.track : CART.track
       wheels!.setMatrixAt(i, m4.multiplyMatrices(turnY, turnX).setPosition(x + c * side, CART.wheel, z - s * side))

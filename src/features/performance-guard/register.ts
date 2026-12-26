@@ -30,6 +30,9 @@ let bar: Element | null = null
 let line: HTMLElement | null = null
 let style: HTMLElement | null = null
 let wait = 0
+/** what the bar says now */
+let said = ''
+let down = false
 
 const isCity = (mode: string): boolean => mode === 'city' || mode === 'visit'
 
@@ -76,8 +79,9 @@ function show(ctx: FeatureContext): void {
   }
   const r = reading(ctx)
   const text = r ? readout(r) : ''
-  if (line.textContent !== text) line.textContent = text
-  bar.classList.toggle('ebpr-down', !!r && (r.step > 0 || r.capped))
+  if (text !== said) line.textContent = said = text
+  const less = !!r && (r.step > 0 || r.capped)
+  if (less !== down) bar.classList.toggle('ebpr-down', (down = less))
 }
 
 const plugin: FeaturePlugin & { readonly guard: CityGuard | null; readonly watching: boolean } = {
@@ -101,6 +105,8 @@ const plugin: FeaturePlugin & { readonly guard: CityGuard | null; readonly watch
       style?.remove()
       bar?.classList.remove('ebpr-down')
       bar = line = style = null
+      said = ''
+      down = false
     }
   },
 
