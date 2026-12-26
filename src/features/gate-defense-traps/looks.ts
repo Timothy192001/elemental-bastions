@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { FACTION_COLORS } from '../../bases/core/index.ts'
 import { noiseUniform } from '../../game/element-glsl.ts'
 import type { Plumes } from '../../game/plume-visuals.ts'
+import { store, store4 } from '../buildable-defense-traps/uploads.ts'
 import { GROUND, KINDS, RISE, SINK, TRAPS, onRoad, type GateTrap, type GateTraps, type TrapEvent, type TrapKind } from './rules.ts'
 import { baseOf, moverOf } from './shapes.ts'
 
@@ -260,22 +261,21 @@ export class GateLooks {
       const up = t.phase === 'rising' ? t.t / RISE : t.phase === 'sinking' ? Math.max(0, 1 - t.t / SINK) : 1
       l.on = t.phase === 'active' ? Math.min(1, l.on + dt / 0.12) : Math.max(0, l.on - dt / 0.5)
       this.pose(t, l, up)
-      this.mark.setMatrixAt(marks, this.matrix.makeTranslation(t.x, MARK, t.z))
+      const at = this.matrix.makeTranslation(t.x, MARK, t.z).elements
+      store(this.mark.instanceMatrix, marks, at)
       if (l.shaft > 0) {
         l.shaft -= dt
-        this.shaft.setMatrixAt(shafts, this.matrix)
-        this.light.setXYZW(shafts++, l.tone.r, l.tone.g, l.tone.b, Math.min(1, Math.max(0, l.shaft) / 0.9))
+        store(this.shaft.instanceMatrix, shafts, at)
+        store4(this.light, shafts++, l.tone.r, l.tone.g, l.tone.b, Math.min(1, Math.max(0, l.shaft) / 0.9))
       }
-      this.look.setXYZW(marks, i, up, l.on, t.phase === 'fuse' ? 1 : 0)
-      this.tones.setXYZ(marks++, l.tone.r, l.tone.g, l.tone.b)
+      store4(this.look, marks, i, up, l.on, t.phase === 'fuse' ? 1 : 0)
+      store4(this.tones, marks++, l.tone.r, l.tone.g, l.tone.b)
       this.emit(t, l, dt)
     }
     this.mark.count = marks
     this.mark.visible = marks > 0
     this.shaft.count = shafts
     this.shaft.visible = shafts > 0
-    if (shafts) this.shaft.instanceMatrix.needsUpdate = this.light.needsUpdate = true
-    if (marks) this.mark.instanceMatrix.needsUpdate = this.look.needsUpdate = this.tones.needsUpdate = true
   }
 
   private pose(t: GateTrap, l: Look, up: number): void {

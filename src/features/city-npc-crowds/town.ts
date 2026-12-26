@@ -83,7 +83,10 @@ export class Town {
     if (!here) return
     this.since += dt
     if (world.view !== this.view || this.since >= LOOK) this.look(shapes)
-    Object.assign(player, { x: at.x, z: at.z, yaw: at.yaw ?? 0, speed: at.speed ?? 0 })
+    player.x = at.x
+    player.z = at.z
+    player.yaw = at.yaw ?? 0
+    player.speed = at.speed ?? 0
     eye.x = camera.position.x
     eye.z = camera.position.z
     bodies.update(dt, player)

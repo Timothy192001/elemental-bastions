@@ -8,6 +8,7 @@ import { noiseUniform } from '../../game/element-glsl.ts'
 import type { Plumes } from '../../game/plume-visuals.ts'
 import { GROUND, SOCKETS, nearestFree, type Builder, type LaneTrap, type LaneTraps, type TrapEvent } from './rules.ts'
 import { frameOf, moverOf } from './shapes.ts'
+import { store, store4 } from './uploads.ts'
 
 const MOST = SOCKETS.length
 const TAU = Math.PI * 2
@@ -332,23 +333,21 @@ export class LaneLooks {
       e.flash = Math.max(0, e.flash - dt / 0.8)
       // (nobody builds in a wave: free ground is marked only while it can be used)
       if (t.phase === 'empty' && !quiet && t.built === 0) continue
-      this.sheet.setMatrixAt(sheets, this.at(t, SHEET))
-      this.look.setXYZW(sheets++, e.on, ready, t.phase === 'empty' ? Math.min(t.built, 0.99) : 1, e.flash)
+      store(this.sheet.instanceMatrix, sheets, this.at(t, SHEET).elements)
+      store4(this.look, sheets++, e.on, ready, t.phase === 'empty' ? Math.min(t.built, 0.99) : 1, e.flash)
       if (t.phase === 'empty' ? t.built > 0 : t.phase === 'recharge') {
-        this.gauge.setMatrixAt(gauges, this.at(t, 2.3))
-        this.fill.setXY(gauges++, t.phase === 'empty' ? t.built : ready, t.phase === 'empty' ? 1 : Math.min(1, t.t * 2))
+        store(this.gauge.instanceMatrix, gauges, this.at(t, 2.3).elements)
+        store4(this.fill, gauges++, t.phase === 'empty' ? t.built : ready, t.phase === 'empty' ? 1 : Math.min(1, t.t * 2))
       }
       if (t.phase === 'empty') continue
-      this.frame.setMatrixAt(solids, this.at(t, 0))
-      this.mover.setMatrixAt(solids++, this.move(t, e, ready, dt))
+      store(this.frame.instanceMatrix, solids, this.at(t, 0).elements)
+      store(this.mover.instanceMatrix, solids++, this.move(t, e, ready, dt).elements)
       this.emit(t, e, ready, dt)
     }
     this.end(this.frame, solids)
     this.end(this.mover, solids)
     this.end(this.sheet, sheets)
     this.end(this.gauge, gauges)
-    this.look.needsUpdate = sheets > 0
-    this.fill.needsUpdate = gauges > 0
     if (this.sign) {
       const free = quiet ? nearestFree(traps, builder?.x ?? 0, builder?.z ?? 0) : null
       this.sign.visible = !!free && free.built === 0
@@ -359,7 +358,6 @@ export class LaneLooks {
   private end(mesh: THREE.InstancedMesh, n: number): void {
     mesh.count = n
     mesh.visible = n > 0
-    if (n) mesh.instanceMatrix.needsUpdate = true
   }
 
   private at(t: LaneTrap, y: number, turn = 0, tall = 1, wide = 1): THREE.Matrix4 {
@@ -420,7 +418,8 @@ export class LaneLooks {
         continue
       }
       const a = Math.random() * TAU
-      const [x, z] = [Math.sin(a), Math.cos(a)]
+      const x = Math.sin(a)
+      const z = Math.cos(a)
       if (faction === 'flame') cards.flame(t.x + rnd(hx), 0.1, t.z + rnd(hz), 0, 0.5, 0, 0.5, 0.2 + 0.3 * ready, 0, 1.6, 1.4, 0.7)
       else if (faction === 'gale') cards.wisp(t.x + x * hx * 1.5, 0.5, t.z + z * hz * 1.7, -x * 3, 0.2, -z * 2.4, 0.7, 0.3, 0, 5, 0xeaf4f6, 0.5)
       else cards.smoke(t.x + x * hx * 1.3, 0.25, t.z + z * hz * 1.5, -x * 1.7, 0.1, -z * 1.3, 1, 0.5, 0, faction === 'tide' ? 0xd6eefa : 0xa38a60, 0.4, 0)
