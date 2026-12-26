@@ -9,7 +9,7 @@ on now: `chargeNow.match` for the moves of a match, `chargeNow.wall` for the thr
 | `register.ts` | the plugin: finds the hero's body (`MotionDrive.update` is wrapped), puts the glow at their feet and the bar on the page |
 | `stance.ts` | pure: the grounded stance per element (Stone hauls a rock up, Flame sights and draws a fist back, Tide holds a ball of water, Gale winds the air up), and the slam as the blow goes off (Stone smashes the ground) |
 | `glow.ts` | motes drawn in and a closing ring on the ground, two draw calls and two programs for all four elements, no light of its own |
-| `bar.ts` | the bar (`ebch-` CSS): there only while something charges, 0 to 100 %, a flash when full and a slow pulse while held |
+| `bar.ts` | the bar (`ebch-` CSS): there only while something charges, 0 to 100 %, a flash when full and a slow pulse while held. On a phone in a match it is a line of the stamina's own column (`.ebe-base`), so it lies over neither the stamina nor a move |
 | `rules.ts` | pure: colours, counts per quality, what the bar shows |
 
 - Reduce Motion: no flash, no pulse, no trembling, slower motes. Low quality: 36 motes instead of 72 or 120.

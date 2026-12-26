@@ -21,8 +21,9 @@ const CSS = `
 /* under the duel's Challenge chip (at 58 %) and over the stamina bar and the tips */
 @media (max-width:560px){.ebch{width:170px;margin-left:-85px;top:calc(58% + 49px)}.ebch-track{height:7px}.ebch-n{font-size:11px;margin-top:3px}}
 @media (max-height:500px){.ebch{width:168px;margin-left:-84px;top:calc(58% + 52px)}.ebch-track{height:7px}.ebch-n{font-size:11px;margin-top:4px}}
-/* a small phone held sideways: left of the ring of buttons */
-@media (max-height:500px) and (max-width:820px){.ebch{left:auto;right:338px;margin-left:0}}
+/* on a phone in a match it is a line of the stamina's own column, right over the bar: whatever stands there makes room */
+.ebe-base>.ebch{display:none;position:relative;left:auto;top:auto;width:168px;max-width:100%;margin:0}
+.ebe-base>.ebch.on{display:block}
 `
 const css = (n: number): string => `#${n.toString(16).padStart(6, '0')}`
 
@@ -35,6 +36,7 @@ export class ChargeBar {
   private percent = -1
   private on = false
   private full = false
+  private calm = false
   private past = Infinity
   private last = 0
 
@@ -48,7 +50,8 @@ export class ChargeBar {
     document.head.append(this.style)
   }
 
-  update(dt: number, v: ChargeView, host: HTMLElement, calm: boolean): void {
+  /** `hostOf` is only asked as the bar comes. */
+  update(dt: number, v: ChargeView, hostOf: () => HTMLElement | null, calm: boolean): void {
     if (v.on) {
       this.past = 0
       this.last = v.level
@@ -56,8 +59,8 @@ export class ChargeBar {
     const { show, percent, full } = barLook(v.on, v.level, this.past, this.last)
     if (show !== this.on) {
       this.on = show
-      if (show && this.root.parentElement !== host) host.append(this.root)
-      this.root.classList.toggle('calm', calm)
+      if (show) this.stand(hostOf())
+      if (calm !== this.calm) this.root.classList.toggle('calm', (this.calm = calm))
       this.root.classList.toggle('on', show)
     }
     if (full !== this.full) this.root.classList.toggle('full', (this.full = full))
@@ -73,9 +76,16 @@ export class ChargeBar {
     this.num.textContent = `${percent}%`
   }
 
+  private stand(host: HTMLElement | null): void {
+    const column = document.body.classList.contains('ebe-ontouch') ? host?.querySelector<HTMLElement>('#ebe-hud:not([hidden]) .ebe-base') : null
+    const to = column ?? host
+    if (to && this.root.parentElement !== to) to.insertBefore(this.root, column?.querySelector(':scope > .ebe-row') ?? null)
+  }
+
   /** At once (another screen). */
   hide(): void {
     this.past = Infinity
+    if (!this.on && !this.full) return
     this.on = this.full = false
     this.root.classList.remove('on', 'full')
   }

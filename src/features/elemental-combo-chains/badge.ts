@@ -14,12 +14,13 @@ const CSS = `
 .ebkc-marks i.lit{background:var(--c);box-shadow:0 0 0 1px rgba(0,0,0,.45),0 0 7px var(--c)}
 .ebkc[data-surge=surge] span,.ebkc[data-surge=finisher] span{color:var(--c)}
 .ebkc-match{right:calc(50% - 330px);top:calc(33% + 78px)}
-body.eb-phone .ebkc-match{right:calc(50% - 178px);top:calc(25% + 58px)}
+/* (on a phone never past the left edge of the moves: the third reaches 222 of their units in from the right) */
+body.eb-phone .ebkc-match{right:max(calc(50% - 178px),calc(max(4px,env(safe-area-inset-right)) + 232*var(--ebe-u,1px)));top:calc(25% + 58px)}
 .ebkc-raid{right:max(16px,env(safe-area-inset-right));top:26%}
 .ebkc-raid b{display:block}
 @media (max-height:480px){.ebkc-raid{top:76px}}
 /* upright: under the Sound button, which stands a fixed way from the top */
-@media (max-width:480px){body.eb-phone .ebkc-match{top:max(calc(25% + 58px),calc(env(safe-area-inset-top) + 294px))}}
+@media (max-width:600px) and (orientation:portrait){body.eb-phone .ebkc-match{right:calc(50% - 178px);top:max(calc(25% + 58px),calc(env(safe-area-inset-top) + 294px))}}
 @media (max-height:480px),(max-width:480px){.ebkc{font-size:10px}.ebkc b{font-size:26px}.ebkc-marks i{width:7px;height:7px}}
 `
 
@@ -33,6 +34,11 @@ export class Badge {
   private readonly word = document.createElement('span')
   private readonly marks: HTMLElement[] = []
   private shown = false
+  /** what the page shows: only what differs is written */
+  private n = 0
+  private said = ''
+  private surge = ''
+  private color = -1
 
   constructor(parent: HTMLElement, raid: boolean) {
     const { root, inner } = this
@@ -53,12 +59,15 @@ export class Badge {
     if (n < CHAIN.from) return
     const { root } = this
     const surge = surgeAt(n)
-    this.num.textContent = String(n)
-    this.word.textContent = word
-    for (let i = 0; i < this.marks.length; i++) this.marks[i].classList.toggle('lit', i < n)
-    root.dataset.surge = surge
-    root.style.setProperty('--c', `#${color.toString(16).padStart(6, '0')}`)
-    root.classList.add('on')
+    if (n !== this.n) {
+      this.num.textContent = String(n)
+      for (let i = 0; i < this.marks.length; i++) if (i < n !== i < this.n) this.marks[i].classList.toggle('lit', i < n)
+      this.n = n
+    }
+    if (word !== this.said) this.word.textContent = this.said = word
+    if (surge !== this.surge) root.dataset.surge = this.surge = surge
+    if (color !== this.color) root.style.setProperty('--c', `#${(this.color = color).toString(16).padStart(6, '0')}`)
+    if (!this.shown) root.classList.add('on')
     this.shown = true
     if (!calm) this.inner.animate([{ transform: `scale(${POP[surge]})` }, { transform: 'scale(1)' }], { duration: surge === 'none' ? 160 : 340, easing: 'cubic-bezier(.2,.8,.3,1)' })
   }
