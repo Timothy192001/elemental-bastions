@@ -294,6 +294,7 @@ describe('the loop\u2019s own features', () => {
     'campaign-flow/campaign-flow', 'campaign-progression-flow/campaign-progression-flow', 'city-stations/city-stations',
     'base-tier-upgrades/base-tier-upgrades', 'base-growth-and-army-camp/base-growth-and-army-camp',
     'combat-hit-feel-audio-polish/combat-hit-feel-audio-polish', 'mobile-first-run-polish/mobile-first-run-polish',
+    'siege-campaign-progress/siege-campaign-progress',
   ]
   it.concurrent.each(FILES)('%s', async (file) => {
     await new Promise<void>((done, fail) =>
