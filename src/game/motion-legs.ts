@@ -807,7 +807,11 @@ export class Legs {
         // (a slow walk's foot is lifted too: mixed with the stance, its swing would skim over the ground and seem to slide)
         const S = LEGS.skim
         const pace = w.firm ? S.firm : S.calm
-        const slow = w.kind === GAIT && down < LEGS.on ? ramp(vx * vx + vz * vz, pace[1] * pace[1], pace[0] * pace[0]) : 0
+        // In a braking blend both clips can signal contact while a free
+        // boot is still travelling forward. Clear the toe until it settles.
+        const travel = f.vx * vx + f.vz * vz
+        const slow = w.kind !== GAIT ? 0 : down < LEGS.on ? ramp(vx * vx + vz * vz, pace[1] * pace[1], pace[0] * pace[0])
+          : w.firm ? ramp(travel, 1, 4) : 0
         const up = f.hurry > 0 ? 0.07 : slow > 0 ? Math.max(0, S.high - Math.max(0, sole)) * slow : home && down > LEGS.off && off > LEGS.near ? Math.min(O[2], O[0] + O[1] * off) * ramp(off, LEGS.near, 0.06) : 0
         springTo(f.oy, up, slow > 0 ? 0.07 : 0.1, dt)
       }

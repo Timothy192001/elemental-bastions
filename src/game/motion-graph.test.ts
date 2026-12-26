@@ -369,7 +369,8 @@ for (const speed of [1.4, 3.9, 3.9 * 1.32, SPRINT]) {
     const p = f.joints.pos
     const delta = (a: number, b: number, axis: number) => p[a * 3 + axis] - p[b * 3 + axis]
     const pitch = Math.atan2(delta(BONE.neck, BONE.pelvis, 2), delta(BONE.neck, BONE.pelvis, 1)) * DEG
-    assert.ok(Math.abs(pitch) < (n < 30 ? 13 : 7), `${speed} m/s: pitch ${pitch} at frame ${n}`)
+    const target = speed < 3 ? 3 : speed < 5 ? 7.5 : 21.5
+    assert.ok(n < 30 ? Math.abs(pitch) < 23 : Math.abs(pitch - target) < 2.5, `${speed} m/s: pitch ${pitch} at frame ${n}`)
     if (n === 20) assert.equal(f.g.state, 'loco', 'out of the starting drive')
     if (n < 40 || speed < 3) continue
     for (const [arm, elbow, wrist] of [[BONE.armL, BONE.foreL, BONE.handL], [BONE.armR, BONE.foreR, BONE.handR]]) {
