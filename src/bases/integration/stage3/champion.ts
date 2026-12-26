@@ -11,6 +11,19 @@ export const CHAMPION = {
   radius: 0.5, scale: 1.18,
 } as const
 
+type Collide = (p: Champion, r: number) => void
+
+/**
+ * How a champion fights the other side's hero, man to man, when somebody else decides it (a feature sets `mind`). Without
+ * one it walks up and strikes every `CHAMPION.every` seconds, as it always did.
+ */
+export interface ChampionMind {
+  /** One tick of the fight, `walkChampion` and all. `strike`: a blow of `damage` at the hero (it is not asked who is in reach). */
+  step(c: Champion, hero: { readonly x: number; readonly z: number; readonly yaw: number }, dt: number, collide: Collide, strike: (damage: number, knock: number) => void): void
+  /** The hero is out of its sight, or it is not up. */
+  leave(c: Champion, dt: number): void
+}
+
 export interface Champion {
   side: SiegeSide
   x: number
@@ -31,6 +44,7 @@ export interface Champion {
   kx: number
   kz: number
   left: number
+  mind?: ChampionMind
 }
 
 export function makeChampion(side: SiegeSide, x: number, z: number, yaw: number, level: number): Champion {
@@ -38,8 +52,8 @@ export function makeChampion(side: SiegeSide, x: number, z: number, yaw: number,
   return { side, x, z, yaw, hp: maxHp, maxHp, power: 1 + 0.05 * (level - 1), up: true, deadT: 0, hitT: 9, swing: -1, cool: 1, struck: false, stun: 0, pace: 0, kx: 0, kz: 0, left: CHAMPION.times }
 }
 
-/** One tick of walking to a point; `stop` metres short of it is there. */
-export function walkChampion(c: Champion, to: { x: number; z: number } | null, stop: number, dt: number, collide: (p: Champion, r: number) => void): void {
+/** One tick of walking to a point; `stop` metres short of it is there. `face`: looks there, whatever the way it walks. */
+export function walkChampion(c: Champion, to: { x: number; z: number } | null, stop: number, dt: number, collide: Collide, speed: number = CHAMPION.speed, face: { readonly x: number; readonly z: number } | null = to): void {
   c.hitT += dt
   c.cool -= dt
   c.stun = Math.max(0, c.stun - dt)
@@ -50,12 +64,14 @@ export function walkChampion(c: Champion, to: { x: number; z: number } | null, s
     const dx = to.x - c.x
     const dz = to.z - c.z
     const d = Math.hypot(dx, dz)
-    if (d > 0.05) {
-      const want = Math.atan2(dx, dz)
+    const lx = face ? face.x - c.x : dx
+    const lz = face ? face.z - c.z : dz
+    if (lx * lx + lz * lz > 0.0025) {
+      const want = Math.atan2(lx, lz)
       c.yaw += Math.atan2(Math.sin(want - c.yaw), Math.cos(want - c.yaw)) * Math.min(1, 9 * dt)
     }
     if (d > stop && c.swing < 0) {
-      const v = Math.min(CHAMPION.speed * dt, d - stop)
+      const v = Math.min(speed * dt, d - stop)
       c.x += (dx / d) * v
       c.z += (dz / d) * v
     }

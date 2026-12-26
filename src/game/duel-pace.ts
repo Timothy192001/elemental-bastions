@@ -29,6 +29,20 @@ export const DUEL_PACE = {
   cool: { chain: 1.6, heavy: 5, element: 3.6, charge: 7 } as Record<AttackKind, number>,
   /** ... and by skill */
   coolOf: { recruit: 1.4, samurai: 1, shogun: 0.8, master: 0.65 } as PerSkill,
+  /**
+   * Each element keeps its own time, against the numbers above and below. `open` / `next` / `element`: how long it draws
+   * back; `cool`: how soon each kind of attack comes again; `counter`: what is left of its rest once it has turned one of
+   * the player's moves away. Stone: long, plain wind-ups, and its heavies most often. Tide: one move after another.
+   * Flame: short fuses and a rush across the court, then it has to wait like anybody. Gale: throws and rushes, few heavies.
+   */
+  beat: {
+    earth: { open: 1.3, next: 1.15, element: 1.25, cool: { chain: 1.15, heavy: 0.8, element: 1, charge: 1.3 }, counter: 0.5 },
+    water: { open: 1.1, next: 1.1, element: 1.05, cool: { chain: 1, heavy: 1.15, element: 0.85, charge: 1.15 }, counter: 0.65 },
+    fire: { open: 0.95, next: 0.85, element: 0.9, cool: { chain: 0.9, heavy: 1.35, element: 1.15, charge: 0.75 }, counter: 0.85 },
+    air: { open: 1, next: 0.95, element: 0.95, cool: { chain: 1.1, heavy: 1.3, element: 0.85, charge: 0.95 }, counter: 0.6 },
+  } as Readonly<Record<ElementId, { open: number; next: number; element: number; cool: Readonly<Record<AttackKind, number>>; counter: number }>>,
+  /** whatever the element and the skill, nothing is shown for less than this (s), and no counter comes sooner */
+  least: { open: 0.27, next: 0.2, element: 0.32, counter: 0.35 },
   /** no big attack straight out of the grace: they first come this long into a round */
   first: { chain: 0, heavy: 3, element: 1.8, charge: 4 } as Record<AttackKind, number>,
   /** from the first sign of an attack to the blow (s): a chain's first blow, the ones after it, an element move */
@@ -175,23 +189,30 @@ export function attackBegan(p: FoePace, kind: AttackKind): void {
   p.live = kind
   p.tell = -1
   p.lasts = kind === 'element' ? DUEL_PACE.lasts : 0
-  p.cool[kind] = DUEL_PACE.cool[kind] * DUEL_PACE.coolOf[p.skill] * DUEL_PACE.restOf[p.el]
+  p.cool[kind] = coolFor(p, kind)
+}
+
+/** Seconds from the start of an attack of this kind to the next of the same kind. */
+export function coolFor(p: FoePace, kind: AttackKind): number {
+  return DUEL_PACE.cool[kind] * DUEL_PACE.coolOf[p.skill] * DUEL_PACE.restOf[p.el] * DUEL_PACE.beat[p.el].cool[kind]
 }
 
 /** An element move: shown first. Returns the seconds until it goes. */
 export function showElement(p: FoePace): number {
-  p.tell = DUEL_PACE.tell.element[p.skill]
+  p.tell = Math.max(DUEL_PACE.least.element, DUEL_PACE.tell.element[p.skill] * DUEL_PACE.beat[p.el].element)
   return p.tell
 }
 
-/** It has answered a move of the player's (a guard, a wall, a dodge, a jump). */
+/** It has answered a move of the player's (a guard, a wall, a dodge, a jump): it comes back at them the sooner for it. */
 export function answered(p: FoePace): void {
   p.wary = DUEL_PACE.wary[p.skill]
+  p.rest = Math.min(p.rest, Math.max(DUEL_PACE.least.counter, p.rest * DUEL_PACE.beat[p.el].counter))
 }
 
 /** Seconds from a blow's start until it lands, for a clip in which it lands after `hitAt`. */
 export function blowLead(p: FoePace, hitAt: number, opening: boolean): number {
-  return Math.max(hitAt, DUEL_PACE.tell[opening ? 'open' : 'next'][p.skill])
+  const k = opening ? 'open' : 'next'
+  return Math.max(hitAt, DUEL_PACE.least[k], DUEL_PACE.tell[k][p.skill] * DUEL_PACE.beat[p.el][k])
 }
 
 // ---- the player ---------------------------------------------------------------
