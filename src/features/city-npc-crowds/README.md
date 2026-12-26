@@ -17,6 +17,7 @@ its folder; nothing outside this folder was changed. It puts nothing on the page
 - **Patrols** of two and three walk behind their leader, in the leader's own footsteps, from street end to street end.
 - **The player** walking up is greeted: one of a group turns and bows, then lets them be after 7 s. Whoever a runner is about to
   hit steps off the line in time, looks after them and goes back. Nobody stands in the player or right before the camera.
+- Whoever is in `CityWorld.people` (the city's own people, the courtyard's) never steps aside, so the crowd does nearly all of it.
 - They walk round walls, stalls, monuments, decorations and new buildings, and keep off doors, streets' middles, building
   plots and the places of the city's own people. While the walls are held ("Defend") nobody is about.
 
@@ -50,4 +51,4 @@ npm run dev    # freshly started; then OUT=<folder> makes pictures instead, PHON
 FACTION=gale node src/features/city-npc-crowds/lab/check.cjs
 ```
 
-The test is **not in `npm test`** yet: `package.json` is not this folder's to edit (AGENTS.md).
+The test runs with `npm test` through `tests/dedupe-npc-traps-audit.vitest.ts`.

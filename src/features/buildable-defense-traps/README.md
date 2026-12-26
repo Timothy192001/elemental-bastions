@@ -28,7 +28,7 @@ on nobody's ground; the test holds all three apart.
 - `register.ts` the plugin. Until there is a raid it is all that is loaded.
 - `rules.ts` pure: every number (`TRAPS`, `GROUND`, `BUILD`, `SOCKETS`) and `LaneTraps`.
 - `works.ts` puts them over one raid by wrapping `raid.update` on that object; `dispose` takes it off again.
-- `looks.ts`, `shapes.ts` at most five draw calls for all six, no lights; shown once the shaders are compiled.
+- `looks.ts`, `shapes.ts` at most five draw calls for all six, no lights; shown once the shaders are compiled. `uploads.ts` (all three trap features use it): only what is news goes to the card.
 
 ## Checks
 

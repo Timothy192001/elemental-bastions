@@ -96,7 +96,7 @@ export function scenery(root: T.Group, c: Corners, faction: FactionId, seed: num
     }
   }
 
-  // A hanging trade colour on the end post of each canopy.
+  // A hanging trade colour on the end post of each canopy (`c.stalls`: those that stand here).
   for (const { x, z } of c.stalls) {
     const post = x - c.m * 0.78
     trim.put(post, 1.61, z + 1.17, 0.085, 3.22, 0.085, wood)
