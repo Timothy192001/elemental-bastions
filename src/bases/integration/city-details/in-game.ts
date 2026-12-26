@@ -9,6 +9,7 @@ import { Plumes } from '../../../game/plume-visuals.ts'
 import { plumes, setPlumes } from '../../../game/plumes.ts'
 import type { Cue } from '../../../game/element-sfx.ts'
 import { getSettings } from '../../../game/settings.ts'
+import { steadyRenderer } from '../../../game/steady-renderer.ts'
 import type { SiegeCue } from '../../../game/siege-sfx.ts'
 import { createCityAudio, type CityAudioEngine } from '../../city-expansion/city-audio/index.ts'
 import { createCityNavigation, type CityNavigation } from '../../city-expansion/city-navigation/index.ts'
@@ -131,6 +132,7 @@ class Walk {
     const canvas = root.querySelector('canvas')!
     // (throws where there is no picture to be had: nothing is on the page yet)
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+    steadyRenderer(this.renderer)
     const q = CITY_QUALITY[quality]
     this.ratio = Math.min(devicePixelRatio || 1, q.pixels)
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping

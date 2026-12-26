@@ -3,7 +3,6 @@
 // back when it closes, so the match behind it is not touched. The choices are character-design.ts, the looks gear.ts.
 
 import * as THREE from 'three'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { makeCaptainState, type Captain, type CaptainState } from './captain.ts'
 import { ACCESSORIES, DESIGN_ELS, GAUNTLETS, OUTFITS, armsOf, getDesign, isPlain, plainDesign, setDesign, toggleExtra, type Accessory, type CharacterDesign, type Gauntlets, type OutfitTier } from './character-design.ts'
 import { ELEMENTS, type ElementId } from './elements.ts'
@@ -11,6 +10,7 @@ import { itemsOf } from './forge-gear.ts'
 import { gearInfo, wearGear } from './gear.ts'
 import type { MotionStage } from './motion-stage.ts'
 import type { RoleId } from './motion-roles.ts'
+import { roomLight } from './room-light.ts'
 import { progression } from '../progression/index.ts'
 import { mountRewards } from '../progression/rewards-panel.ts'
 
@@ -150,14 +150,13 @@ export function openDesigner(o: { stage: MotionStage; el: ElementId; worn?: stri
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 0.05, 30)
   const coarse = matchMedia('(pointer: coarse)').matches
+  let unlight: (() => void) | null = null
   if (renderer) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping
     renderer.shadowMap.enabled = !coarse
     renderer.setPixelRatio(Math.min(coarse ? 1.75 : 2, devicePixelRatio || 1))
-    const pm = new THREE.PMREMGenerator(renderer)
-    scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture
+    unlight = roomLight(renderer, scene)
     scene.environmentIntensity = 0.5
-    pm.dispose()
   }
   const sun = new THREE.DirectionalLight(0xfff0dc, 2.5)
   sun.position.set(1.8, 3.6, 3.2)
@@ -394,7 +393,7 @@ export function openDesigner(o: { stage: MotionStage; el: ElementId; worn?: stri
     rewards.dispose()
     plinth.geometry.dispose()
     rim.geometry.dispose()
-    scene.environment?.dispose()
+    unlight?.()
     renderer?.dispose()
     renderer?.forceContextLoss()
     o.onClose?.()

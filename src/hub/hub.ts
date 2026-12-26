@@ -271,6 +271,7 @@ export function mountHub(into: HTMLElement, host: HubHost): void {
   // the picture lives as long as the menu shows; a match gets the device to itself
   let last = 0
   let running = false
+  let away = 0
   const frame = (now: number): void => {
     if (document.body.dataset.state !== 'menu') {
       running = false
@@ -284,6 +285,12 @@ export function mountHub(into: HTMLElement, host: HubHost): void {
     if (!up() || covered() || loadingUp()) return
     if (!show) begin()
     show?.frame(took, !!held)
+    // taken by the phone and not given back: the fighter gets a new one
+    away = show?.taken ? away + Math.min(0.1, took) : 0
+    if (away < 3) return
+    away = 0
+    show?.dispose()
+    show = null
   }
   /** (a canvas whose drawing context was given back cannot have another: each picture gets a new one) */
   function begin(): void {
