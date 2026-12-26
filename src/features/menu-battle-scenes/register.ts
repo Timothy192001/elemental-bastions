@@ -2,14 +2,10 @@ import type { FeaturePlugin } from '../types.ts'
 
 const plugin: FeaturePlugin = {
   id: 'menu-battle-scenes',
-  label: 'Fortress courtyard and shield clash',
+  label: 'Fortress courtyard',
   mount() {
     if (typeof document === 'undefined') return
     const art = (import.meta.env?.BASE_URL ?? './') + 'art/'
-    const battle = art + 'loading-soldiers-clash-v2.jpg'
-    const image = document.querySelector<HTMLImageElement>('#boot:not([hidden]) .ebl-stage img')
-    const original = image?.getAttribute('src')
-    if (image && original !== battle) image.src = battle
 
     // The menu owns the stacking context and visibility. Suppress the old
     // background request while keeping the showcase and controls above us.
@@ -35,10 +31,6 @@ const plugin: FeaturePlugin = {
     document.head.append(style)
     return () => {
       style.remove()
-      if (image && image.getAttribute('src') === battle && original !== battle) {
-        if (original == null) image.removeAttribute('src')
-        else image.src = original
-      }
     }
   },
 }

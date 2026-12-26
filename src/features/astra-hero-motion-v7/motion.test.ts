@@ -75,6 +75,25 @@ for (const city of [false, true]) {
   }
   hero.drive.reset()
 }
+// Wall charging still reaches the graph write with CityWalk passing through.
+const home = new TestHero(lib, true)
+home.holder.name = 'base-hero-flame'
+const idle = new TestHero(lib, true)
+home.frame(0)
+idle.frame(0)
+assert.deepEqual(home.turns(), idle.turns())
+chargeNow.wall.on = true
+chargeNow.wall.level = 1
+try {
+  for (let i = 0; i < 20; i++) {
+    home.frame(0)
+    idle.frame(0)
+  }
+  assert.notEqual(home.turns().join(), idle.turns().join())
+} finally {
+  chargeNow.wall.on = false
+  chargeNow.wall.level = 0
+}
 if (dispose) dispose()
 assert.deepEqual([MotionDrive.prototype.update, MotionDrive.prototype.reset, CityWalk.prototype.update, MotionBody.prototype.write], before)
 

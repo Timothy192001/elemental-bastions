@@ -1,6 +1,6 @@
 # hero-locomotion-polish
 
-How the hero stands, walks, runs and stops, finer: in the walkable city and, in every match, on the player's own body.
+The plugin adjusts the player's stride in matches. Base heroes keep the Trial 2 pose.
 It is laid over the pose the motion library has just finished (`motion-graph.ts`), the way the ready stances and the
 emotes are, so the upright stance, the clips and the planted feet underneath stay the game's own.
 
@@ -30,7 +30,7 @@ robe at the hips.
 - `clearance.ts` (pure): the trunk and `Clearance`, which keeps the arms out of it.
 - `layer.ts`: `LocomotionLayer`, both of them on one body; the legs are solved back onto the feet's places.
 - `register.ts`: the plugin. Nobody hands out the body that is being posed, so `MotionDrive.update` / `reset` are wrapped
-  while the feature is on and put back when it goes. A base's hero is known by `calm`; in a match everybody is moved the
+  while the feature is on and put back when it goes. The plugin skips `calm` heroes. In a match everybody is moved the
   same way, so the player's body is the one that stands exactly where the player does.
 - `testing.ts`: for the test only: the exported fighters' real skeletons and clips on the real walk.
 

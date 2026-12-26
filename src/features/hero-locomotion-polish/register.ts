@@ -1,4 +1,4 @@
-// The hero's walk and run, finer: in the walkable city and in every match. Nobody hands out the body that is being posed,
+// The hero's walk and run, finer: in every match. Nobody hands out the body that is being posed,
 // so it is met where the motion library moves it: `MotionDrive.update` is wrapped while this feature is on. See README.md.
 import type { CaptainState } from '../../game/captain.ts'
 import { MotionDrive } from '../../game/motion-drive.ts'
@@ -46,8 +46,7 @@ export function createHeroLocomotionPolish(): HeroLocomotionPolish {
       const { update, reset } = proto
       const moved = (proto.update = function (this: MotionDrive, dt: number, s: CaptainState): void {
         update.call(this, dt, s)
-        // (`calm`: the hero of a base, whoever's it is; a match has only one player)
-        if (!on || !(dt > 0) || !(s.calm || isPlayer(ctx, this, dt))) return
+        if (!on || !(dt > 0) || s.calm || !isPlayer(ctx, this, dt)) return
         let layer = layers.get(this)
         if (!layer) layers.set(this, (layer = new LocomotionLayer()))
         layer.update(dt, this.body, this.place)
