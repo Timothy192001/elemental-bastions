@@ -8,8 +8,9 @@ import { HINT, ThumbHint, fieldOf, isDue, readSeen, type Field, type Seen } from
 import { Thumbs } from './thumbs.ts'
 import { DrawHooks, answerLost } from './way-back.ts'
 
-/** Whatever lies over a field and wants an answer first. The city itself says it is a dialog. */
-const OVER = '[role="dialog"]:not(.ebct-root),[aria-modal="true"]:not(.ebct-root)'
+/** Whatever lies over a field and wants an answer first. The city itself says it is a dialog. An open Orders drawer reaches
+ *  down to where the thumb is shown. (Those that say they are hidden need not be measured.) */
+const OVER = ':is([role="dialog"],[aria-modal="true"],.ebod-drawer):not(.ebct-root,[hidden])'
 
 const touch = (): boolean => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
@@ -50,21 +51,26 @@ class Due {
   private thumbs: Thumbs | null = null
   private thumb = false
   private beat = 0
+  /** the page's width: asked for while a thumb moves, it would have the page laid out at once, every frame */
+  private wide = innerWidth
 
   constructor(field: Field) {
     this.field = field
     this.hint = new ThumbHint(field)
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) addEventListener(type, this.fingers, { capture: true, passive: true })
+    addEventListener('resize', this.sized)
   }
 
   get over(): boolean {
     return this.hint.phase === 'gone'
   }
 
+  private readonly sized = (): void => void (this.wide = innerWidth)
+
   /** Is a finger on the stick's side? Only listened to, and only while this hint is due. */
   private readonly fingers = (e: TouchEvent): void => {
     this.thumb = false
-    for (let i = 0; i < e.touches.length; i++) this.thumb ||= e.touches[i].clientX < innerWidth * 0.46
+    for (let i = 0; i < e.touches.length; i++) this.thumb ||= e.touches[i].clientX < this.wide * 0.46
   }
 
   update(ctx: FeatureContext, dt: number): void {
@@ -102,6 +108,7 @@ class Due {
 
   dispose(): void {
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) removeEventListener(type, this.fingers, { capture: true })
+    removeEventListener('resize', this.sized)
     this.thumbs?.dispose()
     this.thumbs = null
   }
