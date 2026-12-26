@@ -56,7 +56,11 @@ export class DuelReader {
     const taken = this.myHp - me.hp
     this.foeHp = foe.hp
     this.myHp = me.hp
-    if (often || Math.hypot(me.x - foe.x, me.z - foe.z) < CLOSE) this.guards(me, foe)
+    // (in a team fight the duel's own foe is off the field, and every parry is told of as it happens: a hold that comes
+    // a fifth of a second after the blow is a hitch)
+    const dx = me.x - foe.x
+    const dz = me.z - foe.z
+    if (often || !foe.alive || dx * dx + dz * dz < CLOSE * CLOSE) this.guards(me, foe)
     if (dealt > TELL.blow) this.landed(dealt, foe)
     if (taken > TELL.blow) this.taken(taken)
     // (Trial 2 has no awakening)

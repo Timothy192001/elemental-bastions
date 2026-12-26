@@ -43,8 +43,8 @@ export class Scorer {
   tally = newTally()
   private round = 0
   private phase = ''
-  private wins: [number, number] = [0, 0]
-  private hp: [number, number] = [0, 0]
+  private readonly wins: [number, number] = [0, 0]
+  private readonly hp: [number, number] = [0, 0]
 
   /** Each frame. True when a new match has begun. */
   step(d: DuelNow): boolean {
@@ -55,14 +55,15 @@ export class Scorer {
       this.tally = newTally(me.id)
       this.round = 0
       this.phase = ''
-      this.wins = [0, 0]
+      this.wins[0] = this.wins[1] = 0
     }
     const t = this.tally
-    const now: [number, number] = [Math.max(0, me.hp), Math.max(0, foe.hp)]
+    const mine = Math.max(0, me.hp)
+    const theirs = Math.max(0, foe.hp)
     // (the blow that ends a round is seen when the round is over already)
     if (d.round === this.round && this.phase === 'fight') {
-      const took = this.hp[0] - now[0]
-      const gave = this.hp[1] - now[1]
+      const took = this.hp[0] - mine
+      const gave = this.hp[1] - theirs
       if (took > 0) t.taken += took
       if (gave > 0) t.dealt += gave
       if (took >= TALLY.blow) t.struck++
@@ -70,12 +71,18 @@ export class Scorer {
       t.best = Math.max(t.best, gave)
     }
     // (by the game's own score, so that a round no frame was drawn in counts too; a draw may leave the score as it was)
-    const up = [(d.wins?.[0] ?? 0) - this.wins[0], (d.wins?.[1] ?? 0) - this.wins[1]]
-    if (up[0] > 0 || up[1] > 0 || (this.phase === 'fight' && d.phase !== 'fight')) t.rounds.push(up[0] > up[1] ? 'won' : up[1] > up[0] ? 'lost' : 'draw')
-    this.hp = now
+    const won = d.wins?.[0] ?? 0
+    const lost = d.wins?.[1] ?? 0
+    const up = won - this.wins[0]
+    const down = lost - this.wins[1]
+    if (up > 0 || down > 0 || (this.phase === 'fight' && d.phase !== 'fight')) t.rounds.push(up > down ? 'won' : down > up ? 'lost' : 'draw')
+    // (written over, not made anew: this runs every frame)
+    this.hp[0] = mine
+    this.hp[1] = theirs
     this.round = d.round ?? 0
     this.phase = d.phase ?? ''
-    this.wins = [d.wins?.[0] ?? 0, d.wins?.[1] ?? 0]
+    this.wins[0] = won
+    this.wins[1] = lost
     return fresh
   }
 }

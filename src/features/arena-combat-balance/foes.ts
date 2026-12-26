@@ -7,6 +7,7 @@ import { ChargeRunner } from '../../game/element-charge-run.ts'
 import { ELEMENTS, type ElementId } from '../../game/elements.ts'
 import { KitRunner, type KitHost } from '../../game/kit-run.ts'
 import { TechniqueRunner } from '../../game/techniques-run.ts'
+import { beside } from '../elemental-surge-ult/beside.ts'
 import { around, follow } from './listen.ts'
 import { MIND, Mind, TEAM_POWER, type Family } from './rules.ts'
 
@@ -48,6 +49,8 @@ interface Seen {
   drawn: number
   /** it has just charged across the ring (the game sets that wait anew after telling of it) */
   charged: boolean
+  /** seconds it has been ready to show an element move, and another of its side had the turn */
+  waited: number
   /** its strength as the game gave it, and as it was left here */
   base: number
   set: number
@@ -76,6 +79,9 @@ export class Foes {
   private readonly told: FoesTold
   private readonly seen = new Map<number, Seen>()
   private team = false
+  /** seconds until a side may show its next element move */
+  private readonly turn: Record<ElementId, number> = { earth: 0, water: 0, fire: 0, air: 0 }
+  private readonly now = { stunned: false, free: false, near: false }
   private readonly offs: (() => void)[] = []
   private readonly wrapped = new Set<object>()
   /** what began, for checks */
@@ -90,8 +96,8 @@ export class Foes {
     const K = KitRunner.prototype
     this.offs.push(
       follow(K, 'clear', (self) => this.meet(self)),
-      follow(K, 'update', (self) => this.meet(self)),
-      follow(TechniqueRunner.prototype, 'update', (self) => this.meet(self)),
+      beside(K, 'update', (self) => this.meet(self)),
+      beside(TechniqueRunner.prototype, 'update', (self) => this.meet(self)),
       follow(K, 'wall', kit('wall')),
       follow(K, 'launchWall', kit('wall off')),
       follow(K, 'control', kit('control')),
@@ -156,6 +162,11 @@ export class Foes {
     if (!this.on || !this.host) return
     const units = this.host.units()
     this.meetAll(units)
+    const { turn } = this
+    turn.earth -= dt
+    turn.water -= dt
+    turn.fire -= dt
+    turn.air -= dt
     for (const b of units) {
       const s = this.seen.get(b.id)
       if (s && b.alive) this.one(s, units, dt)
@@ -177,7 +188,7 @@ export class Foes {
     const think = thinkOf(b)
     const s: Seen = {
       body: b, mind: new Mind(!this.team, this.skill, Math.random()), think, any: think.replace(THINK, 'Cd'),
-      swing: b.swing, face: b.castFaceT, sinceBlow: 9, drawn: 0, charged: false, base: b.damage, set: b.damage,
+      swing: b.swing, face: b.castFaceT, sinceBlow: 9, drawn: 0, charged: false, waited: 0, base: b.damage, set: b.damage,
     }
     this.seen.set(b.id, s)
     if (this.team) {
@@ -194,6 +205,8 @@ export class Foes {
   private hold(s: Seen): void {
     const { body: b, mind } = s
     const waits = b as unknown as Record<string, number>
+    // (a wall hurts whoever touches it: none in the opening grace either)
+    if (mind.grace > 0) b.kitCd = Math.max(b.kitCd, HELD)
     if (!mind.strikes) {
       b.cooldown = Math.max(b.cooldown, HELD)
       b.chargeCd = Math.max(b.chargeCd, HELD)
@@ -230,12 +243,20 @@ export class Foes {
       s.face = b.castFaceT
     } else s.face = b.castFaceT
 
-    let near = false
-    for (const o of units) if (o.alive && this.host!.foe(o.faction, b.faction) && Math.hypot(o.x - b.x, o.z - b.z) < MIND.reach) near = true
-    const stunned = b.stunT > 0 || b.downT >= 0
-    const news = mind.step(dt, { stunned, free: !stunned && b.swing < 0 && b.mv.grounded, near })
-    if (news === 'tell') this.told.tell(b, mind.left)
-    else if (news === 'winded') this.told.winded(b)
+    const { now } = this
+    now.stunned = b.stunT > 0 || b.downT >= 0
+    now.free = !now.stunned && b.swing < 0 && b.mv.grounded
+    now.near = this.reaches(b, units)
+    if (this.team) {
+      s.waited = mind.waits && now.free && now.near ? s.waited + dt : 0
+      if (now.near) now.near = this.turn[b.faction] <= 0 && this.first(s)
+    }
+    const news = mind.step(dt, now)
+    if (news === 'tell') {
+      this.turn[b.faction] = MIND.turn
+      s.waited = 0
+      this.told.tell(b, mind.left)
+    } else if (news === 'winded') this.told.winded(b)
 
     if (s.charged) {
       s.charged = false
@@ -246,6 +267,22 @@ export class Foes {
     s.set = b.damage = s.base * mind.power * this.of(s)
   }
 
+  /** Nobody of its side has waited longer. */
+  private first(s: Seen): boolean {
+    for (const o of this.seen.values()) if (o.body.alive && o.body.faction === s.body.faction && o.waited > s.waited + 1e-6) return false
+    return true
+  }
+
+  private reaches(b: Body, units: readonly Body[]): boolean {
+    for (const o of units) {
+      if (!o.alive || !this.host!.foe(o.faction, b.faction)) continue
+      const dx = o.x - b.x
+      const dz = o.z - b.z
+      if (dx * dx + dz * dz < MIND.reach * MIND.reach) return true
+    }
+    return false
+  }
+
   minds(): { id: number; energy: number; phase: string; winded: boolean; power: number; cast: number }[] {
     return [...this.seen.values()].map(({ body, mind: m }) => ({ id: body.id, energy: Math.round(m.energy), phase: m.phase, winded: m.winded, power: m.power, cast: m.cast }))
   }
@@ -253,6 +290,7 @@ export class Foes {
   /** The fight is over: everybody as they were. */
   clear(): void {
     this.on = this.team = false
+    this.turn.earth = this.turn.water = this.turn.fire = this.turn.air = 0
     for (const id of [...this.seen.keys()]) this.forget(id)
     this.log.length = 0
   }

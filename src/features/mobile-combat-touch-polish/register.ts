@@ -2,6 +2,7 @@
 // War Gate that any finger can give. Adds no button. README.md.
 import { chargeNow } from '../../game/hold-charge.ts'
 import { getSettings } from '../../game/settings.ts'
+import { holds } from '../combat-feel-hitstop/meter.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
 import { ChargeRing, RING_CSS } from './ring.ts'
 import { BASE, DOWN, FIGHT, Touches, type Controls } from './touches.ts'
@@ -66,9 +67,10 @@ const plugin: FeaturePlugin = {
     ring?.hide()
   },
 
-  update(ctx: FeatureContext) {
+  update(ctx: FeatureContext, dt: number) {
     if (!touches || !ring) return
-    touches.frame()
+    // (combat-feel-hitstop has said so in this very frame already: features run in the order of their names)
+    touches.frame(dt, holds.still)
     const base = ctx.mode === 'city'
     const tick = ring.update(base ? chargeNow.wall : chargeNow.match, touches.fingers.holding('charge'), base ? inBase : inMatch, calm)
     if (tick) buzz(BUZZ[tick])

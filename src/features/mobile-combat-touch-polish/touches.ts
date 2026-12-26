@@ -4,7 +4,7 @@
 //   - an order to the army is given by any finger's tap (a phone makes a click for a lone finger only, and one thumb is
 //     nearly always on the stick), and only once
 // It never moves the hero or the camera itself: the controls keep their own listeners.
-import { Fingers, GUARD_FRAMES, isTap, type Held, type Kind } from './fingers.ts'
+import { Fingers, GUARD_FRAMES, GUARD_TIME, isTap, type Held, type Kind } from './fingers.ts'
 
 export type Controls = Partial<Record<Kind, string>>
 
@@ -30,6 +30,14 @@ export const DOWN = 'ebtp-down'
 
 type Watched = Held<Element>
 
+/** The game has seen this tap of Block for as long as it can parry. */
+const seen = (h: Watched): boolean => h.frames >= GUARD_FRAMES && h.time >= GUARD_TIME
+const all = (): boolean => true
+const isDown = (touches: TouchList, id: number): boolean => {
+  for (let i = 0; i < touches.length; i++) if (touches[i].identifier === id) return true
+  return false
+}
+
 export class Touches {
   readonly fingers = new Fingers<Element>()
   private controls: Controls | null = null
@@ -39,6 +47,9 @@ export class Touches {
   private readonly mute = new Set<number>()
   /** Block, let go before the game had seen it */
   private late: Watched[] = []
+  /** Block pressed again while it was still up: the game must see it down for a frame, or it is no new press */
+  private again: { held: Watched; frames: number } | null = null
+  private passing = false
 
   /** `ordered`: an order has just been given by a tap. */
   constructor(win: EventTarget, ordered: () => void = () => {}) {
@@ -67,22 +78,45 @@ export class Touches {
     this.controls = controls
   }
 
-  /** Once a frame, before the game reads its buttons. */
-  frame(): void {
-    for (const h of this.fingers.held) h.frames++
+  /** Once a frame, before the game reads its buttons. `still`: the world is held, and it reads none in this frame. */
+  frame(dt = 1 / 60, still = false): void {
+    if (still) return
+    if (this.again && ++this.again.frames >= GUARD_FRAMES) this.deliver(this.again.held)
+    for (const h of this.fingers.held) {
+      h.frames++
+      h.time += dt
+    }
     if (!this.late.length) return
-    for (const h of this.late) h.frames++
-    if (this.late.some((h) => h.frames >= GUARD_FRAMES)) this.settle((h) => h.frames >= GUARD_FRAMES)
+    let any = false
+    for (const h of this.late) {
+      h.frames++
+      h.time += dt
+      if (seen(h)) any = true
+    }
+    if (any) this.settle(seen)
+  }
+
+  private deliver(h: Watched): void {
+    this.again = null
+    h.frames = h.time = 0
+    this.passing = true
+    try {
+      h.on.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true, cancelable: true }), { pointerId: h.pointer, pointerType: h.finger ? 'touch' : 'mouse', isPrimary: false, button: 0, clientX: h.x, clientY: h.y }))
+    } finally {
+      this.passing = false
+    }
   }
 
   /** Every control as if no finger were on it (another screen, a call, the app put away). */
   releaseAll(): void {
+    this.again = null
     this.settle(() => true)
     for (const h of this.fingers.clear()) this.release(h)
     this.mute.clear()
   }
 
   private settle(due: (h: Watched) => boolean): void {
+    if (!this.late.length) return
     const out = this.late.filter(due)
     this.late = this.late.filter((h) => !out.includes(h))
     for (const h of out) this.release(h)
@@ -108,17 +142,26 @@ export class Touches {
   }
 
   private down = (e: PointerEvent): void => {
+    if (this.passing) return // (a press of our own)
     const finger = e.pointerType === 'touch'
     if (finger && e.isPrimary) for (const h of this.fingers.alone()) this.release(h)
     this.mute.delete(e.pointerId)
     const c = this.find(e.target, MOVES)
     if (!c || (!finger && e.button > 0)) return
-    if (c.kind === 'guard') this.settle(() => true)
+    const up = c.kind === 'guard' && this.late.length > 0
+    if (up) this.settle(all)
     if (!this.fingers.land({ ...c, pointer: e.pointerId, finger, x: e.clientX, y: e.clientY }, e.timeStamp / 1000)) {
       this.mute.add(e.pointerId)
       e.preventDefault()
       e.stopImmediatePropagation()
       return
+    }
+    // (what is done next is not done behind a guard that only a tap has left up)
+    if (c.kind !== 'guard') this.settle(all)
+    if (up) {
+      this.again = { held: this.fingers.by(c.on)!, frames: 0 }
+      e.preventDefault()
+      e.stopImmediatePropagation()
     }
     try {
       // to the button, not to the drawing in it that the finger met: that one is drawn anew as the set turns, and with it
@@ -137,7 +180,8 @@ export class Touches {
     }
     const h = this.fingers.liftPointer(e.pointerId, e.timeStamp / 1000)
     if (!h) return
-    if (h.kind === 'guard' && e.type === 'pointerup' && h.frames < GUARD_FRAMES) {
+    if (this.again?.held === h && e.type !== 'pointerup') this.again = null
+    if (h.kind === 'guard' && e.type === 'pointerup' && !seen(h)) {
       this.late.push(h)
       e.stopImmediatePropagation()
     } else if (!h.on.contains(e.target as Node | null)) this.release(h)
@@ -149,7 +193,10 @@ export class Touches {
       if (!c) {
         const m = this.find(t.target, MOVES)
         if (m) this.fingers.link(m.on, t.identifier)
-      } else if (this.fingers.land({ ...c, touch: t.identifier, x: t.clientX, y: t.clientY }, e.timeStamp / 1000) && c.kind !== 'pad') c.on.classList.add(DOWN)
+      } else if (this.fingers.land({ ...c, touch: t.identifier, x: t.clientX, y: t.clientY }, e.timeStamp / 1000) && c.kind !== 'pad') {
+        c.on.classList.add(DOWN)
+        if (c.kind === 'hold') this.settle(all)
+      }
     }
     this.check(e.touches)
   }
@@ -185,12 +232,10 @@ export class Touches {
 
   private check(touches: TouchList | undefined): void {
     if (!touches || !this.fingers.held.length) return
-    const down = (id: number): boolean => {
-      for (let i = 0; i < touches.length; i++) if (touches[i].identifier === id) return true
-      return false
-    }
     // (asked first: nothing is made while a thumb moves and all is well)
-    if (this.fingers.held.every((h) => h.touch < 0 || down(h.touch))) return
-    for (const h of this.fingers.lost(down)) this.release(h)
+    let well = true
+    for (const h of this.fingers.held) if (h.touch >= 0 && !isDown(touches, h.touch)) well = false
+    if (well) return
+    for (const h of this.fingers.lost((id) => isDown(touches, id))) this.release(h)
   }
 }

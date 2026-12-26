@@ -23,6 +23,7 @@ export const repeatSlow = (n: number): number => at(REPEAT.slow, n)
 export class Memory {
   private readonly used = new Map<string, { n: number; left: number }>()
   private last = ''
+  private dt = 0
 
   /** `move` is used now. Returns how worn it is: how often it was used of late, one less if another came in between. */
   use(move: string): number {
@@ -34,9 +35,13 @@ export class Memory {
   }
 
   step(dt: number): void {
-    this.used.forEach((m, k) => {
-      if ((m.left -= dt) <= 0) this.used.delete(k)
-    })
+    if (!this.used.size) return
+    this.dt = dt
+    this.used.forEach(this.age)
+  }
+
+  private readonly age = (m: { left: number }, k: string): void => {
+    if ((m.left -= this.dt) <= 0) this.used.delete(k)
   }
 
   clear(): void {
@@ -81,6 +86,9 @@ export const MIND = {
   charges: 8,
   /** the kind of move used last stays shut for so long (s), so that the next is another one */
   shut: 5.5,
+  /** a team fight: once one fighter shows an element move, no other of that side begins to show one for so long (s): the
+   *  glint and the move itself. Three at the same moment could not be answered */
+  turn: 0.9,
   /** the first blow of a run is drawn back this much longer in a team fight (s) */
   drawn: 0.16,
   /** no element move at anybody further off than this (m) */
@@ -191,6 +199,11 @@ export class Mind {
     return 'tell'
   }
 
+  /** Has it an element move to show, if it is let? */
+  get waits(): boolean {
+    return this.phase === 'ready' && this.until <= 0 && this.grace <= 0 && !this.winded
+  }
+
   /** May it strike with hands and feet now? */
   get strikes(): boolean {
     return this.grace <= 0 && !this.winded && this.phase === 'ready'
@@ -289,6 +302,8 @@ export const BEAT = {
   /** let go within this long after the charge is full (s) */
   window: 0.3,
   bonus: 1.14,
+  /** the world holds this long as it is let go (s): so short that the blow which follows still gets a hold of its own */
+  hold: 0.035,
   /** the move has so long to land (s) */
   lasts: 2.6,
 } as const

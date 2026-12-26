@@ -2,11 +2,15 @@
 // edge, and words over the fight. One-on-one matches and the raid on the walkable city ("Defend"). See README.md.
 import type { FactionId } from '../../bases/core/index.ts'
 import type { CityDefense } from '../../bases/integration/city-defense/index.ts'
+import { GameFeel } from '../../game/feel.ts'
 import { getSettings, onSettingsChange } from '../../game/settings.ts'
+import { around } from '../arena-combat-balance/listen.ts'
+import { beside } from '../elemental-surge-ult/beside.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
 import { DuelReader, isDuel } from './duel.ts'
 import { Feel } from './feel.ts'
 import { Holder } from './hold.ts'
+import { holds } from './meter.ts'
 import { Overlay } from './overlay.ts'
 import { RaidReader } from './raid.ts'
 
@@ -26,6 +30,7 @@ function end(r: Running): void {
   r.raid?.dispose()
   r.duel = r.raid = null
   r.feel.clock.clear()
+  holds.start(false)
   r.match.set(false)
   r.city.set(false)
   r.overlay.clear()
@@ -54,6 +59,7 @@ function fight(r: Running, ctx: FeatureContext, dt: number): void {
     if (!r.duel) {
       end(r)
       r.duel = new DuelReader(ctx, r.feel)
+      holds.start(true)
       r.overlay.raid = false
       r.overlay.attach(document.body)
     }
@@ -79,7 +85,15 @@ const plugin: FeaturePlugin = {
     }
     read()
     const mine: Running = (on = { overlay, feel, match: new Holder(hooks, 'freezeSim'), city: new Holder(hooks, 'cityHold'), deaf: onSettingsChange(read), duel: null, raid: null })
+    // every hold of the match goes by one meter, whoever asks for it
+    const undo = [
+      around(GameFeel.prototype, 'hitStop', (own) => (self, [s]) => own(self, [holds.grant(s)])),
+      beside(GameFeel.prototype, 'apply', (self, dt: number) => {
+        if (holds.on) holds.step(dt, holds.still || self.timeScale() < 1)
+      }),
+    ]
     return () => {
+      for (const off of undo) off()
       end(mine)
       mine.deaf()
       mine.match.dispose()
@@ -97,7 +111,7 @@ const plugin: FeaturePlugin = {
     fight(on, ctx, dt)
     // (the feature is run before the fight's own step: what landed in the last frame is held from this one on)
     const held = feel.clock.left > 0
-    match.set(held && !!on.duel)
+    match.set((holds.still = held && !!on.duel))
     city.set(held && !!on.raid)
   },
 

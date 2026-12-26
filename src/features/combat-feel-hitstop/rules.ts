@@ -38,7 +38,12 @@ export class HoldClock {
   /** `own`: seconds the game's own hold has still to go. Both run at once, so the longer one counts and they never add up. */
   ask(kind: HoldKind, own = 0): boolean {
     const want = Math.min(HOLD.most, Math.max(HOLD.least, HOLD[kind]))
-    if (this.left > 0 || own >= want || this.frame > HOLD.slow) return false
+    if (this.left > 0 || this.frame > HOLD.slow) return false
+    if (own >= want) {
+      // (the game holds this one: it counts as the last, or ours would follow on it where the game leaves its own out)
+      this.since = 0
+      return false
+    }
     if (this.since < (kind === 'heavy' ? HOLD.gap : HOLD.parryGap)) return false
     this.left = want
     this.since = 0
@@ -102,7 +107,7 @@ export class Row {
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 
 /** Where the middle of a word may be (px): the part of the picture that no button, bar, radar or card of the fight uses.
- *  A phone's thumbs have both lower corners and the bending's buttons reach past its middle, its bars the top; the raid has a card on the left and rows on the right. */
+ *  A phone's thumbs have both lower corners and the move buttons reach past its middle, its bars the top; the raid has a card on the left and rows on the right. */
 export function safeBox(w: number, h: number, raid: boolean, out: Box): Box {
   const upright = h > w
   const low = !upright && h <= 480

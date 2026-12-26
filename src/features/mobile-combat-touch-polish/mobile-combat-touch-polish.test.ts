@@ -1,6 +1,7 @@
 // The fingers' rules, and the listeners on a page made of a few plain objects.
 // node --experimental-strip-types --disable-warning=ExperimentalWarning src/features/mobile-combat-touch-polish/mobile-combat-touch-polish.test.ts
 import assert from 'node:assert/strict'
+import { GUARD } from '../../game/guard.ts'
 import { HOLD, HoldCharge } from '../../game/hold-charge.ts'
 import { Fingers, ORDER, isTap } from './fingers.ts'
 import plugin, { controlsIn } from './register.ts'
@@ -256,19 +257,75 @@ test('a finger nobody told us about: gone with the next touch event, or the next
   assert.deepEqual(p.heard.slice(-2), ['stick touchcancel', 'move pointerdown'])
 })
 
-test('a tap on Block shorter than a frame is still seen by the game', () => {
+test('a tap on Block shorter than a frame guards for as long as it can parry', () => {
+  for (const hz of [30, 60, 120]) {
+    const p = page()
+    p.down(1, p.block)
+    p.up(1)
+    let t = 0
+    for (; p.heard.length < 2 && t < 1; t += 1 / hz) p.touches.frame(1 / hz)
+    assert.deepEqual(p.heard, ['block pointerdown', 'block pointercancel'])
+    assert.ok(t >= GUARD.parryWindow - 1e-9 && t < GUARD.parryWindow + 1.5 / hz, `${hz} Hz: up for ${t.toFixed(3)} s`)
+  }
+  const p = page()
+  p.down(2, p.block)
+  p.frames(12)
+  p.up(2)
+  assert.deepEqual(p.heard, ['block pointerdown', 'block pointerup'], 'a longer one lets go on the spot')
+})
+
+test('a tap on Block while a blow holds the world is kept until the game looks', () => {
   const p = page()
   p.down(1, p.block)
   p.up(1)
+  for (let i = 0; i < 30; i++) p.touches.frame(1 / 60, true)
   assert.deepEqual(p.heard, ['block pointerdown'])
-  p.frames(1)
-  assert.equal(p.heard.length, 1)
-  p.frames(1)
+  p.frames(2)
+  assert.deepEqual(p.heard, ['block pointerdown'], 'and has its whole window then')
+  p.frames(10)
   assert.deepEqual(p.heard, ['block pointerdown', 'block pointercancel'])
+})
+
+test('what is pressed after a tap on Block is not done behind its guard', () => {
+  for (const next of ['dodge', 'move', 'punch'] as const) {
+    const p = page()
+    p.down(1, p.block)
+    p.up(1)
+    p.frames(1)
+    p.down(2, p[next])
+    assert.ok(p.heard.includes('block pointercancel'), next)
+  }
+  const p = page()
+  p.down(1, p.block)
+  p.up(1)
+  p.down(2, p.stick)
+  assert.ok(!p.heard.includes('block pointercancel'), 'but one may walk')
+})
+
+test('Block tapped twice is two presses to the game, each with its own window', () => {
+  const p = page()
+  const edges: string[] = []
+  let was = false
+  let down = false
+  p.block.addEventListener('pointerdown', () => (down = true))
+  for (const t of ['pointerup', 'pointercancel']) p.block.addEventListener(t, () => (down = false))
+  const look = (k: number): void => {
+    for (let i = 0; i < k; i++) {
+      p.touches.frame()
+      if (down !== was) edges.push(down ? 'down' : 'up')
+      was = down
+    }
+  }
+  p.down(1, p.block)
+  p.up(1)
+  look(4)
   p.down(2, p.block)
-  p.frames(4)
+  look(4)
+  assert.deepEqual(edges, ['down', 'up', 'down'], 'seen up in between, or it is no new press')
   p.up(2)
-  assert.deepEqual(p.heard.slice(-2), ['block pointerdown', 'block pointerup'], 'a longer one lets go on the spot')
+  look(20)
+  assert.deepEqual(edges, ['down', 'up', 'down', 'up'])
+  assert.equal(p.touches.fingers.held.length, 0)
 })
 
 test('a tap on Dodge with a shaking thumb dodges once', () => {
