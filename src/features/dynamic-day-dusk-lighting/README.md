@@ -28,8 +28,10 @@ the walls as well.
 
 The city has one look (`CityAtmosphere.look`) that its lights, sky, shadows, fires, windows and the other light features
 read. This writes into that one right after the city has stepped it. Numbers only: no light, mesh, texture, shader or draw
-call. The fog's density is left alone, for `faction-atmosphere` reads off it how far a change has come; that one's tokens go
-over this light as they went over the city's, so in the golden hour what is seen to move is the sun's place and the fires.
+call. The fog's density is left alone, for `faction-atmosphere` reads off it how far a change has come.
+
+The city's look is the one word on its sun, sky light, fog, exposure and environment: this marks the city (`SUN_OWNED`), and
+`faction-atmosphere` then lays none of its tokens over it. While the moon is up this writes nothing: the night is the city's.
 
 `register.ts` the plugin · `rules.ts` pure: path, leaning, floor, the raid's pace · `sun-arc.ts` one city's day
 

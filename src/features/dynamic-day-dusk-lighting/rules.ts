@@ -15,6 +15,10 @@ export const ARC = {
   night: null,
 } as const satisfies Readonly<Record<TimeOfDay, { turn: number; up: number } | null>>
 
+/** Set on the city's `city-atmosphere` group while this feature drives its light: `faction-atmosphere` reads it and
+ *  lays none of its own over it. */
+export const SUN_OWNED = 'sunOwned'
+
 /** Seconds an hour takes to lean as far as it will toward what follows. */
 export const LEAN_TIME: Readonly<Record<TimeOfDay, number>> = { dawn: 45, midday: 75, goldenHour: 75, twilight: 35, night: 1 }
 /** How far that is, as a share of the way to the next hour. Dusk leans into its torches instead (`DUSK`). */
