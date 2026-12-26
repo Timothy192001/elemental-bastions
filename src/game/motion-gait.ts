@@ -54,7 +54,7 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
   if (run < 0.001) return
   const lead = (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg
   if (calm) trialStrideArms(arms, lead, 0.36 - 0.18 * ramp(speed, 3.9, 5.15))
-  else strideArms(arms, lead, 0, ramp(speed, 1.45, 3.9), 0.65 + 0.23 * ramp(speed, 4, 9))
+  else fightArms(arms, lead, ramp(speed, 1.45, 3.9), ramp(speed, 3.9, 7))
   placeJoints(joints, p, rest, FINGER_START)
   aim(p, BONE.armL, BONE.foreL, 0, run)
   aim(p, BONE.foreL, BONE.handL, 3, run)
@@ -72,6 +72,19 @@ function trialStrideArms(out: Float64Array, lead: number, relax = 0): void {
     const a = swing * side - 0.33
     direction(out, i, 0.16 * side, a)
     direction(out, i + 3, -0.19 * side, a + Math.PI / 2 - relax + swing * side * 0.21)
+  }
+}
+
+/** A fighter's arms on Trial 2's own curve: all of a runner's sweep, carried a little further forward so the elbow does not
+ *  stand out behind; at a walk they hang and swing easily. `run`: 0 a walk .. 1 a jog; `full`: 0 a jog .. 1 a full run. */
+function fightArms(out: Float64Array, lead: number, run: number, full: number): void {
+  const swing = (0.41 + 0.07 * run + 0.13 * full) * Math.tanh(lead / 0.68)
+  const back = 0.09 * run + 0.015 * full
+  for (let i = 0; i < 12; i += 6) {
+    const side = i === 0 ? 1 : -1
+    const a = swing * side - back
+    direction(out, i, 0.16 * side, a)
+    direction(out, i + 3, (0.08 - 0.27 * run) * side, a + 0.36 + 1.12 * run + swing * side * 0.12)
   }
 }
 

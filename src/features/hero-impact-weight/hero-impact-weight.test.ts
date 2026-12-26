@@ -250,12 +250,12 @@ for (const name of ['stone', 'gale'].map((n) => (n === 'gale' ? 'air' : n))) {
   w.onModeChange!(ctx, 'duel')
   const hips = (f: Figure): number => f.drive.body.graph.pose.hips[1] * lib.rest.leg
   /** the most the player's hips are under the others' */
-  const watch = (n: number, y: (i: number) => number = () => 0): { mine: number; theirs: number } => {
+  const watch = (n: number, y: (i: number) => number = () => 0, ahead = 0): { mine: number; theirs: number } => {
     const most = { mine: 0, theirs: 0 }
     for (let i = 0; i < n; i++) {
       for (const f of [me, foe, bare]) {
         f.state.grounded = y(i) <= 0
-        f.frame(0, false, 1 / 60, y(i))
+        f.frame(ahead, false, 1 / 60, y(i))
       }
       w.update!(ctx, 1 / 60)
       most.mine = Math.max(most.mine, hips(bare) - hips(me))
@@ -276,6 +276,14 @@ for (const name of ['stone', 'gale'].map((n) => (n === 'gale' ? 'air' : n))) {
   say('landing', landing)
   assert.ok(landing.mine > 0.015 && landing.mine < WEIGHT.settle.most && landing.theirs < 1e-6, JSON.stringify(landing))
   assert.ok(w.now.mine === me.drive && w.now.boots === null, 'the match keeps its own steps and dust')
+
+  // on the run the legs are the stride's: neither a release nor a landing is laid on them
+  watch(60, undefined, 1)
+  chargeNow.match.blows++
+  const run = watch(90, undefined, 1)
+  const leap = watch(120, (i) => (i < 40 ? 3 * Math.sin((Math.PI * (i + 1)) / 41) : 0), 1)
+  say('on the run', run, leap)
+  assert.ok(run.mine < 1e-6 && leap.mine < 1e-6, JSON.stringify([run, leap]))
 
   // little left for the garbage man: what it adds to a frame of its own (the pose, the give, a boot's look)
   const g = new Figure(lib)

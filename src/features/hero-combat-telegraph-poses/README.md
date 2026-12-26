@@ -21,7 +21,9 @@ moment a blow lands, its reach and its damage are untouched: this is looks only.
   puts the original back on unmount. If the layer ever throws, it switches itself off and the game goes on without it.
 
 A dodge, dash, block, stagger, stun, knock-down, flight, ground pound or flip takes the body at once: the flourish lets go
-within 0.12 s.
+within 0.12 s. While a walk or a run carries the legs, hips and legs are left out of it: only the upper body winds up, and the
+stride stays the library's own. It is laid into the pose the graph has just made (made afresh each tick), so features that
+come after it add to it and do not wipe it.
 
 ## Limits
 
