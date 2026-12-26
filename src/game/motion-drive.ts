@@ -147,6 +147,10 @@ export const HOLD: Record<FlightKind | 'gather' | 'gatherAir' | 'slide', readonl
   slide: ['stone.ride.surf', 'stone.ride.surf'],
 }
 
+/** ... but these the other way round where an export brings the role as a loop: the game's own hardly move in it, and a
+ *  body that rides water or stone would stand stiff on top of it. */
+const RIDES: ReadonlySet<string> = new Set(['spout', 'surf'])
+
 /** Roles whose blow is in the legs: they keep them, however fast the figure is carried. */
 export const LEG_ROLES: ReadonlySet<string> = new Set<RoleId | ExtraId>([
   'fire.roundhouse', 'fire.heel', 'fire.sweep', 'fire.axe', 'fire.tornado', 'air.crescent', 'air.snap', 'air.double', 'air.butterfly',
@@ -632,7 +636,9 @@ export class MotionDrive {
       if (!hold) own = this.own = null
       else if (own?.key !== hold) {
         const [clip, role] = HOLD[hold]
-        this.begin('hold', hold, isRole(clip) || this.body.lib.named(clip) ? clip : role, null)
+        const { lib } = this.body
+        const ride = RIDES.has(hold) && lib.real(role) && lib.get(role).clip.loop
+        this.begin('hold', hold, !ride && (isRole(clip) || lib.named(clip)) ? clip : role, null)
         own = this.own
       } else own.t += dt
       if (own) this.show.t = own.t

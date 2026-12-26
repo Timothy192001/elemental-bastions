@@ -6,6 +6,7 @@ import type { CaptainState } from '../../game/captain.ts'
 import type { Tier } from '../../game/foot-kick.ts'
 import { chargeNow, type ChargeView } from '../../game/hold-charge.ts'
 import { MotionDrive } from '../../game/motion-drive.ts'
+import { ramp } from '../../game/motion-math.ts'
 import { copyPose, makePose } from '../../game/motion-pose.ts'
 import { getSettings } from '../../game/settings.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
@@ -103,7 +104,9 @@ export function createHeroImpactWeight(): HeroImpactWeight {
         if (ctx.mode === 'city') boots?.release(level)
       }
       settle.push(landDepth(fall.step(drive.place.y, s.grounded && !s.flying)) * calm)
-      const down = settle.step(dt)
+      // (a stride has the legs to itself: the library's own landing is all that shows on the run)
+      const [from, to] = WEIGHT.settle.stride
+      const down = settle.step(dt) * (1 - ramp(Math.hypot(drive.place.vx, drive.place.vz), from, to))
       // (a body that is off the ground, rolling or lying has no knees to give with)
       if (down === 0 || !s.alive || !s.grounded || s.flying || s.dodging || s.downT >= 0) return
       laySettle(graph.pose, rest, down)

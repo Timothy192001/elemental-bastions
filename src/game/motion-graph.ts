@@ -24,11 +24,17 @@ import { guardRole, idleRole, isRole, type Bend, type RoleId } from './motion-ro
 import type { MotionClip, MotionEvent, MotionGraph, MotionInput, MotionLibrary, MotionPlace } from './motion-types.ts'
 
 export const GRAPH = {
+  /** a body never comes round quicker than this, however the game turns the figure (rad/s): on its own feet, and while a
+   *  move or an evade that may spin has it; and how it eases onto the last of the way (s) */
+  face: { turn: 14, move: 28, ease: 0.045 },
   /** seconds the old motion takes to flow into the new one, by what begins */
   blend: { idle: 0.26, go: 0.16, start: 0.2, stop: 0.24, move: 0.17, cut: 0.1, lean: 0.28, out: 0.28, guard: 0.15, act: 0.1, actOut: 0.2, hit: 0.07, jump: 0.09, fall: 0.2, land: 0.1 },
   gait: {
     /** slower than this the figure stands (m/s) */
     still: 0.18,
+    /** ... and one that creeps on without getting quicker goes by single steps below this: a stride so slow would be dragged
+     *  (a fighter, the hero at home) */
+    creep: [0.27, 0.33],
     /** the blend follows the real speed this quickly (s) */
     ease: 0.09,
     /** the clips may play this much slower or faster than they were made (times) */
@@ -36,6 +42,8 @@ export const GRAPH = {
     fast: 1.4,
     /** ... and the feet's travel be stretched at most this much for the rest */
     stretch: 1.5,
+    /** ... and follows a change of speed this quickly (s) */
+    reach: 0.06,
     /** strides a second a person takes at v m/s: a v / (v + b); how far a clip's own stride gives way to that (0..1) */
     often: [1.85, 1.35, 0.65],
     /** the share of a stride each foot of a runner stands for at v m/s: a - b v, no less than the last (a clip that
@@ -63,6 +71,10 @@ export const GRAPH = {
   look: { keep: 0.8, neck: 0.4, turn: 1.15, up: 0.6, chest: 0.3, chestFrom: 0.55, ease: 0.16 },
   /** at rest: a breath (s, radians), the weight going from leg to leg (s, metres) */
   breath: { time: 3.7, chest: 0.027, shoulders: 0.034, sway: 8.3, hips: 0.02, roll: 0.018 },
+  /** held up in the air, or gathering power: the seconds one sway takes from side to side and one up and down; hips (leg
+   *  lengths: sideways, up), how the body rolls over them, how the legs tread and the arms balance (radians); how much of
+   *  it is left on the ground; how soon it is there, and after how long in a fall (s) */
+  hover: { side: 1.7, up: 1.15, hips: [0.03, 0.035], roll: 0.07, thigh: 0.13, knee: 0.2, arms: [0.13, 0.1], ground: 0.4, ease: 0.3, fall: 0.5 },
   /** a blow on a guard: how it gives way and shakes back (rad/s, damping, radians at full strength, metres) */
   shudder: { speed: 19, damp: 0.34, kick: 3.1, back: 0.03 },
   /** a guard that came as one raise-and-lower: seconds of its clip it takes to come up, how far and how slowly it sways
@@ -151,6 +163,9 @@ const X = new Float32Array(16)
 /** the longest step the graph takes at once (s) */
 const LONG = 0.1
 const flat = (): number => 0
+/** a vector of the figure's as a body turned `cs`, `sn` further to its left has it */
+const turnX = (x: number, z: number, cs: number, sn: number): number => x * cs - z * sn
+const turnZ = (x: number, z: number, cs: number, sn: number): number => x * sn + z * cs
 
 class Graph implements FullGraph {
   readonly pose = makePose()
@@ -170,6 +185,12 @@ class Graph implements FullGraph {
   private readonly was: MotionPlace = { x: 0, y: 0, z: 0, yaw: 0, ground: flat }
   private readonly mid: MotionPlace = { x: 0, y: 0, z: 0, yaw: 0, ground: flat }
   private readonly own = new Float32Array(4)
+  // ---- how far the body still has to come round to where the figure already faces (radians: + = it faces further left),
+  // and the figure as that body sees it
+  private behind = 0
+  private faced = 0
+  private readonly spot: MotionPlace = { x: 0, y: 0, z: 0, yaw: 0, ground: flat }
+  private readonly told: MotionInput = { vx: 0, vz: 0, wishX: 0, wishZ: 0, sprint: false, grounded: true, y: 0, vy: 0, bend: 'earth', ready: 1, guard: false, crouch: false, calm: false, lookYaw: 0, lookPitch: 0, move: null }
   private first = true
   private lastDt = 1 / 60
   /** a change of clip this tick: the seconds it takes to settle (0 = none) */
@@ -285,6 +306,8 @@ class Graph implements FullGraph {
   private lookK = 1
   private breathT = 0
   private swayT = 0
+  private hoverT = 0
+  private hoverW = 0
   private yaw = 0
   private spin = 0
   private readonly names = new Map<string, string>()
@@ -612,6 +635,70 @@ class Graph implements FullGraph {
 
   private tick(dt: number, input: MotionInput, place: MotionPlace): void {
     const h = clamp(dt, 1e-4, LONG)
+    if (this.comeRound(h, place.yaw) === 0) {
+      this.play(h, input, place)
+      return
+    }
+    // the whole body is moved in its own facing, feet and all, and then put into the figure's
+    const { spot, told, behind } = this
+    const cs = Math.cos(behind)
+    const sn = Math.sin(behind)
+    spot.x = place.x
+    spot.y = place.y
+    spot.z = place.z
+    spot.ground = place.ground
+    spot.yaw = place.yaw + behind
+    told.vx = turnX(input.vx, input.vz, cs, sn)
+    told.vz = turnZ(input.vx, input.vz, cs, sn)
+    told.wishX = turnX(input.wishX, input.wishZ, cs, sn)
+    told.wishZ = turnZ(input.wishX, input.wishZ, cs, sn)
+    told.sprint = input.sprint
+    told.grounded = input.grounded
+    told.y = input.y
+    told.vy = input.vy
+    told.bend = input.bend
+    told.ready = input.ready
+    told.guard = input.guard
+    told.crouch = input.crouch
+    told.calm = input.calm
+    told.lookYaw = wrap(input.lookYaw - behind)
+    told.lookPitch = input.lookPitch
+    told.move = input.move
+    this.play(h, told, spot)
+    const { pose, step } = this
+    const { rest } = this.lib
+    const at = BONE.pelvis * 3
+    const ox = rest.offset[at] / rest.leg
+    const oz = -rest.offset[at + 1] / rest.leg
+    const x = pose.hips[0] + ox
+    const z = pose.hips[2] + oz
+    pose.hips[0] = turnX(x, z, cs, -sn) - ox
+    pose.hips[2] = turnZ(x, z, cs, -sn) - oz
+    turnBone(pose, BONE.pelvis, 0, 1, 0, behind)
+    const sx = step[0]
+    step[0] = turnX(sx, step[2], cs, -sn)
+    step[2] = turnZ(sx, step[2], cs, -sn)
+  }
+
+  /** The game may face a figure another way from one frame to the next; a body has to turn there. As long as the figure
+   *  turns no quicker than a body can, it is right with it. Returns how far it is behind. */
+  private comeRound(h: number, yaw: number): number {
+    const F = GRAPH.face
+    if (this.first) this.behind = 0
+    else {
+      const turned = wrap(yaw - this.faced)
+      const left = wrap(this.behind - turned)
+      const far = Math.abs(left)
+      const free = (this.over.on && this.overKind === 'move') || this.act.on
+      const most = (free ? F.move : F.turn) * h
+      const by = Math.min(most, Math.max(Math.abs(turned), far * (1 - Math.exp(-h / F.ease))))
+      this.behind = far - by < 1e-3 ? 0 : Math.sign(left) * (far - by)
+    }
+    this.faced = yaw
+    return this.behind
+  }
+
+  private play(h: number, input: MotionInput, place: MotionPlace): void {
     this.step.fill(0)
     this.read(h, input, place)
     this.decide(h, input)
@@ -650,7 +737,6 @@ class Graph implements FullGraph {
     const p = copyPose(this.pose, this.now)
     this.finish(p, h, input, place)
     this.footing(h, input)
-    this.want.give = this.calm
     this.legs.update(p, h, place, this.want)
     if (this.calm && !this.air && !this.act.on && !this.over.on && !input.guard && !input.crouch)
       clearSleeves(p, this.lib.rest, this.goW)
@@ -785,12 +871,13 @@ class Graph implements FullGraph {
     this.rising = input.vy
 
     // ---- standing or going
-    const go = this.speed > G.still && (this.speed > 0.6 || wish > 0.1)
+    const least = this.speed > this.wasSpeed + h * 0.6 ? G.still : G.creep[this.calm ? 1 : 0]
+    const go = this.speed > least && (this.speed > 0.6 || wish > 0.1)
     if (this.moving) {
       // (a body on its way round passes through standing still)
       const round = this.way.on && this.wayKind === 'pivot' && wish > 0.5
       const braking = wish < 0.15 && this.speed < this.topSpeed * 0.96 && this.speed < this.wasSpeed + 0.01
-      if ((this.speed < G.still && !round) || braking) {
+      if ((this.speed < least && !round) || braking) {
         this.moving = false
         if (!this.air && !this.act.on) this.follow.give(FOLLOW.give.stop)
         const fast = this.topSpeed > 3 && this.goT > GRAPH.stop.after && Math.abs(Math.atan2(input.vx, input.vz)) < 0.9
@@ -1188,10 +1275,13 @@ class Graph implements FullGraph {
     // A slightly quicker cadence keeps the city stride shorter at the same ground speed.
     const often = (G.often[0] * (this.calm ? 1.1 : 1) * v) / (v + G.often[1])
     this.pace = v < 0.02 ? 0 : clamp(v / stride + (often - v / stride) * G.often[2], slow * pace, G.fast * pace)
+    // (what is mixed in of the stance makes no way: a creeping figure takes the more steps for it, or its feet fall behind)
+    const goes = Math.max(0.35, 1 - this.still)
+    this.pace /= goes
     this.phase += this.pace * h
     this.phase -= Math.floor(this.phase)
     this.bounce = air > 0.01 && this.pace > 0 ? clamp((G.bounce[0] * less) / (this.pace * air), G.bounce[1], 1) : 1
-    const per = this.pace > 1e-3 ? 1 / (this.pace * foot) : 0
+    const per = this.pace > 1e-3 ? 1 / (this.pace * foot * goes) : 0
     let tx = input.vx * per
     let tz = input.vz * per
     const l = Math.sqrt(tx * tx + tz * tz)
@@ -1199,10 +1289,8 @@ class Graph implements FullGraph {
       tx *= G.stretch / l
       tz *= G.stretch / l
     }
-    // (the restraint of a match's stride, here and below, is not the base hero's: theirs is the clips' own)
-    const reach = this.calm ? 0.06 : 0.038
-    springTo(this.tx, tx, reach, h)
-    springTo(this.tz, tz, reach, h)
+    springTo(this.tx, tx, G.reach, h)
+    springTo(this.tz, tz, G.reach, h)
     this.want.ux = (x * hc + z * hs) / stride
     this.want.uz = (z * hc - x * hs) / stride
   }
@@ -1341,9 +1429,10 @@ class Graph implements FullGraph {
     let sum = 0
     if (rest < 0.999) {
       const u = this.phase - this.pace * back
-      // Keep the slow walk intact. Trim clip travel before leg IK so planted feet stay put.
       const speed = Math.sqrt(this.sx.x * this.sx.x + this.sz.x * this.sz.x)
-      const travel = this.calm ? 1 : 1 - 0.15 * ramp(speed, 0.85, 1.5) - 0.06 * ramp(speed, 6, 8)
+      // (a fighter's belt travels a little less than the base hero's; before the legs are solved, so standing feet stay put)
+      const sway = this.calm ? 1 : 1 - 0.14 * ramp(speed, 0.85, 1.5)
+      const rise = this.calm ? 1 : 1 - 0.45 * ramp(speed, 0.85, 1.5) + 0.25 * ramp(speed, 3, 5)
       for (let i = 0; i < GAITS; i++) {
         if (w[i] < 0.004) continue
         const g = gaits[i]
@@ -1353,8 +1442,8 @@ class Graph implements FullGraph {
         sampleFeet(this.feetA, g.path, at)
         s.hips[1] += this.feetA[14] / leg
         // a leap cut short does not go as high
-        s.hips[1] = g.low + (s.hips[1] - g.low) * this.bounce * travel
-        s.hips[0] *= travel
+        s.hips[1] = g.low + (s.hips[1] - g.low) * this.bounce * rise
+        s.hips[0] *= sway
         sum += w[i]
         if (s !== o) mixPose(o, o, s, w[i] / sum)
       }
@@ -1482,8 +1571,7 @@ class Graph implements FullGraph {
     // (somebody who means to go round lies into the bend before it begins; how far round: + = to the left)
     const wide = v > 0.3 && Math.hypot(input.wishX, input.wishZ) > 0.3 ? wrap(Math.atan2(input.wishX, input.wishZ) - Math.atan2(ux, uz)) : 0
     const soon = Math.abs(wide) < 2 ? L.ahead * Math.sin(clamp(wide * 1.6, -Math.PI / 2, Math.PI / 2)) : 0
-    // Leave room for the player layer to bank over the support foot.
-    const side = softCap((across * A.side + soon) * ramp(v, 0.5, 3), A.sideMost * (this.calm ? 1 : 0.7 - 0.3 * ramp(v, 7, 9)))
+    const side = softCap((across * A.side + soon) * ramp(v, 0.5, 3), A.sideMost)
     // a jog sits up, a sprint lies into it (forward only), and a slope is leaned against
     to += posture(this.speed, clamp01(this.sprintW.x)) * Math.max(0, uz) * this.goW
     const e = 0.45
@@ -1565,7 +1653,40 @@ class Graph implements FullGraph {
         turnBone(p, BONE.spine1, 0, 0, 1, s * R.roll * calm)
       }
     }
+    this.hover(p, h)
     this.look(p, h, input)
+  }
+
+  /** What holds somebody up in the air, or what they gather, moves: they ride it and keep their balance. */
+  private hover(p: Pose, h: number): void {
+    const H = GRAPH.hover
+    const { over } = this
+    const held = over.on && this.overKind === 'move' && over.m!.clip.loop && this.overLegs < 0.5
+    // (somebody who fell and did not jump counts from 9)
+    const falls = this.air && !over.on && !this.act.on && this.airT - (this.airT < 9 ? 0 : 9) > H.fall
+    const on = held ? (this.air ? 1 : H.ground) : falls ? 0.6 : 0
+    this.hoverW = near(this.hoverW, on, h / H.ease)
+    if (this.hoverW < 0.005) {
+      this.hoverT = 0
+      return
+    }
+    this.hoverT += h
+    const k = smooth(this.hoverW)
+    const a = Math.sin((this.hoverT / H.side) * Math.PI * 2) * k
+    const b = Math.sin((this.hoverT / H.up) * Math.PI * 2) * k
+    p.hips[0] += a * H.hips[0]
+    p.hips[1] += b * H.hips[1]
+    turnBone(p, BONE.pelvis, 0, 0, 1, -a * H.roll)
+    turnBone(p, BONE.spine2, 0, 0, 1, a * H.roll * 1.4)
+    turnBone(p, BONE.armL, 0, 0, 1, (b * 0.6 - a) * H.arms[0])
+    turnBone(p, BONE.armR, 0, 0, 1, (-b * 0.6 - a) * H.arms[0])
+    turnBone(p, BONE.foreL, 1, 0, 0, b * H.arms[1])
+    turnBone(p, BONE.foreR, 1, 0, 0, -b * H.arms[1])
+    if (!this.air) return
+    turnBone(p, BONE.thighL, 1, 0, 0, a * H.thigh)
+    turnBone(p, BONE.thighR, 1, 0, 0, -a * H.thigh)
+    turnBone(p, BONE.calfL, 1, 0, 0, Math.max(0, -a) * H.knee)
+    turnBone(p, BONE.calfR, 1, 0, 0, Math.max(0, a) * H.knee)
   }
 
   /** The arms of somebody at ease hang, standing and at a walk; everybody else's are held. */
@@ -1656,9 +1777,11 @@ class Graph implements FullGraph {
     else if (this.moving) {
       kind = GAIT
       warp = 1
-      l = r = this.still
+      this.want.firm = !this.calm
+      // (told by the gait alone, however much of the stance is still mixed in: a foot that swings is not on the ground)
+      l = r = 0
       for (let i = 0; i < GAITS; i++) {
-        const w = this.w[i] * (1 - this.still)
+        const w = this.w[i]
         if (w < 0.004) continue
         const g = this.gaits[i]
         sampleFeet(feetB, g.path, phaseTime(g.path, this.phase, this.duty))
@@ -1675,7 +1798,8 @@ class Graph implements FullGraph {
         warp *= g
         if (g < 0.5) {
           // a guard or a flinch only stands there: its feet are free to step; a move's own footing counts
-          kind = this.overKind === 'move' ? CLIP : STAND
+          // (not one that flies: its legs would be drawn out straight after the ground far below)
+          kind = this.overKind !== 'move' ? STAND : this.air ? AIR : CLIP
           this.aimAt(over.path!, over.t)
           if (kind === CLIP) this.ownSteps(over, h, 1 - g)
         }
