@@ -8,7 +8,9 @@ looking in the base are not touched: nothing here listens to them.
 | Charge and Hold & Fire did nothing while the other thumb was on the stick: a phone makes a click for a lone finger only, and those buttons wait for a click | any finger's tap gives the order, once, also when the thumb rolls up to 24 px; dragged off or cancelled gives none |
 | a second finger or the palm on a charging move started it anew, and its lift threw it | the first finger keeps the button until it lifts |
 | a shaking thumb pressed twice | 40 ms after a lift is no press; Dodge again within 0.22 s (it is still cooling then) and the same order again within 0.25 s are not either. Block and Punch take every tap |
-| a tap on Block shorter than one of the game's frames was never seen | it counts for one frame |
+| a tap on Block shorter than one of the game's frames was never seen | it guards for the whole parry window (0.18 s), unless another button is pressed |
+| a tap on Block while a blow held the world was over before the game looked | it waits for the world to move, and has its window then |
+| Block tapped again while the last tap was still up was no new press | the game sees it up for a frame, then down again |
 | the button's drawing changed under the finger, a finger was lost by the browser, the app was put away: the button stayed held | it is let go of; a charge lost like that throws nothing |
 | one of two thumbs left Punch or Jump: let go | held until the last one leaves |
 

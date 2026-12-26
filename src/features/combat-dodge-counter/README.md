@@ -7,7 +7,7 @@ Dodge that is there already does it. `registry.ts` finds the feature by `registe
 | | |
 | --- | --- |
 | Timed | the blow comes in within 0.22 s of the press, and does not land |
-| Mashed | a dodge pressed within 1.3 s of one that slipped nothing is a plain dodge |
+| Mashed | a dodge pressed within 1.3 s of one that slipped nothing is a plain dodge. One that came too late for a blow is no mashing: the next is read |
 | Seen | dust thrown back from the feet, against the way of the dodge; a ring of light at the feet that runs out like a clock |
 | Heard | the game's own short chime |
 | Worth | 1.5 s: the first blow or element move that lands hits for 1.4, with everything else of it that lands within 0.25 s |

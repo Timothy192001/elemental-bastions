@@ -2,7 +2,8 @@
 import * as THREE from 'three'
 import type { ElementId } from '../../game/elements.ts'
 import { teamHex, type TeamColors } from '../../game/palette.ts'
-import { HoldClock, type HoldKind } from './rules.ts'
+import { holds } from './meter.ts'
+import { HOLD, HoldClock, type HoldKind } from './rules.ts'
 import type { Overlay, WordKind } from './overlay.ts'
 
 export interface Spot { x: number; y: number; z: number }
@@ -27,7 +28,7 @@ export class Feel {
 
   /** `own`: seconds the game's own hold still has. */
   hold(kind: HoldKind, own = 0): void {
-    if (!this.clock.ask(kind, own)) return
+    if (holds.grant(HOLD[kind]) < HOLD[kind] || !this.clock.ask(kind, own)) return
     this.made.holds++
     this.made.last = kind
   }
@@ -55,14 +56,14 @@ export class Feel {
     if (hits >= 10) this.swell(el, 0.5)
   }
 
-  /** The blow is turned aside at `s` by a bender of `el`. */
+  /** The blow is turned aside at `s` by a fighter of `el`. */
   parry(el: ElementId, mine: boolean, perfect: boolean, s: Spot): void {
     const c = this.tint(el)
     if (this.see(s)) this.overlay.flash(c, this.at.x, this.at.y, this.now)
     if (mine) this.overlay.pulse(c, perfect ? 0.8 : 0.55)
   }
 
-  /** The player is struck by a bender of `el`; `weight` 1: a blow that staggers. */
+  /** The player is struck by a fighter of `el`; `weight` 1: a blow that staggers. */
   hurt(el: ElementId, weight: number): void {
     this.overlay.hurt(this.tint(el), weight)
   }

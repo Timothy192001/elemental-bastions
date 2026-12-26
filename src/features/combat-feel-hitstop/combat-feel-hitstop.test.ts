@@ -51,6 +51,7 @@ g.window = g
 
 const { HOLD, HoldClock, ROOM, Row, TELL, lineFor, safeBox, weightOf } = await import('./rules.ts')
 const { Holder } = await import('./hold.ts')
+const { HoldMeter, METER } = await import('./meter.ts')
 const { Overlay, SHOW } = await import('./overlay.ts')
 const { Feel } = await import('./feel.ts')
 const { DuelReader, isDuel } = await import('./duel.ts')
@@ -77,6 +78,8 @@ for (const kind of ['heavy', 'parry', 'perfect'] as const) {
   const c = new HoldClock()
   c.step(1 / 60)
   assert.equal(c.ask('heavy', 0.07), false, 'the game holds longer already: nothing is added')
+  assert.equal(c.ask('perfect'), false, 'nor right behind it')
+  for (let i = 0; i < 8; i++) c.step(1 / 60)
   assert.ok(c.ask('perfect', 0.02), 'a shorter one of the game\'s is made up to ours (both run at once)')
   assert.equal(c.ask('perfect'), false, 'not while one runs')
   for (let i = 0; i < 6; i++) c.step(1 / 60)
@@ -86,6 +89,33 @@ for (const kind of ['heavy', 'parry', 'perfect'] as const) {
   const slow = new HoldClock()
   slow.step(0.06)
   assert.equal(slow.ask('perfect'), false, 'a stutter is not made longer')
+}
+
+// one account for everybody's holds
+{
+  const m = new HoldMeter()
+  assert.equal(m.grant(0.15), 0.15, 'outside these matches nobody is asked')
+  for (const hz of [30, 60, 144]) {
+    m.start(true)
+    let run = 0
+    let longest = 0
+    let sum = 0
+    let left = 0
+    for (let i = 0; i < 10 * hz; i++) {
+      left = Math.max(left, m.grant(0.15)) // (somebody asks for the longest there is, every frame)
+      const held = left > 0
+      m.step(1 / hz, held)
+      run = held ? run + 1 / hz : 0
+      longest = Math.max(longest, run)
+      sum += held ? 1 / hz : 0
+      left = left > 1 / hz ? left - 1 / hz : 0
+    }
+    assert.ok(longest <= METER.most + 1.01 / hz, `${hz} Hz: ${longest} s without a break`)
+    assert.ok(sum < 3.6, `${hz} Hz: held ${sum} s of ten`)
+  }
+  m.start(true)
+  assert.equal(m.grant(0.05), 0.05)
+  assert.equal(m.grant(0.01), 0, 'a sliver is only a stutter')
 }
 
 // what others hold stays held, and the hook is given back
@@ -232,8 +262,13 @@ camera.updateMatrixWorld()
   assert.equal(feel.made.holds, 0, 'the game holds this one itself')
   m.stop = 0
   m.foe -= 60
+  tick(6)
+  assert.equal(feel.made.holds, 0, 'and one right behind it is not made up for: two in a row read as lag')
+  tick(20)
+  m.foe -= 60
   tick()
-  assert.equal(feel.made.holds, 1, 'one the game swallowed is held')
+  assert.equal(feel.made.holds, 1, 'one the game swallowed behind a jab is held')
+  m.foe = 100
   tick(30)
 
   m.me -= 60

@@ -47,8 +47,9 @@ export class TimedDodge {
     if (this.age > TIMING.window + 1e-6) this.open = false
   }
 
-  /** The dodge came too late: the blow landed. */
+  /** The dodge came too late: the blow landed. Whoever is struck was dodging a blow, not mashing: the next one is read. */
   struck(): void {
+    if (this.open) this.clean = true
     this.open = false
   }
 

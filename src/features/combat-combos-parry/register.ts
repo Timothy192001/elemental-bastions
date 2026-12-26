@@ -153,7 +153,7 @@ export class CombosParry {
       const dx = at.x - this.tip.x
       const dy = at.y - this.tip.y
       const dz = at.z - this.tip.z
-      const d = Math.hypot(dx, dy, dz)
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz)
       if (this.told < 3 && d < AFTERGLOW.least) return void (this.told = 0)
       if (this.told < 3 && d < AFTERGLOW.most) {
         const w = AFTERGLOW.width * (LOOKS[el].width / 0.03) ** 0.5

@@ -15,13 +15,15 @@ import { TellVisuals } from '../../game/tell-visuals.ts'
 import { heightAt } from '../../game/terrain.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
 import { Foes, type Body } from './foes.ts'
-import { around, follow } from './listen.ts'
+import { beside } from '../elemental-surge-ult/beside.ts'
+import { follow, swap } from './listen.ts'
 import { BEAT, ChargeBeat, FLOW, Memory, Rhythm, SETTLE, repeatDamage, settleShare } from './rules.ts'
 
 /** the one mode of the Arena's three sizes */
 const MODE = 'duel'
 const WORD = { winded: 0xffd76a, stale: 0xb9bcc4, beat: 0xfff2d0, answer: 0x9fe8ff } as const
 
+type Place = (id: number, out: THREE.Vector3) => boolean
 interface MoveInfo { me?: { move: string | null } | null }
 
 /** The object a hook reads its answer from: whoever `proto[name]` is called on while the hook runs. */
@@ -84,7 +86,7 @@ export class ArenaBalance {
       winded: (b) => this.say('WINDED', WORD.winded, b),
     })
     this.offs.push(
-      follow(CombatRunner.prototype, 'update', (_s, [dt]) => this.tick(dt)),
+      beside(CombatRunner.prototype, 'update', (_s, dt: number) => this.tick(dt)),
       follow(CombatRunner.prototype, 'balanceParry', (_s, [defender, attacker]) => {
         if (!this.live) return
         if (attacker) this.foes.parried(attacker.id)
@@ -97,16 +99,22 @@ export class ArenaBalance {
       follow(GameFeel.prototype, 'onHit', () => this.landed()),
       follow(GameFeel.prototype, 'onPlayerHurt', () => this.rhythm.struck()),
       // (the first thing in a frame, after everybody's `update` and before the first tick)
-      follow(GameFeel.prototype, 'remove', () => {
+      beside(GameFeel.prototype, 'remove', () => {
         if (this.live) this.foes.ready()
       }),
-      follow(GameFeel.prototype, 'apply', (_s, [dt]) => this.settle(dt)),
-      follow(ReactionWords.prototype, 'update', (self) => void (this.words = self)),
+      beside(GameFeel.prototype, 'apply', (_s, dt: number) => this.settle(dt)),
+      beside(ReactionWords.prototype, 'update', (self) => void (this.words = self)),
       // the game places only the glints it lit itself
-      around(TellVisuals.prototype, 'update', (own) => (self, [time, place]) => {
-        this.tells = self
-        this.tellAt = time
-        own(self, [time, this.shown.size ? (id, out) => this.place(id, out, place) : place])
+      swap(TellVisuals.prototype, 'update', (own) => {
+        const keep = (self: TellVisuals, time: number, place: Place): Place => {
+          this.tells = self
+          this.tellAt = time
+          this.theirs = place
+          return this.shown.size ? this.place : place
+        }
+        return function (this: TellVisuals, time: number, place: Place): void {
+          own.call(this, time, keep(this, time, place))
+        }
       }),
       ...(Object.keys(DUEL_ELEMENT) as ElementId[]).map((el) => this.weigh(el)),
     )
@@ -181,16 +189,17 @@ export class ArenaBalance {
         this.count.beats++
         const p = this.ctx.player()
         if (p) this.words?.show('PERFECT CHARGE', WORD.beat, p.x, heightAt(p.x, p.z) + p.y + 2.5, p.z)
-        this.feel?.hitStop(0.05)
+        this.feel?.hitStop(BEAT.hold)
       }
     }
     if (this.beat.step(dt, charge.on, charge.level)) this.audio?.chime()
     this.foes.step(dt)
   }
 
-  private place(id: number, out: THREE.Vector3, theirs: (id: number, out: THREE.Vector3) => boolean): boolean {
+  private theirs: Place = () => false
+  private readonly place: Place = (id, out) => {
     const b = this.shown.get(id)
-    if (!b) return theirs(id, out)
+    if (!b) return this.theirs(id, out)
     if (!b.alive || b.stunT > 0) {
       this.shown.delete(id)
       return false

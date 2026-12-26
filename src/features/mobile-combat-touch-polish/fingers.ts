@@ -3,6 +3,8 @@
 // A finger is known by its pointer id, its touch id, or both: most fight buttons listen to pointer events, the older ones
 // (stick, camera, Punch, Jump) to touch events, and an order is a tap.
 
+import { GUARD } from '../../game/guard.ts'
+
 /** `charge`: a move that may be held; `guard`: Block; `tap`: acts once as the finger lands; `order`: a command to the army,
  * given as the finger lifts; `hold`: Punch and Jump; `pad`: the stick and the camera's half. */
 export type Kind = 'charge' | 'dodge' | 'guard' | 'tap' | 'order' | 'hold' | 'pad'
@@ -37,6 +39,9 @@ export const ORDER = {
 
 /** Block shows in this many of the game's frames at least, however short the tap: it is read once a frame. */
 export const GUARD_FRAMES = 2
+/** ... and as long as a press of it can parry (s): a thumb's tap is over in half that time, and the blow it was meant for
+ *  came through a guard already down. Any other button lets go of it at once. */
+export const GUARD_TIME: number = GUARD.parryWindow
 
 export interface Held<T> {
   readonly on: T
@@ -48,8 +53,9 @@ export interface Held<T> {
   readonly finger: boolean
   readonly x: number
   readonly y: number
-  /** the game's frames since it landed */
+  /** the game's frames and seconds since it landed */
   frames: number
+  time: number
 }
 
 export interface Landing<T> {
@@ -77,7 +83,7 @@ export class Fingers<T extends object> {
     if (was && (now - was.up < rule.bounce || now - was.down < rule.again)) return false
     if (was) was.down = now
     else this.was.set(l.on, { down: now, up: -Infinity })
-    this.held.push({ on: l.on, kind: l.kind, pointer: l.pointer ?? -1, touch: l.touch ?? -1, finger: l.finger ?? true, x: l.x ?? 0, y: l.y ?? 0, frames: 0 })
+    this.held.push({ on: l.on, kind: l.kind, pointer: l.pointer ?? -1, touch: l.touch ?? -1, finger: l.finger ?? true, x: l.x ?? 0, y: l.y ?? 0, frames: 0, time: 0 })
     return true
   }
 
