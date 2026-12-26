@@ -45,7 +45,9 @@ for (const name of ['stone', 'earth', 'fire', 'air', 'water'] as const) {
       easeArms(p.rot, rest, graph.loose)
       placeJoints(j, p, rest)
       const msg = `${name} at ${v} frame ${i}`
-      assert.ok(Math.abs(delta(BONE.pelvis, BONE.neck, 2)) < 0.09, msg + ' upright')
+      const pitch = Math.atan2(delta(BONE.pelvis, BONE.neck, 2), delta(BONE.pelvis, BONE.neck, 1))
+      const target = !v ? 0 : v < 3 ? 0.045 : v < 5 ? 0.13 : 0.37
+      assert.ok(i < 30 ? Math.abs(pitch) < 0.44 : Math.abs(pitch - target) < 0.055, msg + ' trunk pitch ' + pitch)
       for (const [a, f, h, s] of [[BONE.armL, BONE.foreL, BONE.handL, 1], [BONE.armR, BONE.foreR, BONE.handR, -1]]) {
         assert.ok(s * delta(BONE.spine3, a) > 0.17, msg + ' shoulder')
         assert.ok(s * delta(BONE.spine3, f) > 0.275, msg + ' elbow')

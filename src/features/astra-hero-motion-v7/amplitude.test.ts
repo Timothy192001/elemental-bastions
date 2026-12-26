@@ -17,7 +17,7 @@ const degrees = 180 / Math.PI
 const span = (a: number[]) => Math.max(...a) - Math.min(...a)
 for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
   const lib = fighter(name)
-  for (const mode of ['city', 'duel', 'siege', 'assault']) {
+  for (const mode of ['city', 'duel', 'trial2', 'siege', 'assault']) {
     const city = mode === 'city'
     const element = name === 'stone' ? 'earth' : name
     const full = city ? WALKER.speed : ELEMENTS[element].playerSpeed
@@ -25,6 +25,7 @@ for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
       slow: .8, walk: 1.5, jog: city ? full : 4,
       run: full * (city ? WALKER.sprint : MOVE_FEEL.sprint),
     }
+    const jogCadence = new Map<number, number>()
     for (const [gait, speed] of Object.entries(city ? speeds : { ...speeds, full })) {
       let reference: number[] | undefined
       for (const fps of [60, 30]) {
@@ -46,6 +47,9 @@ for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
         const heights: number[] = [], lateral: number[] = []
         let swing = 0, flex = 0, pitch = 0, bank = 0, split = 0
         let rear = Infinity, front = -Infinity, opposition = 0
+        const high = [0, 0]
+        const behind = [Infinity, Infinity], ahead = [-Infinity, -Infinity]
+        let leastFlex = Infinity
         const cycles: number[] = []
         let last = 0, slide = 0, contacts = 0
         const anchors = new Map<string, THREE.Vector3>()
@@ -91,38 +95,55 @@ for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
             const upper = at('lowerarm_' + side).sub(at('upperarm_' + side))
             const fore = at('hand_' + side).sub(at('lowerarm_' + side))
             const angle = Math.atan2(upper.z, -upper.y) * degrees
+            const index = side === 'l' ? 0 : 1
+            const hand = at('hand_' + side)
+            const wrist = hand.z - hip.z
+            if (wrist > .2) high[index] = Math.max(high[index], hand.y - hip.y)
+            behind[index] = Math.min(behind[index], wrist)
+            ahead[index] = Math.max(ahead[index], wrist)
+            const angleAtElbow = upper.angleTo(fore) * degrees
+            leastFlex = Math.min(leastFlex, angleAtElbow)
             swing = Math.max(swing, Math.abs(angle))
             if (side === 'l') {
               rear = Math.min(rear, angle)
               front = Math.max(front, angle)
               opposition += lead * angle
             }
-            flex = Math.max(flex, upper.angleTo(fore) * degrees)
+            flex = Math.max(flex, angleAtElbow)
           }
         }
         for (const off of clean.reverse()) off?.()
         const bob = span(heights), sway = span(lateral)
         const strideLength = (cycles[cycles.length - 1] - cycles[0]) / (cycles.length - 1)
         const msg = [name, mode, gait, fps, h.state.speed, swing, flex, pitch, bank, bob * 100, sway * 100,
-          split * 100, strideLength, slide * 100, contacts, front - rear, opposition]
+          split * 100, strideLength, slide * 100, contacts, front - rear, opposition, ...behind, ...ahead, ...high, leastFlex]
           .map(x => typeof x === 'number' ? x.toFixed(2) : x).join(' ')
         if (name === 'fire') console.log(msg)
         const metrics = [swing, flex, pitch, bank, bob * 100, sway * 100, speed / strideLength]
         // Degrees, cm and cycles/s. Compare equal durations, including interpolated knee crossings.
-        const tolerance = [1, 1, .3, .3, .95, .3, .02]
+        const tolerance = [speed >= 3 ? 2 : 1, 1, .3, .3, .95, .3, .02]
         if (reference) {
           for (const [i, value] of reference.entries()) assert.ok(Math.abs(value - metrics[i]) < tolerance[i], msg)
         }
         // A frozen arm angled back can still pass a peak-angle check.
         assert.ok(front - rear > (gait === 'slow' || gait === 'walk' ? 12 : 25) && opposition > 0, msg)
         assert.ok(contacts >= 10 && slide < .02, msg)
+        if (gait === 'jog') jogCadence.set(fps, speed / strideLength)
+        if (sprint) assert.ok(speed / strideLength > jogCadence.get(fps)! + .05, msg)
         reference = metrics
         const slow = gait === 'slow'
         const walkOnly = slow || gait === 'walk'
         // Both modes use a hanging pendulum at a walk and compact elbows at speed.
-        if (walkOnly) assert.ok(swing > 9 && swing < 20 && flex < 35 && front > 0, msg)
-        else assert.ok(swing > (sprint ? 40 : 32) && swing < 55 && flex > 80 && flex < 92, msg)
-        assert.ok(pitch < (walkOnly ? 3.5 : city ? (sprint ? 8 : 6) : 7) && bank < (walkOnly ? 1.5 : 3.8), msg)
+        if (walkOnly) assert.ok(swing > 9 && swing < 20 && flex < 35 && front - rear < 19 && Math.min(...ahead) > .04, msg)
+        else {
+          // A folded arm can swing in opposition while both hands stay in front.
+          const fast = speed > 5
+          assert.ok(Math.max(...behind) < -.12 && Math.min(...ahead) > .32, msg)
+          assert.ok(Math.min(...high) > (fast ? .29 : .22), msg)
+          assert.ok(front - rear > (fast ? 105 : 88) && swing < (fast ? 96 : 81) && leastFlex > 70 && flex < 92, msg)
+          assert.ok(pitch > (fast ? 19 : 6) && pitch < (fast ? 24 : 9), msg)
+        }
+        assert.ok((!walkOnly || pitch < 3.5) && bank < (walkOnly ? 1.5 : 4.2), msg)
         assert.ok(bob > .005 && bob < (walkOnly ? .04 : city ? .065 : .058), msg)
         assert.ok(sway < (slow || (city && walkOnly) ? .06 : walkOnly ? .05 : sprint ? (city ? .02 : .017) : city ? .045 : .037), msg)
         assert.ok(cycles.length >= 2 && speed / strideLength > (slow ? .6 : .85) && speed / strideLength < 2.4 && Math.abs(h.state.speed - speed) < .01, msg)

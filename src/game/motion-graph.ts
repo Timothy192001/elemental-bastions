@@ -46,6 +46,8 @@ export const GRAPH = {
     reach: 0.06,
     /** strides a second a person takes at v m/s: a v / (v + b); how far a clip's own stride gives way to that (0..1) */
     often: [1.85, 1.35, 0.65],
+    /** Extra strides/s while the longer sprint clip takes over. Fade out as ground speed catches up. */
+    sprintPace: 0.26,
     /** the share of a stride each foot of a runner stands for at v m/s: a - b v, no less than the last (a clip that
      *  stands longer keeps its own) */
     duty: [0.42, 0.028, 0.2],
@@ -1225,12 +1227,9 @@ class Graph implements FullGraph {
     const G = GRAPH.gait
     springTo(this.sx, input.vx, G.ease, h)
     springTo(this.sz, input.vz, G.ease, h)
-    const jog = this.gaits[4]
-    // The city walker tops out at 3.9 m/s normally and 5.15 sprinting.
-    // Its inferred wish never reaches the match sprint threshold on level ground.
-    const fast = this.calm ? ramp(this.speed, 4, 5.1)
-      : input.sprint ? ramp(this.speed, 2, 4.5)
-      : ramp(this.speed, jog.path.speed * 1.12, jog.path.speed * 1.3)
+    // Same effort across rigs. A short source stride used to put some
+    // fighters into a full sprint at the city's ordinary jogging speed.
+    const fast = ramp(this.speed, 3.9, 5.15)
     springTo(this.sprintW, fast, 0.22, h)
     const v = this.speed
     this.turnHips(h, v)
@@ -1275,6 +1274,7 @@ class Graph implements FullGraph {
     const slow = Math.max(G.slow * pace * ramp(v, 0, 0.8), 0.85 * Math.sqrt(Math.min(v, 1)))
     // A slightly quicker cadence keeps the city stride shorter at the same ground speed.
     const often = (G.often[0] * (this.calm ? 1.1 : 1) * v) / (v + G.often[1])
+      + G.sprintPace * w[SPRINT] * ramp(v, 7.25, 5)
     this.pace = v < 0.02 ? 0 : clamp(v / stride + (often - v / stride) * G.often[2], slow, G.fast * pace)
     // (what is mixed in of the stance makes no way: a creeping figure takes the more steps for it, or its feet fall behind)
     const goes = Math.max(0.35, 1 - this.still)
@@ -1449,7 +1449,7 @@ class Graph implements FullGraph {
         sum += w[i]
         if (s !== o) mixPose(o, o, s, w[i] / sum)
       }
-      carryStride(o, this.lib.rest, speed, this.ahead, this.calm)
+      carryStride(o, this.lib.rest, speed, this.ahead, this.calm, w[SPRINT])
       this.swivel(o, this.hip.x - this.hip.v * back)
       // the arms and chest keep some of the fighting stance: a guard kept up sideways and backward
       const A = GRAPH.gait.arms

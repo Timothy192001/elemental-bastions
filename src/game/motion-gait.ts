@@ -17,14 +17,15 @@ export function strideLift(pitch: number): number {
   return (pitch - 0.045) * 0.94
 }
 
-export function carryStride(p: Pose, rest: RigRest, speed: number, forward: number, calm = false): void {
+export function carryStride(p: Pose, rest: RigRest, speed: number, forward: number, calm = false, sprint = 0): void {
   const P = placeJoints(joints, p, rest, BONE.ballR + 1).pos
   const neck = BONE.neck * 3
   const hip = BONE.pelvis * 3
   const pitch = Math.atan2(P[neck + 2] - P[hip + 2], P[neck + 1] - P[hip + 1])
-  // Straighten at the belt without pitching the legs or sending the eyes up.
+  // Set pitch at the belt before the graph adds acceleration and slope lean.
+  // Counter it at the thighs so the stride keeps its ground targets.
   const drive = gaitWeight(speed)
-  const lift = strideLift(pitch)
+  const lift = strideLift(pitch) - forward * drive * (0.063 + 0.205 * sprint)
   turnBone(p, BONE.pelvis, 1, 0, 0, -lift)
   turnBone(p, BONE.thighL, 1, 0, 0, lift)
   turnBone(p, BONE.thighR, 1, 0, 0, lift)
@@ -47,7 +48,7 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
     for (const { calf, foot, ball, hem } of legs) {
       const angle = Math.atan2(P[calf * 3 + 2] - P[foot * 3 + 2], P[calf * 3 + 1] - P[foot * 3 + 1])
       const room = Math.min(P[foot * 3 + 1] - rest.ankle, P[ball * 3 + 1] - rest.ball)
-      const lower = Math.min(Math.max(0, angle - 0.45) * 0.76, Math.max(0, room - 0.02) / (rest.leg * 0.55))
+      const lower = Math.min(Math.max(0, angle - 0.45) * (0.76 - 0.22 * drive - 0.09 * sprint), Math.max(0, room - 0.02) / (rest.leg * 0.55))
       // Keep each knee on its own side of the rear seam, with soles level.
       const spread = calf === BONE.calfL ? 0.055 : -0.055
       turnBone(p, PARENT[calf], 0, 0, 1, spread)
@@ -66,7 +67,7 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
   if (run < 0.001) return
   const lead = (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg
   // Swing from the opposite knee, with a shorter arc for short steps.
-  const reach = 0.65 + 0.4 * ramp(speed, 0, 0.9) + 0.24 * ramp(speed, 3, 6)
+  const reach = 0.65 + 0.35 * ramp(speed, 0, 0.9) + 0.15 * sprint
   strideArms(arms, lead, 0, drive, reach)
   placeJoints(joints, p, rest, FINGER_START)
   aim(p, BONE.armL, BONE.foreL, 0, run)
@@ -80,13 +81,15 @@ const arms = new Float64Array(12)
 /** Unit directions for the upper and lower arms, left then right. Both animation
  * paths measure the right knee's lead over the left in leg lengths. */
 export function strideArms(out: Float64Array, lead: number, relax = 0, drive = 1, reach = 1): void {
-  const swing = reach * (0.26 + 0.26 * drive) * lead / Math.hypot(lead, 0.55)
+  // Centre the stroke far enough back for the wrist to pass the ribs even
+  // with the forearm folded. The knee crosses zero twice per stride.
+  const swing = reach * (0.21 + 0.94 * drive) * lead / Math.sqrt(lead * lead + 0.55 * 0.55)
   for (let i = 0; i < 12; i += 6) {
     const side = i === 0 ? 1 : -1
     // Drive the elbow back past the ribs, closing it as the hand comes forward.
-    const a = swing * side - 0.05 - 0.16 * drive
+    const a = swing * side - 0.075 - 0.40 * drive
     direction(out, i, 0.16 * side, a)
-    direction(out, i + 3, (0.08 - 0.27 * drive) * side, a + 0.32 + (1.49 - 0.32) * drive - relax + swing * side * 0.12)
+    direction(out, i + 3, (0.08 - 0.11 * drive) * side, a + 0.28 + 1.24 * drive - relax + swing * side * 0.09)
   }
 }
 
@@ -169,10 +172,10 @@ export function clearSleeves(p: Pose, rest: RigRest, moving = 0): void {
       const x = (P[b + 3] - P[b]) * side
       const y = P[b + 4] - P[b + 1]
       const z = P[b + 5] - P[b + 2]
-      const length = Math.hypot(x, y, z)
+      const length = Math.sqrt(x * x + y * y + z * z)
       const edge = k ? wrist : chest + rest.leg * 0.296 + moving * (Math.max(0, hip - chest) + rest.leg * 0.039)
       const dx = Math.min(length * 0.55, Math.max(x, edge - lateral))
-      const scale = Math.sqrt(Math.max(0, length * length - dx * dx)) / (Math.hypot(y, z) || 1)
+      const scale = Math.sqrt(Math.max(0, length * length - dx * dx)) / (Math.sqrt(y * y + z * z) || 1)
       const at = i + k * 3
       arms[at] = dx * side
       arms[at + 1] = y * scale

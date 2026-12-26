@@ -46,6 +46,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a feature with an `AudioContext` of its own misses the game's limiter, mute and sliders, and is one more thing for iOS to put to sleep -> use the game's (`audio.getContext()`, `getMixer()`), ahead of its one limiter (`src/features/soundscape-wardrums/engine.ts`).
 
 ## Bodies in motion
+- 2026-12-26: Opposite arm and knee motion can leave both hands ahead of the chest. Check each wrist on both sides of its shoulder over a stride, and compare jog and sprint cadence after the player layers run.
 - 2026-12-25: Compare the final Base skeleton with Trial 2 across a full stride. Keep wall charging on its hook and let the graph alone pose a moving hero.
 - 2026-12-25: Sample the slow forward walk as well as the jog and sprint. A held elbow can push the shoulder back even after the extra swing is gone. Compare final bones and planted feet at 30 and 60 Hz.
 
@@ -76,7 +77,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: Check the last writer in each mode. The starter yard uses its own courtyard-earth shader and BaseHero applies CityWalk after the motion graph, so tests of the default floor and graph alone miss both.
 - 2026-12-25: features that wrap `Scene.prototype.onBeforeRender` and let go in another order than they came leave a dead hook, which then wraps itself (stack overflow, no city after a War Gate fight) -> never save your own hook as "what was there before", and test two visits in one page.
 - 2026-12-25: `SiegeMatch.collide` makes about 4 KB of garbage a call, so using it for a whole army each tick fills memory -> keep flat rock numbers of your own (`src/features/large-attack-armies/army.ts`).
-- Measure the final written bones with player layers mounted. Keep gait corrections in the graph and CityWalk so combat poses cannot add a second arm swing or trunk lean.
+- Check both wrists against the pelvis and chest with player layers mounted. Opposite arm angles alone can pass while both hands stay out front.
 - 2026-12-25: 2v2 and 3v3 fighters come from a hook and have none of the Duel's pace: they struck in the first half second and used a move every three seconds. A new way of making fighters needs the opening grace, the wind-up and the rest as well (`src/features/arena-combat-balance/`).
 - 2026-12-25: `finishIntro` puts the camera where it goes without a foe to frame, and the framing then pulled it 2 m aside in 0.15 s -> look at the camera's place per frame across a change of phase, not only at the pictures.
 - 2026-12-25: a phone that takes the walkable base's WebGL picture closed the base into the main menu -> `src/features/loop-qa-polish` opens it again. Never open the base in the very frame it closed: other features still have to tidy up their draw hooks.
