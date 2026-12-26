@@ -129,7 +129,7 @@ async function horns(browser) {
   }, mine)
 
   // ---- it comes ----
-  await page.evaluate(() => { const d = window.__bastions.cityRaid(); d.raid.wave = 4; d.raid.phase = 'rest'; d.raid.left = 9; d.health = 60; window.__bastions.cityWarp(4, 56, 0, 0) })
+  await page.evaluate(() => { const d = window.__bastions.cityRaid(); d.raid.wave = 2; d.raid.phase = 'rest'; d.raid.left = 9; d.health = 60; window.__bastions.cityWarp(4, 56, 0, 0) })
   await run(0.3)
   await page.waitForTimeout(600) // its body is built
   say('nothing before it sets out', !await page.$('.ebbi'))
