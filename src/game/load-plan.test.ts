@@ -58,7 +58,7 @@ const page = new TextDecoder().decode(readFileSync(new URL('../../index.html', i
 const boot = page.slice(page.indexOf('<div id="boot"'), page.indexOf('<div id="menu"'))
 assert.equal(boot.match(/role="progressbar"/g)?.length, 1)
 assert.deepEqual([...boot.matchAll(/data-crest="(\w+)"/g)].map((m) => m[1]), ['Flame', 'Tide', 'Stone', 'Gale'])
-const battle = 'art/loading-soldiers-clash-v2.jpg'
+const battle = 'art/loading-battle-realistic.jpg'
 assert.ok(boot.includes(`src="./${battle}"`))
 assert.ok(!boot.includes('<source'), 'portrait uses the same battle, cropped by object-fit')
 assert.deepEqual([...readFileSync(new URL(`../../public/${battle}`, import.meta.url)).slice(0, 2)], [255, 216])

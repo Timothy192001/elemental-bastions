@@ -15,7 +15,7 @@ try {
   const dispose = plugin.mount!({} as FeatureContext)
   assert.equal(mounted, true)
   assert.ok(style.textContent.includes('art/menu-base-vista-v2.webp'))
-  assert.equal(image.src, './art/loading-soldiers-clash-v2.jpg')
+  assert.equal(image.src, './previous.jpg')
   if (dispose) dispose()
   assert.equal(mounted, false)
   assert.equal(image.src, './previous.jpg')

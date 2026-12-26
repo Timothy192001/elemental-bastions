@@ -1,7 +1,6 @@
 import type { Object3D } from 'three'
 import type { CaptainState } from '../../game/captain.ts'
 import { MotionBody } from '../../game/motion-body.ts'
-import { CityWalk } from '../../bases/hero/walk.ts'
 import { chargeElement, chargeNow } from '../../game/hold-charge.ts'
 import { MotionDrive } from '../../game/motion-drive.ts'
 import { ramp } from '../../game/motion-math.ts'
@@ -15,8 +14,7 @@ const plugin: FeaturePlugin = {
   onModeChange() { layer.clear() },
   mount(ctx) {
     const drive = MotionDrive.prototype
-    const city = CityWalk.prototype
-    const update = drive.update, reset = drive.reset, walk = city.update
+    const update = drive.update, reset = drive.reset
     let live = true
     // The player is the first ringed figure installed. Keep only its numeric ID.
     let hero = -1
@@ -30,15 +28,17 @@ const plugin: FeaturePlugin = {
     ctx.scene.children.forEach(child => join({ child }))
     ctx.scene.addEventListener('childadded', join)
     ctx.scene.addEventListener('childremoved', leave)
-    // Both owners write synchronously. Polish just before that write, leaving
+    // Apply combat posture at the original graph write, leaving
     // its arm easing, cloth, fingers and the later gameplay layers intact.
     const write = MotionBody.prototype.write
     let target: MotionBody | null = null
     let current: MotionDrive | null = null
     let state: CaptainState | null = null
     let seconds = 0
+    let home = false
     const field: MotionDrive['update'] = function (this: MotionDrive, dt, s) {
-      if (!live || !(dt > 0) || this.body.root.parent?.name.startsWith('base-hero-'))
+      home = !!this.body.root.parent?.name.startsWith('base-hero-')
+      if (!live || !(dt > 0) || (home && ctx.mode !== 'city'))
         return update.call(this, dt, s)
       target = this.body
       current = this
@@ -47,18 +47,9 @@ const plugin: FeaturePlugin = {
       try { update.call(this, dt, s) }
       finally { target = current = state = null }
     }
-    const home: CityWalk['update'] = function (this: CityWalk, dt, body, s) {
-      if (!live || !(dt > 0) || ctx.mode !== 'city' || !body.root.parent?.name.startsWith('base-hero-'))
-        return walk.call(this, dt, body, s)
-      target = body
-      state = s
-      seconds = dt
-      try { return walk.call(this, dt, body, s) }
-      finally { target = state = null }
-    }
     const finish: MotionBody['write'] = function (this: MotionBody, pose, loose) {
-      if (live && this === target && state && pose === this.graph.pose) {
-        if (!current) {
+      if (live && this === target && current && state && pose === this.graph.pose) {
+        if (home) {
           layer.apply(this, state, seconds, chargeElement(ctx.element), false, 1, chargeNow.wall)
         } else {
           const e = current.body.root.parent?.matrixWorld.elements
@@ -79,7 +70,6 @@ const plugin: FeaturePlugin = {
     }
     drive.update = field
     drive.reset = restart
-    city.update = home
     return () => {
       live = false
       ctx.scene.removeEventListener('childadded', join)
@@ -88,7 +78,6 @@ const plugin: FeaturePlugin = {
       if (MotionBody.prototype.write === finish) MotionBody.prototype.write = write
       if (drive.update === field) drive.update = update
       if (drive.reset === restart) drive.reset = reset
-      if (city.update === home) city.update = walk
     }
   },
 }

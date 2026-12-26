@@ -21,7 +21,14 @@ import { wordsOfPage, wordsOfSource } from './screen-words.ts'
 import { openPage, type StandInPage } from './stand-in-page.ts'
 
 interface Fs { readFileSync(p: URL, as: 'utf8'): string; readdirSync(p: URL, o: { recursive: true }): string[]; existsSync(p: URL): boolean }
-interface Run { spawnSync(cmd: string, args: string[], o: object): { status: number | null; stdout: string; stderr: string } }
+interface LogFiles {
+  mkdtempSync(prefix: string): string
+  openSync(path: string, flags: string): number
+  closeSync(fd: number): void
+  readFileSync(path: string, encoding: 'utf8'): string
+  rmSync(path: string, options: { recursive: true }): void
+}
+interface Run { spawnSync(cmd: string, args: string[], o: object): { status: number | null; error?: Error } }
 const node = (globalThis as unknown as { process: { getBuiltinModule(n: string): unknown; env: Record<string, string | undefined>; execPath: string } }).process
 const fs = node.getBuiltinModule('node:fs') as Fs
 const { spawnSync } = node.getBuiltinModule('node:child_process') as Run
@@ -182,14 +189,39 @@ const folders = [...new Set(fs.readdirSync(new URL('src/features/', root), { rec
 
 // ---- what a phone can carry ----
 
+// A file also works on runners where Node cannot create a child-process output pipe.
+function graphReport(clips: string): string {
+  const files = node.getBuiltinModule('node:fs') as LogFiles
+  const { tmpdir } = node.getBuiltinModule('node:os') as { tmpdir(): string }
+  const dir = files.mkdtempSync(tmpdir() + '/graph-')
+  const log = dir + '/report'
+  try {
+    const fd = files.openSync(log, 'w')
+    try {
+      const args = ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', 'src/game/motion-graph.test.ts']
+      if (clips) args.push(clips)
+      const result = spawnSync(node.execPath, args, {
+        cwd: fileURLToPath(root), stdio: ['ignore', fd, 'inherit'], env: { ...node.env, VERBOSE: '1' },
+      })
+      if (result.error) throw result.error
+      assert.equal(result.status, 0, 'motion graph benchmark failed')
+    } finally {
+      files.closeSync(fd)
+    }
+    return files.readFileSync(log, 'utf8')
+  } finally {
+    files.rmSync(dir, { recursive: true })
+  }
+}
+
 // The graph's own test measures it over a whole run of scenes; its number is held here too, on both sets of clips.
 for (const clips of ['', 'public/models/forge']) {
   let least = Infinity
   // (the garbage man may come round while it counts: the best of three)
   for (let i = 0; i < 3 && least >= LIMITS.graphBytes; i++) {
-    const { status, stdout, stderr } = spawnSync(node.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', 'src/game/motion-graph.test.ts', ...(clips ? [clips] : [])], { cwd: fileURLToPath(root), encoding: 'utf8', env: { ...node.env, VERBOSE: '1' } })
+    const stdout = graphReport(clips)
     const told = /and (\d+) bytes a tick/.exec(stdout)
-    assert.ok(told, `motion-graph.test.ts no longer says how many bytes a tick it leaves (exit ${status}): ${stderr.slice(-400)}`)
+    assert.ok(told, `Missing graph memory measurement: ${stdout.slice(-400)}`)
     least = Math.min(least, Number(told![1]))
   }
   say(`motion graph (${clips || 'the game\'s own clips'}): ${least} of ${LIMITS.graphBytes} bytes a tick`)

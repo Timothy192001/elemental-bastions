@@ -141,6 +141,10 @@ for (const [name, lib] of [['stone', stone], ['air_samurai', fighter('air_samura
       const who = `${name} ${calm ? 'city' : 'arena'} ${id}`
       const was = play(lib, calm, scene, false)
       const now = play(lib, calm, scene, true)
+      if (calm) {
+        assert.deepEqual(now, was, who)
+        continue
+      }
       worst = Math.max(worst, max(was.map((f) => f.deep)))
       // no arm in the body, in any frame where the legs carry it (the feature comes on over 0.12 s after a move)
       for (const f of now) if (LEGS.test(f.state)) assert.ok(f.deep < 0.002, `${who}: an arm is ${(f.deep * 1000).toFixed(0)} mm in the body at ${f.t.toFixed(2)}`)
@@ -156,26 +160,15 @@ for (const [name, lib] of [['stone', stone], ['air_samurai', fighter('air_samura
       // upright: at rest exactly as before, and never bent over
       const end = now[now.length - 1]
       near(end.lean, was[was.length - 1].lean, 0.6, `${who}: at rest`)
-      assert.ok(max(now.map((f) => Math.abs(f.lean))) < (calm ? 10 : 13) && max(now.map((f) => Math.abs(f.side))) < 16, `${who}: leans too far`)
+      assert.ok(max(now.map((f) => Math.abs(f.lean))) < 13 && max(now.map((f) => Math.abs(f.side))) < 16, `${who}: leans too far`)
       if (id === 'jog' || id === 'sprint') {
         const go = now.filter((f) => f.t > 1.6 && f.t < 2.6)
         const had = was.filter((f) => f.t > 1.6 && f.t < 2.6)
-        assert.ok(max(go.map((f) => Math.abs(f.back))) < (calm ? 0.09 : 0.2), `${who}: upright at a steady run`)
+        assert.ok(max(go.map((f) => Math.abs(f.back))) < 0.2, `${who}: upright at a steady run`)
         // hips against shoulders, more than before
         assert.ok(span(go.map((f) => f.twist)) > span(had.map((f) => f.twist)) + 2, `${who}: hips against shoulders ${span(go.map((f) => f.twist))} / ${span(had.map((f) => f.twist))}`)
-        if (calm) {
-          // into the push, back against the brake
-          const lean = (all: Frame[], a: number, b: number): number[] => all.filter((f) => f.t > a && f.t < b).map((f) => f.lean)
-          assert.ok(max(lean(now, 0.3, 1)) > max(lean(was, 0.3, 1)) + 0.8, `${who}: into the push`)
-          assert.ok(Math.min(...lean(now, 2.6, 3.2)) < Math.min(...lean(was, 2.6, 3.2)) - 0.8, `${who}: back against the brake`)
-        }
         // the toes are higher as the heel comes down
         assert.ok(max(go.flatMap((f) => f.heel)) > max(had.flatMap((f) => f.heel)) + 3, `${who}: heel first`)
-      }
-      // into the bend: more to the inside than before
-      if (id === 'circle' && calm) {
-        const bend = (all: Frame[]): number => { const a = all.filter((f) => f.t > 1.2 && f.t < 2.8).map((f) => f.side); return a.reduce((x, y) => x + y, 0) / a.length }
-        assert.ok(bend(was) * bend(now) > 0 && Math.abs(bend(now)) > Math.abs(bend(was)) + 0.5, `${who}: banks ${bend(now)} / ${bend(was)}`)
       }
     }
     if (!calm) assert.ok(worst > 0.1, `${name}: without it an arm is in the body (else this test shows nothing)`)
@@ -183,7 +176,7 @@ for (const [name, lib] of [['stone', stone], ['air_samurai', fighter('air_samura
 
 // ---- the frame rate does not matter
 {
-  const [a, b, c] = [30, 60, 120].map((fps) => play(stone, true, SCENES.jog, true, fps))
+  const [a, b, c] = [30, 60, 120].map((fps) => play(stone, false, SCENES.jog, true, fps))
   const top = (f: Frame[]): number => max(f.map((x) => x.lean))
   near(top(a), top(b), 1, '30 and 60')
   near(top(c), top(b), 1, '120 and 60')
