@@ -14,6 +14,11 @@ vi.mock('three', async (real) => {
   class WebGLRenderer {
     shadowMap = gl.make().shadowMap
     info = { render: { calls: 0, triangles: 0 } }
+    domElement = new EventTarget()
+    debug = { checkShaderErrors: true }
+    getContext(): object {
+      return { isContextLost: () => false }
+    }
     setPixelRatio(): void {}
     setSize(): void {}
     render(): void {}
@@ -258,6 +263,25 @@ describe('the two practice screens of the city', () => {
     root.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()), { castShadow: true }))
     return { root, look: heroLook('stone', undefined), state: { hits: 0, parries: 0, staggers: 0, guardHits: 0 }, update() {}, strike() {}, dispose() {} } as unknown as BaseHero
   }
+
+  it('their light is painted again when the phone gives the picture back, until they are closed', () => {
+    vi.stubGlobal('innerWidth', 844)
+    vi.stubGlobal('innerHeight', 390)
+    vi.stubGlobal('devicePixelRatio', 3)
+    const stage = new Stage({ faction: 'stone', canvas: {} as HTMLCanvasElement, light: true, sound() {} }, hero(), hero())
+    const { scene, renderer } = { scene: stage['scene'], renderer: stage['renderer'] }
+    const back = (): THREE.Texture | null => {
+      renderer.domElement.dispatchEvent(new Event('webglcontextrestored'))
+      return scene.environment
+    }
+    const first = scene.environment
+    expect(first).toBeTruthy()
+    const second = back()
+    expect(second).toBeTruthy()
+    expect(second).not.toBe(first)
+    stage.dispose()
+    expect(back()).toBe(second)
+  })
 
   it('the trials cast real shadows on a phone, with the one sun they always had', () => {
     vi.stubGlobal('innerWidth', 844)

@@ -2,6 +2,7 @@ import './style.css'
 import { initArtwork } from './art/menu-art.ts'
 import { Game } from './game/game.ts'
 import { bootStage, bootTip, liftLoad } from './game/loading-screen.ts'
+import { liveUpdate, watchBuild } from './live-update.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')
 const boot = document.querySelector<HTMLElement>('#boot')
@@ -9,6 +10,9 @@ const boot = document.querySelector<HTMLElement>('#boot')
 if (!canvas || !boot) {
   throw new Error('The page is missing its canvas.')
 }
+
+// A new build behind an open page, or a part of the old one that is gone: loaded anew once, never in a fight.
+watchBuild(liveUpdate)
 
 // Online 1v1 (src/net): a menu button and invitation links, in a file of its own that never holds the game up.
 const toDuel = import('./net/entry.ts').then((m) => m.mountOnline()).catch(() => false)

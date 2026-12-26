@@ -2,7 +2,6 @@
 // back when a match starts (hub.ts, hubUp).
 
 import * as THREE from 'three'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { Captain } from '../game/captain.ts'
 import { getDesign, isPlain, plainDesign, type CharacterDesign } from '../game/character-design.ts'
 import type { ElementId } from '../game/elements.ts'
@@ -10,6 +9,7 @@ import { FxBus } from '../game/fx.ts'
 import { wearGear } from '../game/gear.ts'
 import type { MotionStage } from '../game/motion-stage.ts'
 import type { RoleId } from '../game/motion-roles.ts'
+import { roomLight } from '../game/room-light.ts'
 import { itemOf, type ShopItem, type Slot } from '../shop/catalog.ts'
 import { Trail, dyeBody } from '../shop/looks.ts'
 import { getShop } from '../shop/store.ts'
@@ -41,6 +41,7 @@ export class Showcase {
   private standing: Standing | null = null
   private portrait = false
   private unpin?: () => void
+  private unlight?: () => void
   private heroScale = 1
   private readonly halo: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
   private readonly ring: THREE.Mesh<THREE.TorusGeometry, THREE.MeshStandardMaterial>
@@ -76,10 +77,8 @@ export class Showcase {
       r.shadowMap.enabled = true
       r.shadowMap.type = THREE.PCFSoftShadowMap
       r.setPixelRatio(Math.min(this.coarse ? 1.5 : 2, devicePixelRatio || 1))
-      const pm = new THREE.PMREMGenerator(r)
-      this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture
+      this.unlight = roomLight(r, this.scene)
       this.scene.environmentIntensity = 0.3
-      pm.dispose()
     }
     const sun = this.key
     sun.position.set(3.2, 3.45, 3.65)
@@ -178,6 +177,11 @@ export class Showcase {
     const c = new THREE.Color(TRIM[this.el])
     this.halo.material.color.copy(c)
     this.ring.material.color.copy(c)
+  }
+
+  /** The phone has taken its picture (it may yet give it back). */
+  get taken(): boolean {
+    return !!this.renderer?.getContext().isContextLost()
   }
 
   play(role: RoleId): void {
@@ -283,7 +287,7 @@ export class Showcase {
     })
     this.key.shadow.dispose()
     this.finishes.dispose()
-    this.scene.environment?.dispose()
+    this.unlight?.()
     this.renderer?.dispose()
     this.renderer?.forceContextLoss()
   }

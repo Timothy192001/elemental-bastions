@@ -1,12 +1,12 @@
 // A small stage of its own for the two stations that need the hero: the wardrobe's room and the drills' yard. The walking
 // city keeps its scene, hero and camera to itself, so these bring theirs, and give all of it back when they close.
 import * as THREE from 'three'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { applyThemeToCityGroup, createCityThemeKit, disposeThemeKit, markSurface, metricUVs } from '../../bases/city-details/theme-kits/index.ts'
 import type { FactionId } from '../../bases/core/index.ts'
 import { createBaseHero, type BaseHero } from '../../bases/hero/index.ts'
 import { buildYardPieces } from '../../bases/integration/city-details/pieces.ts'
 import { zoneOf, type BaseLayout } from '../../bases/layout/index.ts'
+import { roomLight } from '../../game/room-light.ts'
 
 export interface Studio {
   readonly root: HTMLElement
@@ -40,12 +40,7 @@ export async function makeStudio(faction: FactionId, yard?: BaseLayout): Promise
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.shadowMap.enabled = true
   const scene = new THREE.Scene()
-  const pmrem = new THREE.PMREMGenerator(renderer)
-  const room = new RoomEnvironment()
-  const light = pmrem.fromScene(room, 0.04)
-  room.dispose()
-  pmrem.dispose()
-  scene.environment = light.texture
+  const unlight = roomLight(renderer, scene)
   scene.environmentIntensity = 0.45
   const sun = new THREE.DirectionalLight(0xfff0dc, yard ? 2.4 : 1.7)
   sun.castShadow = true
@@ -125,7 +120,7 @@ export async function makeStudio(faction: FactionId, yard?: BaseLayout): Promise
       floor.geometry.dispose()
       floor.material.dispose()
       sun.shadow.map?.dispose()
-      light.dispose()
+      unlight()
       renderer.dispose()
       renderer.forceContextLoss()
       root.remove()

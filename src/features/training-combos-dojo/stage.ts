@@ -1,7 +1,6 @@
 // What a trial looks like: the hero and a sparring partner on a small ring of their own (the walking city keeps its scene
 // and hero to itself), the camera beside them and a flash where a blow lands. It only shows; what counts is trials.ts.
 import * as THREE from 'three'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { PlayOptions } from '../../audio/combat-audio.ts'
 import type { CombatSound } from '../../audio/combat-sounds.ts'
@@ -11,6 +10,7 @@ import { createBaseHero, type BaseHero } from '../../bases/hero/index.ts'
 import { COMBOS, COMBO_LAST } from '../../game/combo.ts'
 import type { ElementId } from '../../game/elements.ts'
 import { makeMoveState, resetMove, stepMove } from '../../game/move.ts'
+import { roomLight } from '../../game/room-light.ts'
 import { easeYaw } from '../../game/smooth.ts'
 import { Canyon } from './canyon.ts'
 import { FLIP_AIR, isHit, type Judgement, type Run, type TrialId } from './trials.ts'
@@ -198,7 +198,7 @@ export class Stage {
   private readonly yard: THREE.Group
   private readonly canyon: Canyon
   private readonly sun = new THREE.DirectionalLight(STAGE.sun.colour, STAGE.sun.intensity)
-  private readonly env: THREE.WebGLRenderTarget
+  private readonly unlight: () => void
   private readonly me: Figure
   private readonly foe: Figure
   private readonly mv = makeMoveState()
@@ -232,12 +232,7 @@ export class Stage {
     renderer.toneMapping = THREE.ACESFilmicToneMapping
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    const pmrem = new THREE.PMREMGenerator(renderer)
-    const room = new RoomEnvironment()
-    this.env = pmrem.fromScene(room, 0.04)
-    room.dispose()
-    pmrem.dispose()
-    scene.environment = this.env.texture
+    this.unlight = roomLight(renderer, scene)
     scene.environmentIntensity = STAGE.sky.env
     scene.background = this.sky
     scene.fog = new THREE.Fog(0xd9c4a4, 14, 62)
@@ -499,7 +494,7 @@ export class Stage {
     this.mark.geometry.dispose()
     this.mark.material.dispose()
     this.sun.shadow.map?.dispose()
-    this.env.dispose()
+    this.unlight()
     this.renderer.dispose()
     this.renderer.forceContextLoss()
   }
