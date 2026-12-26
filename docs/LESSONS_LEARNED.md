@@ -37,6 +37,13 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: a material with two sides that is `transparent` is drawn twice and looked up twice a draw -> `forceSinglePass: true` on anything with `depthWrite: false`.
 - 2026-12-25: one instanced mesh over a whole field is never out of view, for the camera or the sun -> `splitInstances` (`instance-cells.ts`).
 - 2026-12-25: two profiles taken minutes apart differed by half on the same build -> run the old and the new build side by side (`tools/shots/phone-profile.cjs`, `ROOT`), and trust counts before milliseconds.
+- 2026-12-26: a per-frame path passed on Node 24 and broke the 6,000 bytes a tick limit on Node 22, which CI runs: `Math.hypot`, `**`, array destructuring, closures, small lists, `addUpdateRange` and even a call to a shared quaternion helper leave garbage there -> `Math.sqrt` of written-out squares, hot quaternion and vector maths inline, results into fixed arrays, one reused range object; measure on Node 22 (`aim` in `src/game/motion-gait.ts`, `tests/trial2-all-modes-locomotion.vitest.ts`, `combat-vfx-polish.test.ts`).
+- 2026-12-26: a new `VERSION` alone still opened the old page: a plain `fetch` in the worker may be answered from the browser's own copy (GitHub Pages allows it ten minutes), and the new cache then keeps a stale file for good -> bump `VERSION` with each release, and ask for the page and unhashed files with `cache: 'no-cache'` (`public/sw.js`, `tests/sw-cache-refresh.vitest.ts`).
+
+## Sound
+
+- 2026-12-26: a footstep for every print on the ground (one per stretch of ground covered) fires 13 times a second at a sprint -> sound it when a boot comes down, about 4 a second (`src/features/combat-hit-feel-audio-polish/steps.ts`, `tests/audio-foley-polish.vitest.ts`).
+- 2026-12-26: a feature with an `AudioContext` of its own misses the game's limiter, mute and sliders, and is one more thing for iOS to put to sleep -> use the game's (`audio.getContext()`, `getMixer()`), ahead of its one limiter (`src/features/soundscape-wardrums/engine.ts`).
 
 ## Bodies in motion
 - 2026-12-25: Compare the final Base skeleton with Trial 2 across a full stride. Keep wall charging on its hook and let the graph alone pose a moving hero.
@@ -48,6 +55,11 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: the base hero was posed twice a frame, and the second writer had no gait of its own past a walk: at speed the arms were half a pendulum and half a pump, on whatever roll the clips' arms had left -> one writer a limb (legs and trunk the library's, arms `src/bases/hero/walk.ts`), shoulder and elbow built afresh from a hinge, never turned on from a clip's (`src/bases/hero/walk.test.ts`).
 - 2026-12-25: bots tuned for a crowd (every blow checks you, each attack on a timer of its own) stunned a lone player for a third to half of a Duel, and it read as "my moves do no damage" -> one on one the foe takes turns and the player's stun is short, never adds up and is followed by immunity (`src/game/duel-pace.ts`); measure stunned time and first hit over whole rounds.
 - 2026-12-25: a round that only moved fighters back to their marks kept their speed, height, shots and the old camera -> put a fighter back with everything it carries (`putOnMark`, `clearRound`) and cut the camera there.
+- 2026-12-26: Timothy has had the loading picture (`./art/loading-battle-realistic.jpg` in `index.html`) and Trial 2's walk, jog and sprint (`src/game/motion-gait.ts`, `motion-graph.ts`) put back after later passes replaced them (#393, #426, #428) -> settled: build beside them, never revert or retune them in passing (`src/game/load-plan.test.ts`, `tests/trial2-all-modes-locomotion.vitest.ts`).
+
+## Spending
+
+- 2026-12-26: a double tap on a phone paid twice, for the button was ready again as soon as the first press had paid -> after a payment it takes no press for about 0.45 s (`TWICE` in `src/features/marketplace-stalls/sheet.ts` and `one-player-loop-rewards/page.ts`, `tests/base-loop-onboarding-polish.vitest.ts`).
 
 ## Random numbers
 
@@ -70,5 +82,4 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: a phone that takes the walkable base's WebGL picture closed the base into the main menu -> `src/features/loop-qa-polish` opens it again. Never open the base in the very frame it closed: other features still have to tidy up their draw hooks.
 - 2026-12-25: a mode with no soldiers (`bots.cap` 0) divided by it, and every troop count of a duel was NaN -> check a divisor that comes from a mode's table.
 - 2026-12-25: a feature's `*.test.ts` that no script runs fails unseen -> name it in `package.json` or in a `tests/*.vitest.ts`.
-- 2026-12-26: `Math.hypot`, a closure, a small list or `addUpdateRange` in a per-frame path is garbage 60 times a second (over 1,000 bytes a tick beside the motion graph) -> squares and `Math.sqrt`, one reused range object; `combat-vfx-polish.test.ts` measures it.
 - Low-stick walking can freeze when inferred intent drops out before measured travel stops. Check world-space toe holds and arm travel below 0.5 m/s in both modes.

@@ -35,6 +35,20 @@ so that several sessions can work at the same time without a merge conflict.
 5. **Write the lesson down.** Whenever you fix a recurring bug or bottleneck, add one line to `docs/LESSONS_LEARNED.md` in
    the same PR.
 
+## Guardrails
+
+Each has been broken before; the story and the test that holds it are in `docs/LESSONS_LEARNED.md`.
+
+- **Footsteps** sound when a boot touches the ground, never per print or per metre.
+- **Sound** goes through the game's one `AudioContext` and one limiter. A feature opens no context of its own.
+- **Per-frame code** stays under 6,000 bytes of garbage a tick, motion graph included, on **Node 22** (CI's; Node 24
+  hides some). Write hot vector and quaternion maths out inline into fixed arrays: no `Math.hypot`, `**` or array
+  destructuring.
+- **A button that spends** takes no second press for about 0.45 s after it has paid.
+- **Settled, never to be reverted or replaced:** the loading picture `./art/loading-battle-realistic.jpg` in `index.html`,
+  and Trial 2's locomotion (`src/game/motion-gait.ts`, `src/game/motion-graph.ts`).
+- **A fix counts once seen in the built game** (`npm run build`, not the dev server) at 390x844 and 844x390.
+
 ## A feature is a plugin folder
 
 1. Everything a feature needs lives in `src/features/<name>/`. Its door is `src/features/<name>/register.ts`, and its

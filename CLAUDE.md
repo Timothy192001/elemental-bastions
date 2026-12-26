@@ -13,6 +13,7 @@ Read `docs/LESSONS_LEARNED.md` before you start: one line for each mistake alrea
 3. Original names only: Flame, Tide, Stone, Gale. Never a term from somebody else's franchise; older ones in this file and the code are not a precedent.
 4. Reuse what is proven (instanced meshes, object pools, procedural PBR maps, seeded random numbers; MIT or similarly free) instead of inventing it again.
 5. Fixed a recurring bug or bottleneck? Add one line to `docs/LESSONS_LEARNED.md` in the same PR.
+6. Keep the guardrails (`AGENTS.md`, "Guardrails"): footsteps on boot contact; one `AudioContext`, one limiter; under 6,000 bytes a tick on Node 22; about 0.45 s of rest after a button has paid; never revert the loading picture or Trial 2's locomotion; check fixes in the built game at both phone sizes.
 
 ## New features are plugins (strict)
 
@@ -427,7 +428,7 @@ Add new `*.test.ts` files to the `test` script in `package.json`. Tests import w
 | `src/game/mobile.ts` | Fullscreen, landscape lock, wake lock (touch only, on match start) |
 | `src/game/node-assert.d.ts` | Typing shim for test `assert` imports |
 | `public/models/` | Captain GLBs (~2.6 MB each). Soldiers stay on the light figures. |
-| `public/sw.js` | Offline cache. **Bump `VERSION` whenever a build ships** so phones drop old files. The models (`/models/*.glb`) live in their own cache `bastions-models` that outlives `VERSION`: each is checked once per `VERSION` with a conditional request (304 keeps it, a changed file is downloaded), so a new build no longer re-downloads ~16 MB; test with `tools/shots/model-cache.cjs`. |
+| `public/sw.js` | Offline cache. **Bump `VERSION` whenever a build ships** so phones drop old files. The models (`/models/*.glb`) live in their own cache `bastions-models` that outlives `VERSION`: each is checked once per `VERSION` with a conditional request (304 keeps it, a changed file is downloaded), so a new build no longer re-downloads ~16 MB; test with `tools/shots/model-cache.cjs`. The page and files without a hash in their name are asked for with `cache: 'no-cache'`, so an update never keeps the browser's older copy. Cleaning up and updating: `tests/sw-cache-refresh.vitest.ts`. |
 | `tools/pose-preview/` | Dev tool: skins a captain GLB with `rig.ts` and draws side / front views of poses (node + python/matplotlib). Use it after changing poses; no browser needed. |
 | `ai-team/` | Past AI answers, hook notes, and `merge-notes.md`. Reference only; do not copy over live `src/` blindly. |
 
