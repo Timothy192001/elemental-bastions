@@ -3,13 +3,13 @@
 "Scouts' report": shown once a raid, before the first wave of City Defense ("Walk your city", then "Defend"). A plugin (`AGENTS.md`);
 nothing outside this folder was changed.
 
-- **Who and what comes**, wave by wave: blades, fire throwers, the siege champion, rams, ladders, grappling lines.
+- **Who and what comes**, wave by wave: blades, fire throwers, the siege champions, rams, trebuchets, ladders, grappling lines.
 - **The ways they take**, on a plan: up the gate road to the gate, the line they throw fire from, the wall beside the gate.
-- **One order to give first**, by the name and key it has in the command bar.
+- **One order to give first**, by the name and key it has in the Orders drawer.
 
 The raid's countdown stands still meanwhile and has its full length afterwards. The report goes by itself after 12 seconds. A touch on
 it keeps it there until it is sent away: by its button, a tap beside it, Enter, Space or Escape. Any other key sends it away and
-still does what it always does (2 gives the order at once, N calls the wave).
+still does what it always does (5 gives the order at once, N calls the wave).
 
 ## Files
 
@@ -17,14 +17,15 @@ still does what it always does (2 gives the order at once, N calls the wave).
 | --- | --- |
 | `register.ts` | the plugin: finds the raid (hook `cityRaid`), holds its countdown, hands on frames and keys; all that is in the first download |
 | `forecast.ts` | pure: who comes when, by which way, and the tip |
-| `siblings.ts` | reads what other features add to a raid, by path: `combat-siege` (who is in a wave, the champion), `upper-wall-tactics` (ladders and lines), `siege-commander-orders` (names of the orders) |
+| `siblings.ts` | reads what other features add to a raid, by path: `combat-siege` (who is in a wave, the champion), `siege-champion-bosses` (the waves between that are led), `siege-ram-catapult` (trebuchets), `upper-wall-tactics` (ladders and lines), `orders-drawer` (names and keys of the orders; without it `siege-commander-orders`) |
 | `report.ts`, `styles.ts` | the page (`ebwp-` CSS) |
 
 ## Good to know
 
 - While it is up, the rest of the city's page is hidden (`.ebct-root.ebwp-on`), so that it covers nothing.
 - A sibling that is gone, or no longer has what is read, leaves its part out and the raid's own numbers stand. The test
-  fails if one of the three has changed.
+  fails if one of the six has changed.
+- Who picks a tactic at the War Gate does not see it: `war-gate-tactics` sends it away, for the order is given already.
 - **The numbers are a plan.** `combat-siege` makes a wave up to a fifth smaller or a tenth larger by how the last one
   went, and `upper-wall-tactics` makes its climbers of blades that are counted here, with a few more left at home.
 - **The tip is always the cannons.** Raids were played without a picture, in all four cities, with one order each: with the cannons

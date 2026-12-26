@@ -25,6 +25,9 @@ function noise(x: number, y: number): number {
 }
 const cloud = (x: number, y: number): number => noise(x, y) * 0.55 + noise(x * 2.1 + 9, y * 2.1 + 4) * 0.3 + noise(x * 4.3 + 21, y * 4.3 + 13) * 0.15
 
+/** (`Math.hypot` takes any number of numbers, and is many times slower for it: these run for every dot of the picture) */
+const dist = (x: number, y: number): number => Math.sqrt(x * x + y * y)
+
 /** cover, tone, glow, height */
 export type Texel = [number, number, number, number]
 
@@ -60,7 +63,7 @@ function scorch(x: number, y: number, out: Texel): void {
   const tongue = noise(x * 6 + 12, y * 0.9 + 17)
   const foot = smooth(-0.95, -0.55, y)
   const body = (1 - smooth(wide - 0.16, wide + 0.16, Math.abs(x))) * foot * (1 - smooth(0.35 + tongue * 0.45, 0.6 + tongue * 0.5, y))
-  const char = 1 - smooth(0.2, 0.55, Math.hypot(x * 1.1, y + 0.35) + (cloud(x * 5, y * 5 + 9) - 0.5) * 0.3)
+  const char = 1 - smooth(0.2, 0.55, dist(x * 1.1, y + 0.35) + (cloud(x * 5, y * 5 + 9) - 0.5) * 0.3)
   // burnt wood breaks into scales
   const sx = Math.abs(((x * 6 + noise(x * 4, y * 9) * 0.5 + 40) % 1) - 0.5)
   const sy = Math.abs(((y * 4 + noise(x * 9 + 3, y * 3) * 0.7 + 40) % 1) - 0.5)
@@ -81,7 +84,7 @@ const RAYS = ((): { a: number; to: number; w: number; salt: number }[] => {
 
 /** Frost driven into the face: white cracks in a star, ice-blue beside them, a breath of rime between. */
 function frost(x: number, y: number, out: Texel): void {
-  const r = Math.hypot(x, y)
+  const r = dist(x, y)
   const a = Math.atan2(y, x)
   let crack = 0
   let near = 0
@@ -105,7 +108,7 @@ function frost(x: number, y: number, out: Texel): void {
 
 /** Stone broken away: a hollow of flat facets with fresh pale faces, a dark lip above, hairlines running off. */
 function chip(x: number, y: number, out: Texel): void {
-  const r = Math.hypot(x, y)
+  const r = dist(x, y)
   const a = Math.atan2(y, x)
   // the nearest of a few scattered middles: a facet each
   let one = 9
@@ -114,7 +117,7 @@ function chip(x: number, y: number, out: Texel): void {
   const [px, py] = [x * 2.6 + 20, y * 2.6 + 20]
   for (let j = Math.floor(py) - 1; j <= Math.floor(py) + 1; j++)
     for (let i = Math.floor(px) - 1; i <= Math.floor(px) + 1; i++) {
-      const d = Math.hypot(i + 0.15 + at(i, j) * 0.7 - px, j + 0.15 + at(i + 31, j + 7) * 0.7 - py)
+      const d = dist(i + 0.15 + at(i, j) * 0.7 - px, j + 0.15 + at(i + 31, j + 7) * 0.7 - py)
       if (d < one) {
         two = one
         one = d

@@ -95,9 +95,9 @@ async function look(browser, size) {
     d.raid.phase = 'rest'
     d.raid.left = 26
   }, wave)
-  const names = ['Skirmishers', 'Shield Wall', 'Siege Push', 'Siege Push']
+  const names = ['Skirmishers', 'Siege Push']
   await page.evaluate(() => window.__bastions.cityWarp(9.6, 40.4, 0, 7))
-  for (const wave of [1, 2, 3]) {
+  for (const wave of [1, 2]) {
     if (wave > 1) {
       await rest(wave - 1)
       await run(0.2)
@@ -128,14 +128,20 @@ async function look(browser, size) {
     const n = await page.evaluate(() => window.__bastions.cityRaid().raid.raiders.length)
     say(`${n} are on the road, in squads`, n > 6, n)
   }
-  // an order given now is read at once
-  await rest(3)
+  // the last one is the longest line of all: its rams are named
+  await rest(2)
+  await page.evaluate(() => { window.__bastions.cityRaid().raid.left = 5.5 })
   await run(0.2)
+  const last = await lies()
+  const line = await page.evaluate(() => document.querySelector('.ebwz span')?.textContent ?? '')
+  say(`the horns before the last wave: ${line}`, /Champion Assault/.test(await title()) && /2 rams/.test(line) && !last, last)
+  await shot('warning-3')
+  // an order given now is read at once
   await page.keyboard.press('Digit3')
   await page.waitForTimeout(400)
   say('it gives way to an order', !await page.$('.ebwz') || !await page.$('.ebtc-open'))
   // the champion comes with a banner and horn of its own
-  await rest(4)
+  await rest(2)
   await run(0.2)
   await page.waitForTimeout(600)
   await page.evaluate(() => window.__bastions.cityRaid().raid.sound())

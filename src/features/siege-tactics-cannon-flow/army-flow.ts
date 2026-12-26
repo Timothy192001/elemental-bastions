@@ -106,7 +106,7 @@ export class ArmyFlow {
       s.retry = 1
       if (!g.way && ways-- > 0) g.way = walls.garrison.routes.route(s, { ...g.to, up: false }) ?? []
       // the last point is not walked to the end: there the garrison would take them for being at their post
-      if (g.way?.length === 1 && Math.hypot(g.way[0].x - s.x, g.way[0].z - s.z) < 0.5) g.way = []
+      if (g.way?.length === 1 && (g.way[0].x - s.x) ** 2 + (g.way[0].z - s.z) ** 2 < 0.25) g.way = []
       s.path = g.way?.length ? g.way : null
     }
   }

@@ -518,6 +518,7 @@ await test('a siege: its plan, the player\'s word, its bounties, one payment, an
   at = null
   w.update(0.1)
   assert.equal(paid, 1)
+  assert.match(told.shift()!, /^Your plan is under way/)
   assert.deepEqual(told, ['Paid. Bounty done: Win a siege. Collect it at the Bounty Board'])
   assert(!Object.hasOwn(m, 'step') && !Object.hasOwn(m, 'command'), 'the match was not given back')
   // played once more: a new match with the same army
@@ -534,6 +535,42 @@ await test('a siege: its plan, the player\'s word, its bounties, one payment, an
   w.dispose()
   assert.equal(paid, 2)
   assert(!w.watching && !Object.hasOwn(m, 'step'))
+})
+
+await test('a raid beaten off at the War Gate counts as a siege held, once, and only if it was seen to be fought', () => {
+  const make = (phase: string) => ({ raid: { phase, raiders: [] as { kind: string; x: number; most: number }[] }, walls: { faction: 'tide' as const } })
+  let at: ReturnType<typeof make> | null = make('wave')
+  const got: string[][] = []
+  const w = new SiegeWatch({
+    siege: () => null, siegeBounties: () => ({ hear: () => [], finish: () => [] }), counts: () => null, matchBounties: () => ({ step: () => [] }),
+    raid: () => at, foeOf: () => 'gale', say: () => undefined,
+    report: (r) => (got.push(r.map((x) => `${x.metric} ${x.factions}`)), []),
+  })
+  w.update(0.1)
+  // an engine beside the road is no champion
+  at!.raid.raiders.push({ kind: 'ram', x: 17, most: 1e6 }, { kind: 'ram', x: 0, most: 1350 })
+  w.update(0.1)
+  at!.raid.phase = 'held'
+  w.update(0.1)
+  w.update(0.1)
+  assert.deepEqual(got, [['sieges-won gale,tide', 'sieges-held gale,tide']])
+  at = make('wave')
+  at.raid.raiders.push({ kind: 'ram', x: 1, most: 1e6 })
+  w.update(0.1)
+  at.raid.raiders.length = 0
+  at.raid.phase = 'held'
+  w.update(0.1)
+  assert.equal(got[1]?.[2], 'champions-felled gale,tide')
+  // lost, over before it was seen, or left: nothing
+  at = make('wave')
+  w.update(0.1)
+  at.raid.phase = 'lost'
+  w.update(0.1)
+  at = make('held')
+  w.update(0.1)
+  at = null
+  w.update(0.1)
+  assert.equal(got.length, 2)
 })
 
 await test('any match counts for the board, each from its own start', () => {

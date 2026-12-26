@@ -233,7 +233,7 @@ function reach(n: number): { raid: Raid; pacer: WavePacer; run: (s: number, each
 
   // the champion's own banner goes first; without one, this is said a second later
   const raid = new Raid(host, 4)
-  const defense = { raid, city: { walls: { parts: [] } }, walls: { garrison: { living: [1], soldiers: [1] } }, time: 0 }
+  const defense = { raid, city: { walls: { parts: [] } }, walls: { garrison: { soldiers: [{ hp: 1 }] } }, time: 0 }
   const shown: string[] = []
   const blown: string[] = []
   let free = false

@@ -29,7 +29,7 @@ import { siblings } from './siblings.ts'
     }
     const count = (k: string): number => [...seen.values()].filter((s) => s === k).length
     assert.deepEqual([w.blade, w.torch, w.ram], [count('blade'), count('torch'), count('ram')], `wave ${i + 1}`)
-    assert.equal(w.champion + w.ladder + w.rope, 0, 'nothing the raid by itself has not got')
+    assert.equal(w.champion + w.trebuchet + w.ladder + w.rope, 0, 'nothing the raid by itself has not got')
   }
   assert.deepEqual(coming(waves).map((f) => f.kind), ['blade', 'torch', 'ram'])
 }
@@ -41,17 +41,23 @@ import { siblings } from './siblings.ts'
     '../combat-siege/adapters/waves.ts': own('../combat-siege/adapters/waves.ts'),
     '../upper-wall-tactics/assault.ts': own('../upper-wall-tactics/assault.ts'),
     '../siege-commander-orders/orders.ts': own('../siege-commander-orders/orders.ts'),
+    '../siege-champion-bosses/rules.ts': own('../siege-champion-bosses/rules.ts'),
+    '../siege-ram-catapult/raid.ts': own('../siege-ram-catapult/raid.ts'),
   })
-  // (these three are read by name: if one fails here, its folder has changed what `siblings.ts` reads)
-  assert.ok(all.muster && all.climbs && all.orders)
+  // (these five are read by name: if one fails here, its folder has changed what `siblings.ts` reads)
+  assert.ok(all.muster && all.climbs && all.orders && all.leads && all.trebuchets)
   const waves = forecast(all)
-  assert.deepEqual(waves.map((w) => w.champion), [0, 0, 0, 0, 1])
+  assert.deepEqual(waves.map((w) => w.champion), [0, 1, 1, 1, 1], 'a champion leads every wave but the first')
+  assert.deepEqual(waves.map((w) => w.trebuchet), [0, 1, 1, 1, 2])
   assert.deepEqual([waves[0].blade, waves[0].torch, waves[0].ram], [12, 2, 0])
   assert.ok(waves.some((w) => w.ladder > 0) && waves.some((w) => w.rope > 0))
   assert.equal(coming(waves).length, FOES.length)
   const tip = advise(waves, all)
   assert.deepEqual([tip.order, tip.key, tip.name], ['man-cannons', 2, 'Volley Wall Cannons'])
   assert.match(tip.why, /rams of wave 2/)
+  // the drawer's words and keys, where there is one: they are what the player sees
+  const drawn = advise(waves, await siblings({ '../orders-drawer/rules.ts': own('../orders-drawer/rules.ts'), '../siege-commander-orders/orders.ts': own('../siege-commander-orders/orders.ts') }))
+  assert.deepEqual([drawn.order, drawn.key, drawn.name], ['man-cannons', 5, 'Wall cannons'])
 
   // one that is gone, broken or changed leaves only its own part out
   assert.deepEqual(await siblings({}), {})
@@ -64,7 +70,7 @@ import { siblings } from './siblings.ts'
 // ---- the plan shows no way that nobody takes ----
 {
   const bare = plan(new Set(['blade'] as const))
-  assert.ok(!/ebwp-(ram|torch|ladder|rope|champion)/.test(bare) && !/both sides/.test(bare))
+  assert.ok(!/ebwp-(ram|torch|ladder|rope|champion|trebuchet)/.test(bare) && !/both sides/.test(bare))
   const full = plan(new Set(FOES.map((f) => f.kind)))
   for (const f of FOES) assert.ok(full.includes(`class="ebwp-${f.kind}"`), f.kind)
 }

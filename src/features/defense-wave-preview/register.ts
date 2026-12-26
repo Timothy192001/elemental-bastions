@@ -14,6 +14,7 @@ const MOVED = 1
 
 interface Wait {
   raid: CityDefense
+  city: Element
   /** what the raid's countdown is held at */
   left: number
   waited: number
@@ -78,7 +79,8 @@ export function createWavePreview(open: Open = (raid) => import('./report.ts').t
         end()
         known = raid
         // (one without a page has nobody to read it)
-        if (raid && raid.raid.phase === 'muster' && cityOf(raid)) wait = { raid, left: raid.raid.left, waited: 0, asked: false, report: null }
+        const city = raid?.raid.phase === 'muster' ? cityOf(raid) : null
+        if (raid && city) wait = { raid, city, left: raid.raid.left, waited: 0, asked: false, report: null }
       }
       if (!wait) return
       const { raid: clock } = wait.raid
@@ -86,7 +88,7 @@ export function createWavePreview(open: Open = (raid) => import('./report.ts').t
       clock.left = wait.left
       if (!wait.asked) ask(wait)
       // the city still makes its walls ready, behind a word on the whole page
-      if (cityOf(wait.raid)?.classList.contains('ebct-manning')) return
+      if (wait.city.classList.contains('ebct-manning')) return
       if (wait.report ? !wait.report.update(dt) : (wait.waited += dt) > PATIENCE) end()
     },
   }

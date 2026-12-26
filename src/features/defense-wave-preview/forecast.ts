@@ -4,7 +4,7 @@
 import { ORDER_INFO, SOLDIER_ORDERS, type SoldierOrder } from '../../bases/city-expansion/wall-defense/soldierOrders.ts'
 import { RAID, waveMen, waveRams, type RaiderKind } from '../../bases/integration/city-defense/raid.ts'
 
-export type FoeKind = 'blade' | 'torch' | 'champion' | 'ram' | 'ladder' | 'rope'
+export type FoeKind = 'blade' | 'torch' | 'champion' | 'ram' | 'trebuchet' | 'ladder' | 'rope'
 /** The middle of the gate road, the line they throw from, or the wall on both sides of the gate. */
 export type Lane = 'gate' | 'line' | 'wall'
 
@@ -26,6 +26,7 @@ export const FOES: readonly Foe[] = [
   { kind: 'torch', name: 'Fire throwers', engine: false, lane: 'line', way: `Stop ${SHORT} m short, burn walls and yard` },
   { kind: 'champion', name: 'Siege champion', engine: false, lane: 'gate', way: 'Middle of the road, breaks the gate' },
   { kind: 'ram', name: 'Battering rams', engine: true, lane: 'gate', way: 'Middle of the road, break the gate' },
+  { kind: 'trebuchet', name: 'Trebuchets', engine: true, lane: 'line', way: 'Far off beside the road, throw at the wall' },
   { kind: 'ladder', name: 'Siege ladders', engine: true, lane: 'wall', way: 'Up the wall beside the gate' },
   { kind: 'rope', name: 'Grappling lines', engine: true, lane: 'wall', way: 'Up the wall beside the gate' },
 ]
@@ -36,9 +37,13 @@ export type Wave = Readonly<Record<FoeKind, number>>
 export interface Siblings {
   /** who marches in a wave (from 1), and whether a champion leads it: takes the place of the raid's own numbers */
   muster?: (wave: number) => { men: readonly RaiderKind[]; champion: boolean }
+  /** a champion leads this wave (from 1), whoever makes up its ranks */
+  leads?: (wave: number) => boolean
+  /** trebuchets of a wave */
+  trebuchets?: (wave: number) => number
   /** [ladders, grappling lines] of each wave */
   climbs?: readonly (readonly [number, number])[]
-  /** the orders as the command bar has them, in the order of its keys */
+  /** the orders as the player sees them (the Orders drawer, else the command bar), in the order of their keys */
   orders?: readonly { order: SoldierOrder; name: string }[]
 }
 
@@ -55,7 +60,7 @@ export function forecast(s: Siblings = {}): Wave[] {
     const { men, champion } = (s.muster ?? ownWave)(i + 1)
     const count = (k: RaiderKind): number => men.reduce((n, m) => n + (m === k ? 1 : 0), 0)
     const [ladder, rope] = s.climbs?.[i] ?? [0, 0]
-    return { blade: count('blade'), torch: count('torch'), champion: champion ? 1 : 0, ram: count('ram'), ladder, rope }
+    return { blade: count('blade'), torch: count('torch'), champion: champion || s.leads?.(i + 1) ? 1 : 0, ram: count('ram'), trebuchet: s.trebuchets?.(i + 1) ?? 0, ladder, rope }
   })
 }
 

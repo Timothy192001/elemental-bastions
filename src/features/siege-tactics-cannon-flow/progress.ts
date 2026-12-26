@@ -3,7 +3,7 @@
 // changed.
 import type { CityDefense } from '../../bases/integration/city-defense/index.ts'
 import type { SiegeMatch } from '../../bases/integration/stage3/index.ts'
-import { FLOW, percent, wavesDone } from './rules.ts'
+import { FLOW, percent, waveDone } from './rules.ts'
 
 const CSS = `
 .ebtf-waves{display:flex;gap:3px;height:4px;margin:0 0 5px}
@@ -55,7 +55,9 @@ export class RaidProgress extends Progress {
   private readonly raid: Pick<CityDefense, 'raid' | 'walls'>
   private readonly strip = document.createElement('div')
   private readonly pips: HTMLElement[]
-  private readonly was: string[] = []
+  /** what each bar shows (hundredths), and how many waves the strip says are beaten */
+  private readonly was: number[] = []
+  private beaten = -1
   private readonly army = document.createElement('div')
   private readonly bar: HTMLElement
   private wave = 0
@@ -86,14 +88,16 @@ export class RaidProgress extends Progress {
     this.wave = raid.wave
     this.most = Math.max(this.most, left)
     // (before the first there is none to be beaten)
-    const done = wavesDone(this.pips.length, raid.phase === 'muster' ? 0 : raid.wave, raid.phase === 'wave' || raid.phase === 'lost', left, this.most)
+    const wave = raid.phase === 'muster' ? 0 : raid.wave
+    const fighting = raid.phase === 'wave' || raid.phase === 'lost'
     let beaten = 0
-    done.forEach((v, i) => {
+    for (let i = 0; i < this.pips.length; i++) {
+      const v = waveDone(i + 1, wave, fighting, left, this.most)
       if (v >= 1) beaten++
-      const k = v.toFixed(2)
-      if (this.was[i] !== k) this.pips[i].style.transform = `scaleX(${(this.was[i] = k)})`
-    })
-    label(this.strip, `${beaten} of ${done.length} waves beaten`)
+      const k = Math.round(v * 100)
+      if (this.was[i] !== k) this.pips[i].style.transform = `scaleX(${(this.was[i] = k) / 100})`
+    }
+    if (beaten !== this.beaten) label(this.strip, `${(this.beaten = beaten)} of ${this.pips.length} waves beaten`)
     const all = walls.garrison.soldiers
     let men = 0
     for (const s of all) if (s.hp > 0) men++
@@ -133,7 +137,8 @@ export class SiegeProgress extends Progress {
     const { left, total } = m.own(m.o.player === 'defender' ? 'attacker' : 'defender')
     put(this.foes, `Foes ${Math.max(0, left)} / ${total}`)
     // (outside, each road's own button says how its wall stands)
-    const plaza = m.stage === 'inner' ? m.inner?.zones.find((z) => z.id === 'plaza') : undefined
+    let plaza: { taken: boolean; progress: number } | undefined
+    if (m.stage === 'inner' && m.inner) for (const z of m.inner.zones) if (z.id === 'plaza') plaza = z
     put(this.goal, plaza ? (plaza.taken ? 'Plaza taken' : `Plaza ${percent(plaza.progress)}`) : '')
     low(this.goal, m.o.player === 'defender' && !!plaza && (plaza.taken || plaza.progress > 1 - FLOW.low))
   }

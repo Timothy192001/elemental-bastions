@@ -31,7 +31,7 @@ export const FORMATIONS: Readonly<Record<FormationId, Formation>> = {
     ranks: 2, beat: 8, pace: 2.3, breaks: 57, close: true,
   },
   'siege-push': {
-    name: 'Siege Push', hint: 'Rams under escort. Brace the doors, break them on the road.', next: 'The push goes on',
+    name: 'Siege Push', hint: 'A ram under escort. Brace the doors, break it on the road.', next: 'The push goes on',
     ranks: 2, beat: 9, pace: RAID.speed.ram, breaks: 52, close: true,
   },
   'champion-assault': {
@@ -40,10 +40,11 @@ export const FORMATIONS: Readonly<Record<FormationId, Formation>> = {
   },
 }
 
-/** Light feet first, then shields, then engines; the champion comes last. */
+/** Light feet first, then shields, then engines; the champion comes last. In a short raid the engines come before the shields
+    have had a wave of their own: a wave with a ram is told as what it is. */
 export function formationOf(wave: number, waves: number, rams: number): FormationId {
   if (wave >= waves) return 'champion-assault'
-  if (rams > 0 && wave > 2) return 'siege-push'
+  if (rams > 0 && (wave > 2 || waves < 5)) return 'siege-push'
   return wave % 2 ? 'skirmishers' : 'shield-wall'
 }
 
@@ -60,6 +61,14 @@ export function squadRanks(id: FormationId, left: number): number {
   const { ranks } = FORMATIONS[id]
   const after = left - ranks * RAID.rank
   return Math.max(1, Math.ceil(Math.min(left, ranks * RAID.rank) / RAID.rank) + (after > 0 && after <= 3 ? 1 : 0))
+}
+
+/** Men beside each ram, at the least. */
+const BESIDE = 4
+
+/** Ranks of the next squad while its `rams` must stay behind: full ones only, and never the men who are to walk beside them. */
+export function ranksBefore(id: FormationId, men: number, rams: number): number {
+  return Math.max(0, Math.min(FORMATIONS[id].ranks, Math.floor((men - rams * BESIDE) / RAID.rank)))
 }
 
 /**

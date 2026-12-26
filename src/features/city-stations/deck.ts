@@ -86,6 +86,8 @@ export class Deck {
   private held = false
   private since = 0
   private gone = false
+  /** where the player walks and looks: one, written anew each beat */
+  private readonly eyes: Eyes = { x: 0, z: 0, camera: eyesAt(0) }
 
   constructor(city: CityPort, stations: Readonly<Record<StationId, Station>>) {
     this.city = city
@@ -126,7 +128,10 @@ export class Deck {
     const walks = !!c?.free && !this.busy
     this.place = walks && c.at ? placeAt(this.spots, c.at.x, c.at.z, this.place) : null
     this.hud?.show(walks, stationsAt(this.place))
-    const at: Eyes = { x: c?.at?.x ?? 0, z: c?.at?.z ?? 0, camera: eyesAt(c?.at?.yaw ?? 0) }
+    const at = this.eyes
+    at.x = c?.at?.x ?? 0
+    at.z = c?.at?.z ?? 0
+    eyesAt(c?.at?.yaw ?? 0, at.camera)
     const open = this.now?.live
     if (open && !open.isOpen) this.shut() // (closed by somebody else)
     else open?.update?.(beat, at)
@@ -142,7 +147,7 @@ export class Deck {
     const { result, keys } = this.gate.collect(() => new Drawer(this.city.accent(c.faction), (id) => this.open(id), () => this.shut()))
     this.drawer = result
     this.gate.hold(keys)
-    this.hud?.show(false, [])
+    this.hud?.show(false, stationsAt(null))
     return true
   }
 
@@ -157,7 +162,7 @@ export class Deck {
     const mine = (this.now = { id, live: null as LiveStation | null })
     const here = (): boolean => !this.gone && this.now === mine && this.turn === turn
     this.freeze(true)
-    this.hud?.show(false, [])
+    this.hud?.show(false, stationsAt(null))
     // (while it loads, Escape calls it off)
     this.gate.hold({ handlers: [(e) => { if (e.key === 'Escape') this.shut() }] })
     this.say.soon(`Opening: ${stationInfo(id).name}`)
@@ -267,7 +272,8 @@ export class Deck {
   }
 
   private flush(): void {
-    for (const live of [...this.closed]) {
+    // (a set may lose what it is walked through by)
+    for (const live of this.closed) {
       this.closed.delete(live)
       try {
         live.destroy()

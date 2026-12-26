@@ -64,7 +64,7 @@ export class TrapRow {
       const f = this.finger
       if (f?.id !== e.pointerId) return
       this.finger = null
-      if (Math.hypot(e.clientX - f.x, e.clientY - f.y) <= SLIP) this.press(f.on)
+      if ((e.clientX - f.x) ** 2 + (e.clientY - f.y) ** 2 <= SLIP * SLIP) this.press(f.on)
     })
     for (const gone of ['pointercancel', 'lostpointercapture'] as const) root.addEventListener(gone, (e) => {
       if (this.finger?.id === e.pointerId) this.finger = null

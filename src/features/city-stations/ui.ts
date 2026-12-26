@@ -1,6 +1,6 @@
 // The stations' own few pieces of page: the button and the prompts in the city, the drawer with the whole list, and one
 // short message. They decide nothing: `Deck` (deck.ts) says what is shown.
-import { NEAR_KEYS, STATIONS, type StationId, type StationInfo } from './rules.ts'
+import { NEAR_KEYS, STATIONS, stationsAt, type StationId, type StationInfo } from './rules.ts'
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag)
@@ -24,7 +24,7 @@ export class CityHud {
   private readonly opener: HTMLButtonElement
   private readonly near = make('div', 'ebcs-near')
   private readonly pick: (id: StationId) => void
-  private offered: readonly StationInfo[] = []
+  private offered: readonly StationInfo[] = stationsAt(null)
 
   constructor(root: HTMLElement, list: () => void, pick: (id: StationId) => void) {
     this.root = root
@@ -38,9 +38,10 @@ export class CityHud {
   }
 
   show(on: boolean, offered: readonly StationInfo[]): void {
-    this.opener.hidden = !on
-    if (!on) offered = []
-    if (offered.length === this.offered.length && offered.every((s, i) => s === this.offered[i])) return
+    // (asked some ten times a second: the page is only written to when something is different)
+    if (this.opener.hidden === on) this.opener.hidden = !on
+    if (!on) offered = stationsAt(null)
+    if (offered === this.offered) return
     this.offered = offered
     this.near.replaceChildren(...offered.map((s, i) => {
       const b = button('', '', () => this.pick(s.id))

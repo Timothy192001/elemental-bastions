@@ -48,6 +48,8 @@ export class GateWear {
   private damage = 0
   private made: Wear | null = null
   private loud = false
+  /** a layer for each surface, made once: a blow makes none */
+  private readonly layers = { left: (n: number) => this.lay('left', n), right: (n: number) => this.lay('right', n), stone: (n: number) => this.lay('stone', n) } satisfies Record<Surface, (n: number) => Spot>
 
   constructor(raid: CityDefense, picture: Uint8Array<ArrayBuffer>, edge: number) {
     this.raid = raid
@@ -124,7 +126,8 @@ export class GateWear {
   }
 
   private blow(lost: number): void {
-    const ram = this.struck.find((r) => r.kind === 'ram') ?? null
+    let ram: Raider | null = null
+    for (const r of this.struck) ram ??= r.kind === 'ram' ? r : null
     this.by = ram
     this.force = ram ? 1 : Math.min(1, lost / 0.04)
     const from = ram ?? this.struck[0]
@@ -138,7 +141,7 @@ export class GateWear {
   private follow(): void {
     for (const s of SURFACES) {
       const book = this.books[s]
-      book.follow(this.damage, (n) => this.lay(s, n))
+      book.follow(this.damage, this.layers[s])
       this.sheets[s].show(book.shown)
     }
   }
@@ -152,7 +155,7 @@ export class GateWear {
     for (let i = 0; i < TRIES; i++) {
       const spot = this.place(s, kind, r, n)
       let near = Infinity
-      for (const o of this.books[s].marks) if (o.yaw === spot.yaw) near = Math.min(near, Math.hypot(o.x - spot.x, o.y - spot.y, o.z - spot.z))
+      for (const o of this.books[s].marks) if (o.yaw === spot.yaw) near = Math.min(near, (o.x - spot.x) ** 2 + (o.y - spot.y) ** 2 + (o.z - spot.z) ** 2)
       if (near > room) [room, best] = [near, spot]
     }
     // (fire licks up, whichever way it is turned)
