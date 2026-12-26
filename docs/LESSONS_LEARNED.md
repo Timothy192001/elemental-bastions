@@ -71,3 +71,4 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: a mode with no soldiers (`bots.cap` 0) divided by it, and every troop count of a duel was NaN -> check a divisor that comes from a mode's table.
 - 2026-12-25: a feature's `*.test.ts` that no script runs fails unseen -> name it in `package.json` or in a `tests/*.vitest.ts`.
 - 2026-12-26: `Math.hypot`, a closure, a small list or `addUpdateRange` in a per-frame path is garbage 60 times a second (over 1,000 bytes a tick beside the motion graph) -> squares and `Math.sqrt`, one reused range object; `combat-vfx-polish.test.ts` measures it.
+- Low-stick walking can freeze when inferred intent drops out before measured travel stops. Check world-space toe holds and arm travel below 0.5 m/s in both modes.

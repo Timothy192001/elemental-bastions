@@ -27,7 +27,14 @@ export function easeYaw(cur: number, want: number, dt: number, rate: number): nu
   if (!(dt > 0)) return cur
   const d = wrapAngle(want - cur)
   if (Math.abs(d) < 1e-4) return want
-  return wrapAngle(cur + d * (1 - Math.exp(-rate * dt)))
+  // Limit the initial angular speed on reversals, then ease the remaining
+  // angle exponentially. Integrate both parts even on a long phone frame.
+  const limit = 14
+  const distance = Math.abs(d)
+  const arc = Math.min(distance, limit / rate)
+  const cruise = (distance - arc) / limit
+  const step = dt <= cruise ? limit * dt : distance - arc * Math.exp(-rate * (dt - cruise))
+  return wrapAngle(cur + Math.sign(d) * step)
 }
 
 /**

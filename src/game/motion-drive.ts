@@ -347,7 +347,7 @@ export class MotionDrive {
     p.vz = moved ? 0 : vz
     this.wished -= dt
     if (this.wished > 0) return
-    const go = !moved && v > 0.5 && v > was - 6 * dt ? 1 / v : 0
+    const go = !moved && v > 0.04 && v > was - 6 * dt ? 1 / v : 0
     p.wishX = vx * go
     p.wishZ = vz * go
     p.sprint = go > 0 && v > DRIVE.sprint

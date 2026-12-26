@@ -519,7 +519,7 @@ export const LEGS = {
   /** ... and by a walking fighter this much surer (`LegsWant.firm`): the heel still comes in over the ground as it touches */
   late: 0.44,
   off: 0.35,
-  low: 0.045,
+  low: 0.035,
   /** a running foot is let go when the body has pulled this far from it (m) or turned this far off it (radians) */
   stretch: 0.22,
   twist: 0.61,
@@ -543,9 +543,9 @@ export const LEGS = {
   /** a slowly walking foot on its way is at least so high (m): all of it up to the first speed, nothing from the second
    *  (m/s; a fighter's, and the base hero's) */
   skim: { high: 0.045, firm: [0.8, 1.5], calm: [0.5, 0.8] },
-  /** a foot set down still gives this much (s of its last speed, at most so many metres), or the knee stops dead */
+  /** a walking or running foot set down still gives this much (s of its last speed, at most so many metres), or the knee stops dead */
   give: 0.018,
-  giveMost: 0.011,
+  giveMost: 0.005,
   /** ... a fighter's all of it on a leg this far stretched, none past the second (share of its length) */
   giveReach: [0.86, 0.95],
   /** steps in place: how far off a standing foot may be (m, radians), at first and once at rest; how long and high they are */
@@ -927,7 +927,8 @@ export class Legs {
     // a little of its last speed is given away over the next moments: as much as the leg has left to reach with. A
     // sprinter's lands at full stretch, and would be dragged along by the body instead
     const v = Math.sqrt(f.vx * f.vx + f.vz * f.vz)
-    const k = v > 0 ? Math.min(1, LEGS.giveMost / LEGS.give / v) * (firm ? ramp(this.reached(i, f), LEGS.giveReach[1], LEGS.giveReach[0]) : 1) : 0
+    const allowance = LEGS.giveMost * (1 - 0.95 * ramp(Math.hypot(this.now.vx, this.now.vz), 5, 10))
+    const k = v > 0 ? Math.min(1, allowance / LEGS.give / v) * (firm ? ramp(this.reached(i, f), LEGS.giveReach[1], LEGS.giveReach[0]) : 1) : 0
     f.gx = f.vx * k
     f.gz = f.vz * k
     this.slope(f, f.x, f.z, place)

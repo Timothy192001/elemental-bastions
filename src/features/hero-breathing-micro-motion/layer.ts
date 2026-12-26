@@ -84,8 +84,8 @@ export class Layer {
     const free = s.foeDist === Infinity && !graph.state.startsWith('guard')
     const moving = Math.hypot(place.vx, place.vz) > 0.5
     this.gaze.update(dt, this.me, spots, wrap(s.lookYaw + Math.PI), free, moving, look.head, look.chest)
-    // Track exertion while moving, but leave the Base stride entirely to Trial 2.
-    if (s.calm && (s.speed || place.vx || place.vz)) return
+    // Track exertion without rewriting the moving arms and pelvis after foot IK.
+    if ((graph.state === 'loco' && s.speed) || (s.calm && (s.speed || place.vx || place.vz))) return
     copyPose(this.kept, graph.pose)
     layMicro(graph.pose, body.rest, this.motion, this.gaze.turn * w)
     this.laid = graph.pose

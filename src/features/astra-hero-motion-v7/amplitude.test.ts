@@ -119,9 +119,9 @@ for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
         reference = metrics
         const slow = gait === 'slow'
         const walkOnly = slow || gait === 'walk'
-        const armLimit = city ? (walkOnly ? 38 : sprint ? 55 : 50) : (walkOnly ? 18 : gait === 'jog' ? 37 : 44)
-        const elbowLimit = city ? (walkOnly ? 54 : sprint ? 88 : 78) : walkOnly ? 31 : 91
-        assert.ok(swing > (city ? (walkOnly ? 33 : sprint ? 52 : 47) : walkOnly ? 8 : sprint ? 30 : 24) && swing < armLimit && flex < elbowLimit, msg)
+        // Both modes use a hanging pendulum at a walk and compact elbows at speed.
+        if (walkOnly) assert.ok(swing > 9 && swing < 20 && flex < 35 && front > 0, msg)
+        else assert.ok(swing > (sprint ? 40 : 32) && swing < 55 && flex > 80 && flex < 92, msg)
         assert.ok(pitch < (walkOnly ? 3.5 : city ? (sprint ? 8 : 6) : 7) && bank < (walkOnly ? 1.5 : 3.8), msg)
         assert.ok(bob > .005 && bob < (walkOnly ? .04 : city ? .065 : .058), msg)
         assert.ok(sway < (slow || (city && walkOnly) ? .06 : walkOnly ? .05 : sprint ? (city ? .02 : .017) : city ? .045 : .037), msg)
