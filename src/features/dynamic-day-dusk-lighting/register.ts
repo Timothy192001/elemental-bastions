@@ -12,6 +12,8 @@ const ASK = 1
 
 let arc: SunArc | null = null
 let ask = 0
+/** Sets the city's hour as its own button does; made once, for it is handed over every frame. */
+let setHour: (hour: TimeOfDay) => void = () => {}
 
 function end(): void {
   arc?.dispose()
@@ -31,6 +33,7 @@ const plugin: FeaturePlugin & { readonly arc: SunArc | null } = {
   label: 'The sun from morning to dusk in the city',
 
   mount(ctx) {
+    setHour = (hour) => ctx.hook('cityTime', hour)
     // met as it is finished, before the first frame: sky, shadows and the light that metal mirrors begin on the sun's path
     const proto = CityWorld.prototype
     const { build } = proto
@@ -57,13 +60,13 @@ const plugin: FeaturePlugin & { readonly arc: SunArc | null } = {
     }
   },
 
-  update(ctx, dt) {
+  update(_ctx, dt) {
     if (!arc) return
     if ((ask -= dt) <= 0) {
       ask = ASK
       arc.on = passing()
     }
-    arc.raid((hour: TimeOfDay) => ctx.hook('cityTime', hour))
+    arc.raid(setHour)
   },
 
   onModeChange(_ctx, mode) {

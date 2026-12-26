@@ -92,7 +92,7 @@ export function torchSpots(faction: FactionId, seed: number, quality: CityQualit
       if (Math.abs(p.x) < 9) hang(p.x < 0 ? 1 : 3, between(p.depth))
     }
   }
-  const far = out.map((t) => Math.hypot(t.x, t.z - 44))
+  const far = out.map((t) => Math.sqrt(t.x ** 2 + (t.z - 44) ** 2))
   const near = Math.min(...far)
   const span = Math.max(...far) - near || 1
   out.forEach((t, i) => (t.mark = CATCH.first + (CATCH.last - CATCH.first) * (((far[i] - near) / span) * 0.85 + rng() * 0.15)))

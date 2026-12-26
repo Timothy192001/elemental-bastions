@@ -1,9 +1,11 @@
 // The tokens on the walkable city's own lights, for the length of a draw: put on right before the city's scene is drawn
 // and taken off right after. Between two pictures the city finds its lights, fog and exposure as it left them, so there is
 // nothing to undo when the player goes. Only numbers and colours change: no light is added and no shader is made anew.
+// One light: where `dynamic-day-dusk-lighting` drives the city's (`SUN_OWNED`) this lays nothing over it, day or night.
 import * as THREE from 'three'
 import type { TimeOfDay } from '../../bases/city-details/lighting-atmosphere/presets.ts'
 import { FACTION_IDS, type FactionId } from '../../bases/core/types.ts'
+import { SUN_OWNED } from '../dynamic-day-dusk-lighting/rules.ts'
 import { HourShare, tokenLight, type Phase, type TokenLight } from './look.ts'
 
 export interface CityHour {
@@ -29,12 +31,15 @@ export class CityLight {
   private readonly hemi: THREE.HemisphereLight
   private readonly fog: THREE.FogExp2
   private hour: CityHour | null = null
+  private tokens: Readonly<Record<Phase, TokenLight>> | null = null
   private worn = false
   private readonly was = { sun: new THREE.Color(), sky: new THREE.Color(), ground: new THREE.Color(), fog: new THREE.Color(), sunI: 0, hemiI: 0, exposure: 0, env: 0 }
   private readonly scene: THREE.Scene
+  private readonly air: THREE.Object3D
 
-  private constructor(scene: THREE.Scene, sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight, fog: THREE.FogExp2) {
+  private constructor(scene: THREE.Scene, air: THREE.Object3D, sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight, fog: THREE.FogExp2) {
     this.scene = scene
+    this.air = air
     this.sun = sun
     this.hemi = hemi
     this.fog = fog
@@ -45,8 +50,8 @@ export class CityLight {
     const air = scene.children.find((o) => o.name === 'city-atmosphere')
     const sun = air?.children.find((o) => o.name === 'city-sun')
     const hemi = air?.children.find((o) => o.name === 'city-sky')
-    if (!(sun instanceof THREE.DirectionalLight) || !(hemi instanceof THREE.HemisphereLight) || !(scene.fog instanceof THREE.FogExp2)) return null
-    return new CityLight(scene, sun, hemi, scene.fog)
+    if (!air || !(sun instanceof THREE.DirectionalLight) || !(hemi instanceof THREE.HemisphereLight) || !(scene.fog instanceof THREE.FogExp2)) return null
+    return new CityLight(scene, air, sun, hemi, scene.fog)
   }
 
   /** The city has gone to another hour (or opened at one). */
@@ -54,12 +59,13 @@ export class CityLight {
     if (!FACTION_IDS.includes(hour.faction)) return
     this.hours.setHour(hour.faction, hour.time, this.fog.density, !this.hour)
     this.hour = hour
+    this.tokens = { day: look(hour.faction, 'day'), night: look(hour.faction, 'night') }
   }
 
   wear(renderer: THREE.WebGLRenderer): void {
     this.takeOff(renderer) // (a draw that broke off, or one within another)
-    if (!this.hour) return
-    const { was, sun, hemi, fog, scene, hours } = this
+    const { was, sun, hemi, fog, scene, hours, tokens } = this
+    if (!tokens || this.air.userData[SUN_OWNED]) return
     hours.update(fog.density)
     if (!hours.day && !hours.night) return
     this.worn = true
@@ -71,8 +77,8 @@ export class CityLight {
     was.hemiI = hemi.intensity
     was.exposure = renderer.toneMappingExposure
     was.env = scene.environmentIntensity
-    this.lay(renderer, look(this.hour.faction, 'day'), hours.day)
-    this.lay(renderer, look(this.hour.faction, 'night'), hours.night)
+    this.lay(renderer, tokens.day, hours.day)
+    this.lay(renderer, tokens.night, hours.night)
   }
 
   private lay(renderer: THREE.WebGLRenderer, t: TokenLight, k: number): void {

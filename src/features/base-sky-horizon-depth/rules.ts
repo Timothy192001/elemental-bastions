@@ -128,7 +128,7 @@ export function planHorizon(faction: FactionId, detail: Detail): Plan {
   for (const { from, to, h } of RUNS) {
     const a = at(from[0] + (rnd() - 0.5) * 0.08, from[1])
     const b = at(to[0] + (rnd() - 0.5) * 0.08, to[1])
-    const spans = Math.round(Math.hypot(b.x - a.x, b.z - a.z) / SPAN)
+    const spans = Math.round(Math.sqrt((b.x - a.x) ** 2 + (b.z - a.z) ** 2) / SPAN)
     const high = h + (rnd() - 0.5) * 5
     aqueducts.push({ x0: a.x, z0: a.z, x1: b.x, z1: b.z, h: high, spans })
     raise(a, 6.8, high + 15, true)
