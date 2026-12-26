@@ -18,16 +18,28 @@ export function strideLift(pitch: number): number {
 }
 
 export function carryStride(p: Pose, rest: RigRest, speed: number, forward: number, calm = false): void {
-  const P = placeJoints(joints, p, rest, calm ? BONE.ballR + 1 : BONE.calfR + 1).pos
+  const P = placeJoints(joints, p, rest, BONE.ballR + 1).pos
   const neck = BONE.neck * 3
   const hip = BONE.pelvis * 3
   const pitch = Math.atan2(P[neck + 2] - P[hip + 2], P[neck + 1] - P[hip + 1])
   // Straighten at the belt without pitching the legs or sending the eyes up.
+  const drive = gaitWeight(speed)
   const lift = strideLift(pitch)
   turnBone(p, BONE.pelvis, 1, 0, 0, -lift)
   turnBone(p, BONE.thighL, 1, 0, 0, lift)
   turnBone(p, BONE.thighR, 1, 0, 0, lift)
   turnBone(p, BONE.neck, 1, 0, 0, lift * 0.8)
+
+  // Roll onto the heel at the front of a short step. The clip supplies
+  // toe-off and the sole solver places the lowest point on the slope.
+  const walk = (1 - drive) * forward * ramp(speed, 0.05, 0.45)
+  if (walk > 0) {
+    p.hips[0] *= 0.75 + 0.25 * ramp(speed, 0, 1.5)
+    for (const { foot } of legs) {
+      const reach = (P[foot * 3 + 2] - P[hip + 2]) / rest.leg
+      turnBone(p, foot, 1, 0, 0, -0.09 * walk * ramp(reach, 0.07, 0.33))
+    }
+  }
 
   // Shorten the heel recovery under the robe before foot locking. Only spend
   // clearance the swinging foot has above the ground, preserving its pitch.
@@ -50,11 +62,12 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
   }
   // Follow the opposite knee on Trial 2's actual blended stride, including phase changes
   // on push-off. Preserve the sideways guard.
-  const run = (calm ? gaitWeight(speed) : ramp(speed, 0.1, 0.6)) * ramp(forward, 0.25, 0.9)
+  const run = ramp(speed, 0.025, 0.22) * ramp(forward, 0.25, 0.9)
   if (run < 0.001) return
   const lead = (P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / rest.leg
-  if (calm) trialStrideArms(arms, lead, 0.36 - 0.18 * ramp(speed, 3.9, 5.15))
-  else strideArms(arms, lead, 0, ramp(speed, 1.45, 3.9), 0.65 + 0.23 * ramp(speed, 4, 9))
+  // Swing from the opposite knee, with a shorter arc for short steps.
+  const reach = 0.65 + 0.4 * ramp(speed, 0, 0.9) + 0.24 * ramp(speed, 3, 6)
+  strideArms(arms, lead, 0, drive, reach)
   placeJoints(joints, p, rest, FINGER_START)
   aim(p, BONE.armL, BONE.foreL, 0, run)
   aim(p, BONE.foreL, BONE.handL, 3, run)
@@ -63,17 +76,6 @@ export function carryStride(p: Pose, rest: RigRest, speed: number, forward: numb
 }
 
 const arms = new Float64Array(12)
-
-function trialStrideArms(out: Float64Array, lead: number, relax = 0): void {
-  const swing = 0.72 * Math.tanh(lead / 0.68)
-  for (let i = 0; i < 12; i += 6) {
-    const side = i === 0 ? 1 : -1
-    // Drive the elbow back past the ribs, closing it as the hand comes forward.
-    const a = swing * side - 0.33
-    direction(out, i, 0.16 * side, a)
-    direction(out, i + 3, -0.19 * side, a + Math.PI / 2 - relax + swing * side * 0.21)
-  }
-}
 
 /** Unit directions for the upper and lower arms, left then right. Both animation
  * paths measure the right knee's lead over the left in leg lengths. */

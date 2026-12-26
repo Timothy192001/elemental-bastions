@@ -24,6 +24,13 @@ const two = easeYaw(easeYaw(0, 1, 1 / 60, 12), 1, 1 / 60, 12)
 assert.ok(Math.abs(one - two) < 1e-9)
 // the player catches up faster than a bot
 assert.ok(easeYaw(0, 1, 1 / 30, YAW_EASE.player) > easeYaw(0, 1, 1 / 30, YAW_EASE.bot))
+// Reversals share the same turn limit in the city and on the field.
+for (const rate of [YAW_EASE.player, YAW_EASE.bot]) {
+  const step = easeYaw(0, Math.PI, 1 / 60, rate)
+  assert.ok(step > 0 && step < 0.24)
+  const split = easeYaw(step, Math.PI, 1 / 60, rate)
+  assert.ok(Math.abs(split - easeYaw(0, Math.PI, 1 / 30, rate)) < 1e-9)
+}
 // animation steps: every frame close, no slower than 20 a second in view
 assert.equal(animInterval(10, true), 0)
 assert.ok(animInterval(30, true) <= 1 / 30)

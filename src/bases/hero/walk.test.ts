@@ -8,13 +8,38 @@ import { TestHero, fighter } from '../../features/hero-locomotion-polish/testing
 import type { FeatureContext } from '../../features/types.ts'
 import { CityWalk } from './walk.ts'
 
-// Local joint positions from 193be0ee, seed 7, after two seconds at each successive speed.
+// Local joint positions for the shared stride, seed 7, after two seconds at each successive speed.
 const joints = ['lowerarm_l', 'hand_l', 'neck_01', 'calf_r', 'ball_r']
 const trial = [
-  [0.287366, 1.194446, 0.011422, 0.321282, 1.016563, 0.17797, -0.020135, 1.514516, 0.03906, -0.13032, 0.536231, 0.068788, -0.114242, 0.015352, 0.100167],
-  [0.295079, 1.246958, -0.224727, 0.326501, 1.01741, -0.141955, -0.004334, 1.497356, 0.024714, -0.116258, 0.565875, -0.22829, -0.105089, 0.031774, -0.480289],
-  [0.312246, 1.206884, -0.136255, 0.351627, 1.03669, 0.036991, 0.023778, 1.489017, 0.070969, -0.150239, 0.499892, 0.076901, -0.089561, 0.073197, -0.374068],
+  [0.293018, 1.197597, -0.001562, 0.326567, 0.964637, 0.070097, -0.019986, 1.514440, 0.039060, -0.130336, 0.535855, 0.066069, -0.114578, 0.015352, 0.095835],
+  [0.294485, 1.222986, -0.177475, 0.333879, 1.060067, 0.002626, -0.004334, 1.496671, 0.045228, -0.115856, 0.568955, -0.225614, -0.104298, 0.038570, -0.484993],
+  [0.312221, 1.196336, -0.106262, 0.351899, 1.064275, 0.097494, 0.023778, 1.487787, 0.084167, -0.149802, 0.498721, 0.077347, -0.089561, 0.073496, -0.375064],
 ]
+// Below the old wish cutoff both feet must take turns carrying weight.
+for (const calm of [true, false]) {
+  const hero = new TestHero(fighter('stone'), calm)
+  for (const side of ['l', 'r']) {
+    let planted = 0
+    let lifted = 0
+    let last = NaN
+    let rear = Infinity
+    let front = -Infinity
+    for (let i = 0; i < 240; i++) {
+      hero.frame(0.1)
+      if (i < 45) continue
+      assert.equal(hero.drive.body.graph.state, 'loco')
+      const toe = hero.at('ball_' + side)
+      if (toe.y < 0.03 && Math.abs(toe.z - last) < 0.001) planted++
+      if (toe.y > 0.06) lifted++
+      last = toe.z
+      const hand = hero.at('hand_' + side, true).z
+      rear = Math.min(rear, hand)
+      front = Math.max(front, hand)
+    }
+    assert.ok(planted > 45 && lifted > 15 && front - rear > 0.15, 'slow step and arm swing')
+  }
+}
+
 const scene = new THREE.Scene()
 const district = new THREE.Group()
 district.name = 'city'
@@ -54,4 +79,4 @@ for (const name of ['fire', 'stone', 'earth', 'air', 'water']) {
     scene.remove(hero.holder)
   }
 }
-console.log('Base walk, jog and sprint match Trial 2')
+console.log('Base walk, jog and sprint match the shared graph')

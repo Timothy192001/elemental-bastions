@@ -75,7 +75,7 @@ export class BaseHero {
     const body = animator.motion?.body
     if (body) {
       this.walk.update(dt, body, this.state)
-      this.stance.update(dt, body, this.state.speed > 0.6)
+      this.stance.update(dt, body, this.state.speed > 0.04)
     }
     animator.groundBoots(dt, this.state)
     const e = this.root.matrixWorld.elements

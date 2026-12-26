@@ -28,7 +28,7 @@ export const GRAPH = {
   blend: { idle: 0.26, go: 0.16, start: 0.2, stop: 0.24, move: 0.17, cut: 0.1, lean: 0.28, out: 0.28, guard: 0.15, act: 0.1, actOut: 0.2, hit: 0.07, jump: 0.09, fall: 0.2, land: 0.1 },
   gait: {
     /** slower than this the figure stands (m/s) */
-    still: 0.18,
+    still: 0.04,
     /** the blend follows the real speed this quickly (s) */
     ease: 0.09,
     /** the clips may play this much slower or faster than they were made (times) */
@@ -650,7 +650,7 @@ class Graph implements FullGraph {
     const p = copyPose(this.pose, this.now)
     this.finish(p, h, input, place)
     this.footing(h, input)
-    this.want.give = this.calm
+    this.want.give = this.calm || (this.want.kind === GAIT && !this.way.on)
     this.legs.update(p, h, place, this.want)
     if (this.calm && !this.air && !this.act.on && !this.over.on && !input.guard && !input.crouch)
       clearSleeves(p, this.lib.rest, this.goW)
@@ -785,11 +785,13 @@ class Graph implements FullGraph {
     this.rising = input.vy
 
     // ---- standing or going
-    const go = this.speed > G.still && (this.speed > 0.6 || wish > 0.1)
+    // A very small stick can report no wish while the body still travels.
+    const steadyWalk = this.speed <= 0.6 && Math.abs(this.speed - this.wasSpeed) < 0.001
+    const go = this.speed > G.still && (this.speed > 0.6 || wish > 0.1 || steadyWalk)
     if (this.moving) {
       // (a body on its way round passes through standing still)
       const round = this.way.on && this.wayKind === 'pivot' && wish > 0.5
-      const braking = wish < 0.15 && this.speed < this.topSpeed * 0.96 && this.speed < this.wasSpeed + 0.01
+      const braking = !steadyWalk && wish < 0.15 && this.speed < this.topSpeed * 0.96 && this.speed < this.wasSpeed + 0.01
       if ((this.speed < G.still && !round) || braking) {
         this.moving = false
         if (!this.air && !this.act.on) this.follow.give(FOLLOW.give.stop)
@@ -798,7 +800,7 @@ class Graph implements FullGraph {
         else this.change(this.speed < 1 ? B.idle : B.stop)
         this.topSpeed = 0
       }
-    } else if (go && !(wish < 0.15 && this.speed <= this.wasSpeed + 0.01)) {
+    } else if (go && (steadyWalk || wish >= 0.15 || this.speed > this.wasSpeed + 0.01)) {
       this.moving = true
       if (!this.air && !this.act.on) this.follow.give(FOLLOW.give.go)
       this.topSpeed = 0
@@ -806,7 +808,7 @@ class Graph implements FullGraph {
       this.sz.x = input.vz
       this.sx.v = this.sz.v = 0
       this.meetStride(input)
-      if (!this.air && !this.act.on && !this.calm && wish > 0.3 && this.speed < 2.5 && Math.abs(Math.atan2(input.wishX, input.wishZ)) < 0.7 && this.good('start')) this.setOff('start')
+      if (!this.air && !this.act.on && !this.calm && wish > 0.3 && this.speed > 0.25 && this.speed < 2.5 && Math.abs(Math.atan2(input.wishX, input.wishZ)) < 0.7 && this.good('start')) this.setOff('start')
       else {
         this.way.on = false
         this.change(B.go)
@@ -1108,7 +1110,7 @@ class Graph implements FullGraph {
     const { w, gaits } = this
     const v = Math.sqrt(vx * vx + vz * vz)
     w.fill(0)
-    this.still = rest ? 1 - ramp(v, 0.06, 0.55) : 0
+    this.still = rest ? 1 - ramp(v, 0.025, 0.22) : 0
     const a = ((Math.atan2(vx, vz) / (Math.PI / 2)) % 4 + 4) % 4
     const i0 = Math.floor(a) % 4
     const i1 = (i0 + 1) % 4
@@ -1184,10 +1186,12 @@ class Graph implements FullGraph {
       return
     }
     // turning over as often as the real speed and a person's legs ask for; the feet's reach makes up the rest
-    const slow = G.slow * ramp(v, 0, 0.8)
+    // At low stick travel shorten the step as well as slowing the clock.
+    // The reciprocal pace below scales the planted arc to the same distance.
+    const slow = Math.max(G.slow * pace * ramp(v, 0, 0.8), 0.85 * Math.sqrt(Math.min(v, 1)))
     // A slightly quicker cadence keeps the city stride shorter at the same ground speed.
     const often = (G.often[0] * (this.calm ? 1.1 : 1) * v) / (v + G.often[1])
-    this.pace = v < 0.02 ? 0 : clamp(v / stride + (often - v / stride) * G.often[2], slow * pace, G.fast * pace)
+    this.pace = v < 0.02 ? 0 : clamp(v / stride + (often - v / stride) * G.often[2], slow, G.fast * pace)
     this.phase += this.pace * h
     this.phase -= Math.floor(this.phase)
     this.bounce = air > 0.01 && this.pace > 0 ? clamp((G.bounce[0] * less) / (this.pace * air), G.bounce[1], 1) : 1
@@ -1215,7 +1219,8 @@ class Graph implements FullGraph {
     if (this.hipBack ? off < H.swap[0] : off > H.swap[1]) this.hipBack = !this.hipBack
     const side = way < 0 ? -1 : 1
     let to = this.hipBack ? -side * H.back * Math.sin(Math.min(Math.PI - off, Math.PI / 2)) : side * H.side * Math.sin(Math.min(off, Math.PI / 2))
-    to *= this.moving ? ramp(v, 0.5, 3) : 0
+    to *= this.moving ? ramp(v, 0.2, 2.5) : 0
+    if (this.moving && !this.over.on) to += 0.08 * Math.tanh(this.spin / 5) * ramp(v, 0, 1)
     const z = this.sz.x / (Math.sqrt(this.sx.x * this.sx.x + this.sz.x * this.sz.x) || 1)
     this.ahead = z > 0 ? z * z : 0
     if (this.over.on && this.moving) {
@@ -1485,7 +1490,7 @@ class Graph implements FullGraph {
     // Leave room for the player layer to bank over the support foot.
     const side = softCap((across * A.side + soon) * ramp(v, 0.5, 3), A.sideMost * (this.calm ? 1 : 0.7 - 0.3 * ramp(v, 7, 9)))
     // a jog sits up, a sprint lies into it (forward only), and a slope is leaned against
-    to += posture(this.speed, clamp01(this.sprintW.x)) * Math.max(0, uz) * this.goW
+    to += (posture(this.speed, clamp01(this.sprintW.x)) + 0.026 * ramp(this.speed, 1.5, 3.9)) * Math.max(0, uz) * this.goW
     const e = 0.45
     const c = Math.cos(place.yaw)
     const n = Math.sin(place.yaw)

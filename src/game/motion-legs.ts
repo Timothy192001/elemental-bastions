@@ -532,9 +532,9 @@ export const LEGS = {
   over: [0.03, 0.12, 0.09],
   /** ... and set down once it is this near (m) */
   near: 0.02,
-  /** a base hero's foot set down still gives this much (s of its last speed, at most so many metres), or the knee stops dead */
+  /** a walking or running foot set down still gives this much (s of its last speed, at most so many metres), or the knee stops dead */
   give: 0.018,
-  giveMost: 0.011,
+  giveMost: 0.005,
   /** steps in place: how far off a standing foot may be (m, radians), at first and once at rest; how long and high they are */
   stand: { off: 0.11, twist: 0.52, fine: 0.045, fineTwist: 0.2, calm: 0.7, time: 0.19, perMetre: 0.35, low: 0.03, high: 0.1 },
   /** the same while a move holds the body: the clip's own footing counts */
@@ -891,7 +891,8 @@ export class Legs {
     f.late = false
     // a little of its last speed is given away over the next moments
     const v = give ? Math.sqrt(f.vx * f.vx + f.vz * f.vz) : 0
-    const k = v > 0 ? Math.min(1, LEGS.giveMost / LEGS.give / v) : 0
+    const allowance = LEGS.giveMost * (1 - 0.95 * ramp(Math.hypot(this.now.vx, this.now.vz), 5, 10))
+    const k = v > 0 ? Math.min(1, allowance / LEGS.give / v) : 0
     f.gx = f.vx * k
     f.gz = f.vz * k
     this.slope(f, f.x, f.z, place)
