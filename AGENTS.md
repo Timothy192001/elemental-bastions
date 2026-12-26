@@ -49,6 +49,28 @@ Each has been broken before; the story and the test that holds it are in `docs/L
   and Trial 2's locomotion (`src/game/motion-gait.ts`, `src/game/motion-graph.ts`).
 - **A fix counts once seen in the built game** (`npm run build`, not the dev server) at 390x844 and 844x390.
 
+### Locomotion
+
+For any change that touches how a body walks, jogs or sprints. The settled gait above stays settled; these hold when a task
+does ask for a change.
+
+- **Never raise cadence to hide unrealism.** Cadence and stride length are tied: ground per stride = speed / cycles per
+  second. Faster turnover with shorter steps looks like running in place.
+- **Planted feet stay still in world space.** Fix slip by timing or reach, never by shrinking the stride below its natural
+  length.
+- **Report the numbers, before and after**, for walk, jog and sprint, in Base and in a match: ground covered per stride, toe
+  reach ahead of the pelvis, toe lift, mid-stance foot slip.
+- **Compare side-view strips over a ground grid** with the last version Timothy said looked good (for the short strides of
+  #440 and #441: `b00c9e1d`), not only with the commit before yours. Passing tests or a merged PR is not proof.
+- **Sprint target: an Olympic sprinter's mechanics.** Torso lean about 15-22 degrees, high knee drive, full hip extension and
+  push-off, arms bent about 90 degrees swinging front to back past the hip, a steady head.
+- **Base moves at a relaxed human walk by default**; it sprints only on deliberate sprint input. Duel, Attack and Defend
+  move looser and more athletically.
+- **When realism stalls, take real movement, not more sine tweaks.** The library's locomotion clips are keyed by hand
+  (`public/models/forge/CREDITS.txt`: no motion capture). Prefer the shapes of free real sources: Quaternius UAL (CC0, in
+  `public/models/rigged/captain_anims.glb`) or CMU motion capture through `tools/rigging/mocap.py` (free to use; keep its
+  credit).
+
 ## A feature is a plugin folder
 
 1. Everything a feature needs lives in `src/features/<name>/`. Its door is `src/features/<name>/register.ts`, and its

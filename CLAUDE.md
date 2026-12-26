@@ -14,6 +14,7 @@ Read `docs/LESSONS_LEARNED.md` before you start: one line for each mistake alrea
 4. Reuse what is proven (instanced meshes, object pools, procedural PBR maps, seeded random numbers; MIT or similarly free) instead of inventing it again.
 5. Fixed a recurring bug or bottleneck? Add one line to `docs/LESSONS_LEARNED.md` in the same PR.
 6. Keep the guardrails (`AGENTS.md`, "Guardrails"): footsteps on boot contact; one `AudioContext`, one limiter; under 6,000 bytes a tick on Node 22; about 0.45 s of rest after a button has paid; never revert the loading picture or Trial 2's locomotion; check fixes in the built game at both phone sizes.
+7. Changing a walk, jog or sprint (`AGENTS.md`, "Locomotion"): never raise cadence to hide unrealism (ground per stride = speed / cycles per second); planted feet stay still, never by a shorter stride; report stride, toe reach, toe lift and foot slip before and after, in Base and Match, with side-view strips against the last version Timothy approved. Base walks relaxed and sprints only on sprint input. Passing tests are not proof.
 
 ## New features are plugins (strict)
 
