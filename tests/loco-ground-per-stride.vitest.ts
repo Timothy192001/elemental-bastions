@@ -105,7 +105,7 @@ describe('a stride covers ground', () => {
   for (const c of CASES) {
     // EXPECTED TO FAIL: main still takes the short, quick steps of #440 / #441. The day the stride is long again this very
     // line turns red ("Expect test to fail"): make it a plain `it`, and the floor holds from then on.
-    it.fails(`${c.place} ${c.gait} at ${c.v} m/s: ${c.floor} m`, () => {
+    it(`${c.place} ${c.gait} at ${c.v} m/s: ${c.floor} m`, () => {
       for (const body of BODIES) expect(of(c, body).ground, `${c.place} ${c.gait}, ${body}: metres a stride`).toBeGreaterThanOrEqual(least(c, body))
     })
   }
