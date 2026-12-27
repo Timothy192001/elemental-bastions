@@ -11,6 +11,7 @@
 
 import { FAMILY_CSS, STRIP, icon, shortName } from './bend-icons.ts'
 import { BENDING, type BendDeny, type BendHudState } from './bending.ts'
+import { ringSteps } from './ring-steps.ts'
 import { bendKit, bendKitId, DENY_WORDS, DODGE_KEY, PAGE_KEYS, PHONE_PAD, SET_KEY, breakingLine, heldLine, padCaps, phoneScale, type BendDevice, type BendInput, type PhoneSpot } from './bending-input.ts'
 import { BEND_MOVES, type BendMoveId } from './bending-moves.ts'
 import { getPages, loadoutVersion, turnPage } from './loadouts.ts'
@@ -116,7 +117,7 @@ ${FAMILY_CSS}
 .cool .ebe-ring{opacity:1!important}
 .ebe-sec{position:absolute;inset:0;display:grid;place-items:center;font:800 19px/1 system-ui,-apple-system,"Segoe UI",sans-serif;color:#fff;text-shadow:0 0 3px #000,0 1px 2px #000;opacity:0}
 .cool .ebe-sec{opacity:1}
-.cool .ebe-pic{opacity:.28}
+.cool .ebe-pic{opacity:.16}
 .dear .ebe-pic{filter:grayscale(1);opacity:.4}
 .dear .ebe-name{color:#bdb39b}
 .ebe-cell.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 26%,transparent)}
@@ -147,14 +148,18 @@ ${FAMILY_CSS}
 #ebe-touch{position:absolute;inset:0;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #ebe-touch button,body.eb-bend #touch #pad>:is(#btn-attack,#btn-jump){position:absolute;display:grid;place-items:center;margin:0;padding:0;min-height:0;min-width:0;pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;
   right:calc(max(4px,env(safe-area-inset-right)) + (var(--x) - var(--w)/2)*var(--ebe-u,1px));bottom:calc(max(4px,env(safe-area-inset-bottom)) + (var(--y) - var(--h)/2)*var(--ebe-u,1px));width:calc(var(--w)*var(--ebe-u,1px));height:calc(var(--h)*var(--ebe-u,1px))}
-/* a finger a little off the button still counts */
-#ebe-touch button::before{content:'';position:absolute;inset:-4px;border-radius:inherit}
+/* a finger a little off the button still counts; the buttons stand 6 px apart, so half of that each: with more, the edge
+   of one lay over its neighbour's */
+#ebe-touch button::before{content:'';position:absolute;inset:-3px;border-radius:inherit}
 #ebe-touch button{border:0;color:var(--txt);background:var(--plate);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 60%,transparent),0 1px 5px rgba(0,0,0,.4);font-size:calc(11*var(--ebe-u,1px))}
 #ebe-touch .ebe-mv{border-radius:calc(19*var(--ebe-u,1px))}
 #ebe-touch .ebe-mv[hidden]{display:none}
 .ebe-mv .ebe-pic{position:absolute;left:50%;top:calc(8*var(--ebe-u,1px));width:calc(29*var(--ebe-u,1px));height:calc(29*var(--ebe-u,1px));margin-left:calc(-14.5*var(--ebe-u,1px));color:var(--c)}
 .ebe-mv .ebe-name{position:absolute;left:0;right:0;bottom:calc(9*var(--ebe-u,1px));font-size:inherit}
-.ebe-mv .ebe-sec{inset:calc(3*var(--ebe-u,1px)) 0 calc(20*var(--ebe-u,1px));font-size:calc(21*var(--ebe-u,1px))}
+.ebe-mv .ebe-sec{inset:calc(3*var(--ebe-u,1px)) 0 calc(20*var(--ebe-u,1px));font-size:calc(27*var(--ebe-u,1px))}
+/* cooling: the plate goes dark, the seconds stand big where the icon was, the name keeps off the ring */
+#ebe-touch button.ebe-mv.cool:not(.on,.down,.no,.next){background:rgba(8,10,14,.9);box-shadow:inset 0 0 0 1px rgba(255,246,224,.16),0 1px 5px rgba(0,0,0,.4)}
+.ebe-mv.cool .ebe-name{font-size:calc(10*var(--ebe-u,1px));color:#d3cab6}
 #ebe-touch :is(.ebe-dodge,.ebe-block){border-radius:50%}
 #ebe-touch .ebe-block{--c:#ffe3a6}
 .ebe-block :is(.ebe-ring,.ebe-sec){display:none}
@@ -199,6 +204,8 @@ body.eb-bend:not(.ebe-ontouch) #touch #pad>button{display:none!important}
 .ebe-ontouch .ebe-strip{display:none}
 /* between the stick and the buttons */
 .ebe-ontouch .ebe-base{bottom:max(10px,env(safe-area-inset-bottom));left:calc(env(safe-area-inset-left) + 130px);right:calc(max(4px,env(safe-area-inset-right)) + 326*var(--ebe-u,1px));zoom:1;gap:5px}
+/* the breath of punches and kicks (game.ts): a thin line under the strip, not across its keys (a phone's place: style.css) */
+#eb-tac-stamina{box-sizing:border-box;bottom:calc(max(10px,env(safe-area-inset-bottom)) - 7px)!important;height:4px!important}
 .ebe-ontouch .ebe-stam div{width:clamp(96px,17vw,190px);height:8px}
 .ebe-ontouch .ebe-held{font-size:14px;padding:8px 14px 9px;gap:5px;text-align:center}
 .ebe-ontouch .ebe-held b{display:block;font-size:19px;margin:0 0 2px}
@@ -272,8 +279,6 @@ const PILLAR_WORDS: Record<PillarView['why'], string> = {
   high: 'Too high for a pillar',
 }
 
-/** Steps the cooldown ring moves in: finer cannot be seen, and each step redraws the button. */
-const RING_STEPS = 60
 /** A refused press stays marked this long, the reason a little longer (s). */
 const NO_TIME = 0.45
 const NOTE_TIME = 1.1
@@ -304,10 +309,12 @@ interface Slot {
   /** what it shows, packed into one number: the page is only touched when that changes */
   shown: number
   cooling: boolean
+  /** in how many steps its ring runs down this time (`ringSteps`) */
+  steps: number
 }
 
 function slot(el: HTMLElement, id: BendMoveId): Slot {
-  return { el, id, arc: el.querySelector('.ebe-ring path:last-child') as SVGPathElement, sec: el.querySelector('.ebe-sec') as HTMLElement, shown: -1, cooling: false }
+  return { el, id, arc: el.querySelector('.ebe-ring path:last-child') as SVGPathElement, sec: el.querySelector('.ebe-sec') as HTMLElement, shown: -1, cooling: false, steps: 1 }
 }
 
 export class BendHud {
@@ -565,7 +572,7 @@ export class BendHud {
 
   /** Earth's jump pillar under the stamina's bar: ready, the seconds until it is, or why a press did nothing (null: another element). */
   setPillar(v: PillarView | null, dt: number): void {
-    this.pillar.hidden = !v
+    if (this.pillar.hidden !== !v) this.pillar.hidden = !v
     if (!v) {
       this.pillarNo = 0
       return
@@ -692,7 +699,8 @@ export class BendHud {
   private paint(s: Slot, v: BendHudView): void {
     const m = v.moves[this.at[s.id]]
     const cooling = m.seconds > 0.02
-    const step = cooling ? Math.max(1, Math.ceil(m.cd * RING_STEPS)) : 0
+    if (cooling && !s.cooling) s.steps = ringSteps(m.seconds / Math.max(0.01, m.cd))
+    const step = cooling ? Math.max(1, Math.ceil(m.cd * s.steps)) : 0
     const sec = cooling ? Math.min(99, Math.ceil(m.seconds)) : 0
     const on = v.active === s.id
     const shown = step + sec * 128 + (m.dear ? 1 << 14 : 0) + (on ? 1 << 15 : 0) + (m.next ? 1 << 16 : 0)
@@ -709,7 +717,7 @@ export class BendHud {
       this.noteT = 0.45
     }
     if (cooling) {
-      const left = (100 * step) / RING_STEPS
+      const left = (100 * step) / s.steps
       s.arc.style.strokeDasharray = `${left} 200`
       s.arc.style.strokeDashoffset = `${left - 100}`
       const text = `${sec}`

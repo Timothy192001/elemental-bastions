@@ -75,10 +75,11 @@ export function partDark(h: number, r: number): number {
 /**
  * How far a surface must be moved along its normal (m) before it is looked up in the sun's shadow map: a texel and a half
  * of the map, as the sun's slant stretches it. Less than that and lit ground stripes itself; more, and shadows
- * start away from the feet that cast them.
+ * start away from the feet that cast them. The map's own fixed slack toward the sun (`slack` m) already does part of it.
  */
-export function shadowOffset(texel: number, sunY: number): number {
-  return Math.max(0.012, Math.min(0.09, 1.5 * texel * Math.sqrt(Math.max(0, 1 - sunY * sunY))))
+export function shadowOffset(texel: number, sunY: number, slack = 0.03): number {
+  const graze = Math.sqrt(Math.max(0, 1 - sunY * sunY))
+  return Math.max(0.012, Math.min(0.09, 1.5 * texel * graze - slack * sunY))
 }
 
 export const BOUNCE_LIGHT = {
