@@ -146,11 +146,13 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   const blows = (to) => page.evaluate((to) => {
     const m = window.__bastions.siegeMatch()
     const f = () => window.__bastions.siegeInfo().followers.find((q) => q.id === 'ov83-gatehouse-portcullis')
-    for (let i = 0; i < 4000 && f().hp > to * f().max && f().phase === 'down'; i++) m.strikeWall('gate', 2, null)
+    for (let i = 0; i < 4000 && (!to || f().hp > to * f().max) && f().phase === 'down'; i++) m.strikeWall('gate', 2, null)
     return f()
   }, to)
-  await page.evaluate(() => { for (const b of window.__bastions.siegeMatch().bands.values()) if (b.q.side === 'attack') for (const s of b.q.members) Object.assign(s, { z: s.z - 14 }) })
+  await page.evaluate(() => { for (const b of window.__bastions.siegeMatch().bands.values()) if (b.q.side === 'attack') for (const s of b.q.members) Object.assign(s, { z: s.z - 8 }) })
   for (const [to, name] of [[0.6, '9-dented'], [0.2, '10-buckled'], [0, '11-broken']]) {
+    // (it may be up just then, for squads of their own)
+    for (let i = 0; i < 40 && !['down', 'broken'].includes((await info()).phase); i++) await press(0.6, 5)
     await blows(to)
     await run(0.05)
     await frames(3)
@@ -159,7 +161,8 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     await frames(4)
     await shot(name)
   }
-  say('beaten to scrap', (await info()).phase === 'broken')
+  v = await info()
+  say('beaten to scrap', v.phase === 'broken', `${JSON.stringify(v)} gate ${await page.evaluate(() => window.__bastions.siegeMatch().walls.parts.find((q) => q.id === 'war-gate').hp)}`)
   const made = (await programs()).filter((p) => !before.includes(p) && /ov83/.test(p))
   say('no shader of its own is made in the fight', made.length === 0, made.join(' '))
   await page.evaluate(() => { const m = window.__bastions.siegeMatch(); for (let i = 0; i < 4000 && m.stage === 'outer'; i++) m.strikeWall('gate', 20, null) })
