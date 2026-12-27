@@ -9,7 +9,24 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, features]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run test shard ${{ matrix.shard }}
+        run: node tools/test-shard.mjs ${{ strategy.job-index }} ${{ strategy.job-total }}
+        timeout-minutes: 20
+
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -23,8 +40,6 @@ jobs:
       - name: Build
         id: build
         run: npm run build
-      - run: npm test
-        timeout-minutes: 15
 
       - name: Install Playwright
         id: playwright
@@ -45,3 +60,11 @@ jobs:
           name: visual-critic-out
           path: visual-critic-out
           if-no-files-found: warn
+
+  verify:
+    needs: [build, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require build and all test shards
+        run: test "${{ needs.build.result }}" = success && test "${{ needs.tests.result }}" = success

@@ -52,6 +52,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a feature with an `AudioContext` of its own misses the game's limiter, mute and sliders, and is one more thing for iOS to put to sleep -> use the game's (`audio.getContext()`, `getMixer()`), ahead of its one limiter (`src/features/soundscape-wardrums/engine.ts`).
 
 ## Bodies in motion
+- 2026-12-27: a stride, arm or lean laid over the graph's pose that switches on and off with the graph's state is unseen by its blending: limbs jumped up to 130 degrees and the hips 19 cm in the one frame between a run and a cast -> let a layer come and go over time, and compare the final bones frame by frame across the change (`tests/claude-run-cast-blend.vitest.ts`, `src/features/claude-run-cast-blend/lab/check.cjs`).
 - 2026-12-26: #440 and #441 made the strides quicker and shorter at the same speed (Base jog 2.47 to 2.10 m, sprint 3.35 to 2.57 m), and the hero seemed to run in place though every test passed -> measure ground a stride, and look at the side view beside the last good build (`tools/shots/loco-stride.cjs`, `tests/loco-ground-per-stride.vitest.ts`).
 - 2026-12-26: a foot found to stand by its height alone takes in a swinging one that skims the floor, and its slide reads ten times too high -> it also has to go ahead slower than the body (`gauge` in `tools/shots/loco-stride.cjs`).
 - 2026-12-26: Faster turnover can release a Base boot early. Set cadence before calculating reach and check world-space toe travel through release as well as during locked contact.
@@ -78,6 +79,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: an extra draw from a shared random stream moves everything placed after it -> a new kind of thing gets a seeded stream of its own (`bloomRand` in `src/game/nature.ts`).
 
 ## Tests and tools
+- 2026-12-27: Hundreds of serial Node launches exceeded the PR test budget. Split all three npm test phases across runners and compare command counts including duplicates.
 
 - 2026-12-24: headless Chromium may not run `requestAnimationFrame` while a script waits, so a still clock proves nothing -> step the game with `__bastions.advanceSim(seconds)`.
 - 2026-12-24: importing `vitest` anywhere in `src` brings in `@types/node`, whose `assert` narrows types and breaks the typecheck of the plain node tests -> Vitest files live in `tests/`, as `*.vitest.ts`.
