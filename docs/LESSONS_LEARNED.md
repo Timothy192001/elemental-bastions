@@ -73,6 +73,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 ## Spending
 
 - 2026-12-26: a double tap on a phone paid twice, for the button was ready again as soon as the first press had paid -> after a payment it takes no press for about 0.45 s (`TWICE` in `src/features/marketplace-stalls/sheet.ts` and `one-player-loop-rewards/page.ts`, `tests/base-loop-onboarding-polish.vitest.ts`).
+- 2026-12-27: the Marketplace's screen was older than the rule above and still paid twice, whichever door it was opened by -> when a rule is made, look for every older screen it holds for (`src/features/ov67-marketplace-shop-ui/counter.ts`).
 
 ## Random numbers
 
