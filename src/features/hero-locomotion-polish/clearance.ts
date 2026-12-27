@@ -51,10 +51,16 @@ const ARMS = [
   { arm: BONE.armL, fore: BONE.foreL, hand: BONE.handL, side: 1 },
   { arm: BONE.armR, fore: BONE.foreR, hand: BONE.handR, side: -1 },
 ] as const
-/** along the upper arm; along the forearm; past the wrist toward the knuckles (2 = the fingertips) */
-const UPPER = [0.55, 0.8, 1]
-const LOWER = [0.2, 0.45, 0.7, 1]
-const HAND = [0.6, 1.2, 1.9]
+// Keep the radii with the sample points to avoid boxing them on every clearance pass.
+interface Section {
+  /** Fraction along the segment. On the hand, 1 reaches the knuckles and 2 the fingertips. */
+  at: readonly number[]
+  startRadius: number
+  endRadius: number
+}
+const UPPER: Section = { at: [0.55, 0.8, 1], startRadius: TRUNK.arm, endRadius: TRUNK.elbow }
+const LOWER: Section = { at: [0.2, 0.45, 0.7, 1], startRadius: TRUNK.elbow, endRadius: TRUNK.wrist }
+const HAND: Section = { at: [0.6, 1.2, 1.9], startRadius: TRUNK.hand, endRadius: TRUNK.hand }
 
 const J: Joints = makeJoints()
 const EASED = makePose()
@@ -85,7 +91,8 @@ function across(high: number): void {
 }
 
 /** Measures points of a stretch from `from` toward `to` that turns about `pivot`. */
-function measure(rest: RigRest, pivot: Float32Array, from: Float32Array, to: Float32Array, at: readonly number[], side: number, thick: number, thicker: number): void {
+function measure(rest: RigRest, pivot: Float32Array, from: Float32Array, to: Float32Array, section: Section, side: number): void {
+  const { at, startRadius, endRadius } = section
   const { leg } = rest
   const hip = BONE.pelvis * 3
   const chest = BONE.spine3 * 3
@@ -106,7 +113,7 @@ function measure(rest: RigRest, pivot: Float32Array, from: Float32Array, to: Flo
     const out = (dx * L[0] + dz * L[1]) * side
     const fore = (dz * L[0] - dx * L[1]) / leg - TRUNK.ahead
     const w = halfWidth(height / leg, fore)
-    const radius = thick + (thicker - thick) * Math.min(1, t)
+    const radius = startRadius + (endRadius - startRadius) * Math.min(1, t)
     const depth = w > 0 ? (w + radius * Math.min(1, w / 0.1)) * leg - out : -1
     const d = depth + TRUNK.air * leg - thin
     if (d <= 0) continue
@@ -195,7 +202,7 @@ export class Clearance {
         const s = joint(A, arm)
         const e = joint(B, fore)
         need.far = need.angle = 0
-        measure(rest, s, s, e, UPPER, side, TRUNK.arm, TRUNK.elbow)
+        measure(rest, s, s, e, UPPER, side)
         const upper = need.angle
         const far = need.far
         below(rest, fore, hand, side, joint(A, arm))
@@ -253,8 +260,8 @@ function knuckles(rest: RigRest, hand: number): Float32Array {
 /** Forearm and hand, about `pivot`. */
 function below(rest: RigRest, fore: number, hand: number, side: number, pivot: Float32Array): void {
   need.far = need.angle = 0
-  measure(rest, pivot, joint(E, fore), joint(W, hand), LOWER, side, TRUNK.elbow, TRUNK.wrist)
-  measure(rest, pivot, W, knuckles(rest, hand), HAND, side, TRUNK.hand, TRUNK.hand)
+  measure(rest, pivot, joint(E, fore), joint(W, hand), LOWER, side)
+  measure(rest, pivot, W, knuckles(rest, hand), HAND, side)
 }
 
 /** How deep an arm (0 = left, 1 = right) of a pose as it is shown is in the trunk (m; 0 = clear), for checks. */
@@ -272,7 +279,7 @@ function deepest(rest: RigRest, i: 0 | 1): number {
   below(rest, fore, hand, side, A)
   const { far } = need
   need.far = 0
-  measure(rest, A, A, joint(E, fore), UPPER, side, TRUNK.arm, TRUNK.elbow)
+  measure(rest, A, A, joint(E, fore), UPPER, side)
   thin = was
   return Math.max(far, need.far)
 }

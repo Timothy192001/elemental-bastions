@@ -25,8 +25,7 @@ export const REACH = { soft: 0.045, full: 0.999, fold: 0.2 }
 
 const Q = new Float32Array(20)
 const V = new Float32Array(3)
-// Hinge axis and the old and new lines, in doubles until quatBetween
-// writes the rotation. Passing these as nine scalars boxes them on Node 22.
+// Hinge axis and the old and new lines, in doubles until we write the rotation.
 const H = new Float64Array(9)
 
 /**
@@ -200,8 +199,35 @@ export function solveLeg(pose: Pose, joints: Joints, rest: RigRest, side: 0 | 1,
 
 /** Rotate the hinge onto the new line. Q holds the turn, V the resulting axis. */
 function alignHinge(): void {
-  quatBetween(Q, 0, H[3], H[4], H[5], H[6], H[7], H[8])
-  quatTurn(V, 0, Q, 0, H[0], H[1], H[2])
+  // Called three times per solve. Node 22 can box all six components
+  // at the quatBetween call even after warmup. Keep the common path here.
+  const ax = H[3]
+  const ay = H[4]
+  const az = H[5]
+  const bx = H[6]
+  const by = H[7]
+  const bz = H[8]
+  const l = Math.sqrt((ax * ax + ay * ay + az * az) * (bx * bx + by * by + bz * bz)) || 1e-9
+  const d = (ax * bx + ay * by + az * bz) / l
+  if (d < -0.99999) {
+    // Opposite lines need the same perpendicular axis as any other turn.
+    quatBetween(Q, 0, ax, ay, az, bx, by, bz)
+  } else {
+    Q[0] = (ay * bz - az * by) / l
+    Q[1] = (az * bx - ax * bz) / l
+    Q[2] = (ax * by - ay * bx) / l
+    Q[3] = 1 + d
+    quatNormalize(Q, 0)
+  }
+  const x = H[0]
+  const y = H[1]
+  const z = H[2]
+  const tx = 2 * (Q[1] * z - Q[2] * y)
+  const ty = 2 * (Q[2] * x - Q[0] * z)
+  const tz = 2 * (Q[0] * y - Q[1] * x)
+  V[0] = x + Q[3] * tx + Q[1] * tz - Q[2] * ty
+  V[1] = y + Q[3] * ty + Q[2] * tx - Q[0] * tz
+  V[2] = z + Q[3] * tz + Q[0] * ty - Q[1] * tx
 }
 
 /** The ball joint after its foot has moved. */

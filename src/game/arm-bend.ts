@@ -9,7 +9,7 @@
 //   the shoulder  comes up and forward with an arm that is lifted over it, as a collar bone does
 // Pure: tested in arm-bend.test.ts.
 
-import { quatAxis, quatCopy, quatInvMul, quatMul, quatNormalize, quatTurn, ramp } from './motion-math.ts'
+import { quatCopy, quatInvMul, quatMul, quatNormalize, quatTurn, ramp } from './motion-math.ts'
 import { BONE, type RigRest } from './motion-rig.ts'
 
 const RAD = Math.PI / 180
@@ -54,7 +54,19 @@ export function easeArms(rot: Float32Array, rest: RigRest, loose = 0, only?: num
 // vector already lives in the rest rig, including during clearance retries.
 function turnOffset(at: number, rot: Float32Array, q: number, offset: Float32Array, bone: number): void {
   const i = bone * 3
-  quatTurn(W, at, rot, q, offset[i], offset[i + 1], offset[i + 2])
+  const x = offset[i]
+  const y = offset[i + 1]
+  const z = offset[i + 2]
+  const qx = rot[q]
+  const qy = rot[q + 1]
+  const qz = rot[q + 2]
+  const qw = rot[q + 3]
+  const tx = 2 * (qy * z - qz * y)
+  const ty = 2 * (qz * x - qx * z)
+  const tz = 2 * (qx * y - qy * x)
+  W[at] = x + qw * tx + qy * tz - qz * ty
+  W[at + 1] = y + qw * ty + qz * tx - qx * tz
+  W[at + 2] = z + qw * tz + qx * ty - qy * tx
 }
 
 function elbow(rot: Float32Array, rest: RigRest, arm: number, fore: number, hand: number, loose: number): void {
@@ -131,7 +143,12 @@ function shoulder(rot: Float32Array, rest: RigRest, clav: number, arm: number, f
   const lift = ARM_BEND.lift * RAD * ramp(up, ARM_BEND.from, ARM_BEND.full)
   if (lift < 1e-3) return
   // the collar bone turns about the way the chest faces; the arm keeps its direction
-  quatAxis(W, 28, W[24], W[25], W[26], lift * side)
+  const half = (lift * side) / 2
+  const sin = Math.sin(half)
+  W[28] = W[24] * sin
+  W[29] = W[25] * sin
+  W[30] = W[26] * sin
+  W[31] = Math.cos(half)
   quatMul(W, 32, W, 28, rot, clav * 4)
   quatInvMul(rot, arm * 4, W, 32, W, 0)
   quatCopy(rot, clav * 4, W, 32)

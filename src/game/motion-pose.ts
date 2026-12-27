@@ -296,30 +296,32 @@ export class Inertia {
     this.c[o + 6] = t1
   }
 
-  private at(slot: number): number {
-    const o = slot * 7
-    const t = this.t
-    if (t >= this.c[o + 6]) return 0
-    const c = this.c
-    return ((((c[o] * t + c[o + 1]) * t + c[o + 2]) * t + c[o + 3]) * t + c[o + 4]) * t + c[o + 5]
-  }
-
   /** Move on by `dt` and lay what is left of the old move on the new pose. */
   apply(p: Pose, dt: number): void {
     if (!this.live) return
     this.t += dt
+    const t = this.t
+    const c = this.c
     let any = false
-    for (let i = 1; i < BONE_COUNT; i++) {
-      const x = this.at(i)
+    // The last three slots are hip translations. Evaluate each offset here so
+    // transitions don't box a return value and four rotation arguments per bone.
+    for (let i = 1; i < BONE_COUNT + 3; i++) {
+      const o = i * 7
+      if (t >= c[o + 6]) continue
+      const x = ((((c[o] * t + c[o + 1]) * t + c[o + 2]) * t + c[o + 3]) * t + c[o + 4]) * t + c[o + 5]
       if (x === 0) continue
       any = true
-      quatAxis(Q, 0, this.axis[i * 3], this.axis[i * 3 + 1], this.axis[i * 3 + 2], x)
+      if (i >= BONE_COUNT) {
+        p.hips[i - BONE_COUNT] += x
+        continue
+      }
+      const half = x / 2
+      const sin = Math.sin(half)
+      Q[0] = this.axis[i * 3] * sin
+      Q[1] = this.axis[i * 3 + 1] * sin
+      Q[2] = this.axis[i * 3 + 2] * sin
+      Q[3] = Math.cos(half)
       quatMul(p.rot, i * 4, Q, 0, p.rot, i * 4)
-    }
-    for (let k = 0; k < 3; k++) {
-      const x = this.at(BONE_COUNT + k)
-      if (x !== 0) any = true
-      p.hips[k] += x
     }
     this.live = any
   }
