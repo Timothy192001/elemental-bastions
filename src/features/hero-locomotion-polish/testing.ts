@@ -1,7 +1,8 @@
 // For the test only: a hero without a picture. The exported fighters' real skeletons and clips, moved by the real walk
 // (src/bases/walker) through the real `MotionDrive`, and measured on the bones it writes.
 import * as THREE from 'three'
-import { makeWalkerState, noInput, stepWalker, type WalkerInput, type WalkerState } from '../../bases/walker/walker.ts'
+import { MOVE_FEEL } from '../../game/move-feel.ts'
+import { WALKER, makeWalkerState, noInput, walkAt, type WalkerInput, type WalkerState } from '../../bases/walker/walker.ts'
 import { makeCaptainState, type CaptainState } from '../../game/captain.ts'
 import { MotionBody } from '../../game/motion-body.ts'
 import { MotionDrive } from '../../game/motion-drive.ts'
@@ -66,13 +67,14 @@ export class TestHero {
     root.traverse((o) => this.bones.set(o.name, o))
   }
 
-  /** One frame: the stick ahead and to the right (seen from the camera), then the body. */
+  /** One frame: the stick ahead and to the right (seen from the camera), then the body. A full stick is a fighter's
+   *  run here, not the walk about the base, so that every pace of the stride can be asked for. */
   frame(ahead: number, right = 0, sprint = false, dt = 1 / 60): void {
     const { walk, holder, state, drive } = this
     this.input.moveY = ahead
     this.input.moveX = right
     this.input.sprint = sprint
-    stepWalker(walk, this.input, this.camYaw, [], dt)
+    walkAt(walk, this.input, this.camYaw, [], WALKER.run * (sprint ? MOVE_FEEL.sprint : 1), dt)
     this.time += dt
     holder.position.set(walk.x, 0, walk.z)
     holder.rotation.y = walk.yaw

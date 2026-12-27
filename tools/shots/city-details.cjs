@@ -115,17 +115,21 @@ const VIEWS = {
         await page.evaluate(() => window.__bastions.cityRun(4))
         await s.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       } else {
+        await page.keyboard.down('ShiftLeft')
         await page.keyboard.down('KeyW')
         await page.evaluate(() => window.__bastions.cityRun(4))
         await page.keyboard.up('KeyW')
+        await page.keyboard.up('ShiftLeft')
       }
       i = await info()
       say('walks up to the War Gate, which opens', i.gate === 1 && i.at.z > 33, JSON.stringify(i.at))
       await page.evaluate(() => { window.__bastions.cityWarp(0, 36, 0) })
       if (!phone) {
+        await page.keyboard.down('ShiftLeft')
         await page.keyboard.down('KeyW')
         await page.evaluate(() => window.__bastions.cityRun(4))
         await page.keyboard.up('KeyW')
+        await page.keyboard.up('ShiftLeft')
         i = await info()
         say('and through it, to the homes outside', i.at.z > 50, JSON.stringify(i.at))
       }

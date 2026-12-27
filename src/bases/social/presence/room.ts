@@ -1,14 +1,13 @@
 // The server's side: one room per base that has somebody in it. Like the duel's room it knows nothing of sockets:
 // whoever runs it (server/node.ts, party.ts, a test) hands it `Peer`s and a clock.
 import { shut, Talk, tell, type Clock, type Peer } from '../../../../server/link.ts'
-import { MOVE_FEEL } from '../../../game/move-feel.ts'
 import { CLOSE, makeCode } from '../../../net/protocol.ts'
 import { clamp } from '../../core/index.ts'
 import { WALKER } from '../../walker/index.ts'
 import { PRESENCE, PRESENCE_PROTOCOL, parsePresence, readBaseId, roundTo, type PresenceAt, type PresenceHello, type PresenceRefusal, type PresenceServerMsg, type PresenceStep, type PresenceWho } from './protocol.ts'
 
 /** How far a page may say it went: a sprint and a little, saved up over a hiccup of the network (m/s, m). */
-const PACE = { speed: WALKER.speed * MOVE_FEEL.sprint * 1.15, saved: 12 }
+const PACE = { speed: WALKER.speed * WALKER.sprint * 1.15, saved: 12 }
 /** Connections that have not said who they are yet, at most. */
 const STRANGERS = 8
 

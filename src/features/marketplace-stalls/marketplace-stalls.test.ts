@@ -331,7 +331,7 @@ test('in the city: solid, one press, and everything as it was after', () => {
   assert.ok(market.stall && market.stall.group.parent === scene)
   assert.equal(poses.length, 2)
 
-  const ahead = { ...noInput(), moveY: 1 }
+  const ahead = { ...noInput(), moveY: 1, sprint: true }
   const go = (input = ahead): void => { for (let i = 0; i < 240; i++) walker.update(1 / 60, input) }
   go()
   assert.ok(walker.state.x > SPOT.x + FOOT.front, `not through it: ${walker.state.x}`)

@@ -20,10 +20,10 @@ for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
   for (const mode of ['city', 'duel', 'trial2', 'siege', 'assault']) {
     const city = mode === 'city'
     const element = name === 'stone' ? 'earth' : name
-    const full = city ? WALKER.speed : ELEMENTS[element].playerSpeed
+    const full = city ? WALKER.run : ELEMENTS[element].playerSpeed
     const speeds = {
       slow: .8, walk: 1.5, jog: city ? full : 4,
-      run: full * (city ? WALKER.sprint : MOVE_FEEL.sprint),
+      run: full * MOVE_FEEL.sprint,
     }
     const jogCadence = new Map<number, number>()
     for (const [gait, speed] of Object.entries(city ? speeds : { ...speeds, full })) {
@@ -57,7 +57,7 @@ for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
         const at = (bone: string) => h.at(bone, true)
         for (let i = 0; i < 5 * fps; i++) {
           if (city) {
-            walker.update(dt, { moveX: 0, moveY: Math.min(1, speed / WALKER.speed), sprint, lookX: 0, lookY: 0, wheel: 0, interact: false })
+            walker.update(dt, { moveX: 0, moveY: Math.min(1, speed / (WALKER.speed * WALKER.sprint)), sprint: true, lookX: 0, lookY: 0, wheel: 0, interact: false })
             h.holder.position.z = walker.state.z
             walker.locomotion(h.state)
           } else {

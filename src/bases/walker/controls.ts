@@ -15,7 +15,8 @@ export const HANDS = {
   /** the share of the width where a thumb walks, and how far it goes for a full push (px) */
   walkSide: 0.45,
   stick: 60,
-  /** pushed this far the stick sprints (share of a full push) */
+  /** pushed this far, to its rim, the stick sprints (share of a full push); short of that a full push only walks:
+   *  `stick.ts` has it from 0.85 on for a thumb, 0.92 on a controller */
   sprint: 0.97,
   /** px of look a second with the right stick all the way over */
   padYaw: PAD.lookYaw,

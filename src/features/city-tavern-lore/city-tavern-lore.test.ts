@@ -220,7 +220,7 @@ test('in the city: solid, one press, and everything as it was after', () => {
   hero.update(0.016)
   assert.ok(c.board && c.board.group.parent === scene && c.faction === 'tide')
 
-  const go = (input = { ...noInput(), moveY: 1 }): void => { for (let i = 0; i < 240; i++) walker.update(1 / 60, input) }
+  const go = (input = { ...noInput(), moveY: 1, sprint: true }): void => { for (let i = 0; i < 240; i++) walker.update(1 / 60, input) }
   go()
   assert.ok(walker.state.x < SPOT.x - FOOT.front, `not through it: ${walker.state.x}`)
   assert.equal(walker.prompt?.zoneId, ZONE)

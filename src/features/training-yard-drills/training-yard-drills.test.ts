@@ -264,7 +264,7 @@ test('the walker finds it, stands to it in a drill, and forgets it with the yard
   run(0.1)
   assert.ok(yard.faction === 'gale' && yard.captain?.group.parent === stage && yard.captain.group.visible)
   walker.setColliders([])
-  run(3, { ...noInput(), moveY: 1 })
+  run(3, { ...noInput(), moveY: 1, sprint: true })
   const far = Math.hypot(walker.state.x - SPOT.x, walker.state.z - SPOT.z)
   assert.ok(far > FOOT && far < 1.6, `stopped at ${far}`)
   assert.equal(walker.prompt?.label, PROMPT.label)
