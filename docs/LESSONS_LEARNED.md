@@ -78,6 +78,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: an extra draw from a shared random stream moves everything placed after it -> a new kind of thing gets a seeded stream of its own (`bloomRand` in `src/game/nature.ts`).
 
 ## Tests and tools
+- 2026-12-27: Hundreds of serial Node launches exceeded the PR test budget. Split all three npm test phases across runners and compare command counts including duplicates.
 
 - 2026-12-24: headless Chromium may not run `requestAnimationFrame` while a script waits, so a still clock proves nothing -> step the game with `__bastions.advanceSim(seconds)`.
 - 2026-12-24: importing `vitest` anywhere in `src` brings in `@types/node`, whose `assert` narrows types and breaks the typecheck of the plain node tests -> Vitest files live in `tests/`, as `*.vitest.ts`.
