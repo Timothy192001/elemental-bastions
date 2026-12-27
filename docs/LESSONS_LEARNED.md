@@ -44,6 +44,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a shadow switched off by setting the city sun's `shadow.intensity` or `needsUpdate` once was back a frame later, for the night lighting writes both every frame -> hold the values while the switch is off (`holdShadow` in `src/features/graphics-audio-settings/shadows.ts`), and check the picture, not the flag.
 - 2026-12-26: a new `VERSION` alone still opened the old page: a plain `fetch` in the worker may be answered from the browser's own copy (GitHub Pages allows it ten minutes), and the new cache then keeps a stale file for good -> bump `VERSION` with each release, and ask for the page and unhashed files with `cache: 'no-cache'` (`public/sw.js`, `tests/sw-cache-refresh.vitest.ts`).
 - 2026-12-26: a ring or a `hidden` written every frame keeps the page's styles busy for a change nobody sees -> write on a change only, and give a cool-down's ring about eight steps a second (`src/game/ring-steps.ts`, `setPillar`).
+- 2026-12-27: adding fractional seconds to a shared shader uniform cost 16 bytes a frame on Node 22 -> accumulate integer ticks and convert to seconds in the shader. Measure the plugin directly because the siege benchmark only runs its own components (`src/features/astra-face-realism/face.test.ts`).
 
 ## Sound
 
