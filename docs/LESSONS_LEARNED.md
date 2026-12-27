@@ -45,6 +45,8 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a new `VERSION` alone still opened the old page: a plain `fetch` in the worker may be answered from the browser's own copy (GitHub Pages allows it ten minutes), and the new cache then keeps a stale file for good -> bump `VERSION` with each release, and ask for the page and unhashed files with `cache: 'no-cache'` (`public/sw.js`, `tests/sw-cache-refresh.vitest.ts`).
 - 2026-12-26: a ring or a `hidden` written every frame keeps the page's styles busy for a change nobody sees -> write on a change only, and give a cool-down's ring about eight steps a second (`src/game/ring-steps.ts`, `setPillar`).
 - 2026-12-27: adding fractional seconds to a shared shader uniform cost 16 bytes a frame on Node 22 -> accumulate integer ticks and convert to seconds in the shader. Measure the plugin directly because the siege benchmark only runs its own components (`src/features/astra-face-realism/face.test.ts`).
+- 2026-12-27: The graph alone missed repeated arm clearance and leg solves in the skeleton writer -> measure with the player layers mounted and the player position following the matrix, and discard windows where garbage collection shrank the heap (`tests/astra-wave6-alloc-budget-cleanup.vitest.ts`).
+- 2026-12-27: Match braking varied from 4,279 to 7,135 bytes per tick across fresh Node 22 runs. Repeat the budget test with limited CPUs and keep the rotation math on fixed buffers even inside helpers such as `alignHinge` in `motion-legs.ts` (#489).
 
 ## Sound
 
@@ -74,6 +76,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 ## Spending
 
 - 2026-12-26: a double tap on a phone paid twice, for the button was ready again as soon as the first press had paid -> after a payment it takes no press for about 0.45 s (`TWICE` in `src/features/marketplace-stalls/sheet.ts` and `one-player-loop-rewards/page.ts`, `tests/base-loop-onboarding-polish.vitest.ts`).
+- 2026-12-27: the Marketplace's screen was older than the rule above and still paid twice, whichever door it was opened by -> when a rule is made, look for every older screen it holds for (`src/features/ov67-marketplace-shop-ui/counter.ts`).
 
 ## Random numbers
 

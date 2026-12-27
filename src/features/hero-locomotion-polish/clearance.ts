@@ -51,10 +51,16 @@ const ARMS = [
   { arm: BONE.armL, fore: BONE.foreL, hand: BONE.handL, side: 1 },
   { arm: BONE.armR, fore: BONE.foreR, hand: BONE.handR, side: -1 },
 ] as const
-/** along the upper arm; along the forearm; past the wrist toward the knuckles (2 = the fingertips) */
-const UPPER = [0.55, 0.8, 1]
-const LOWER = [0.2, 0.45, 0.7, 1]
-const HAND = [0.6, 1.2, 1.9]
+// Keep the radii with the sample points to avoid boxing them on every clearance pass.
+interface Section {
+  /** Fraction along the segment. On the hand, 1 reaches the knuckles and 2 the fingertips. */
+  at: readonly number[]
+  startRadius: number
+  endRadius: number
+}
+const UPPER: Section = { at: [0.55, 0.8, 1], startRadius: TRUNK.arm, endRadius: TRUNK.elbow }
+const LOWER: Section = { at: [0.2, 0.45, 0.7, 1], startRadius: TRUNK.elbow, endRadius: TRUNK.wrist }
+const HAND: Section = { at: [0.6, 1.2, 1.9], startRadius: TRUNK.hand, endRadius: TRUNK.hand }
 
 const J: Joints = makeJoints()
 const EASED = makePose()
@@ -77,45 +83,47 @@ function joint(o: Float32Array, bone: number): Float32Array {
 /** The way across the chest or the hips at a height: x and z of the figure's left seen from there. */
 const L = new Float32Array(2)
 function across(high: number): void {
-  const at = (l: number, r: number, k: number): number => P[l * 3 + k] - P[r * 3 + k]
-  const x = at(BONE.thighL, BONE.thighR, 0) * (1 - high) + at(BONE.armL, BONE.armR, 0) * high
-  const z = at(BONE.thighL, BONE.thighR, 2) * (1 - high) + at(BONE.armL, BONE.armR, 2) * high
-  const l = Math.hypot(x, z) || 1
+  const x = (P[BONE.thighL * 3] - P[BONE.thighR * 3]) * (1 - high) + (P[BONE.armL * 3] - P[BONE.armR * 3]) * high
+  const z = (P[BONE.thighL * 3 + 2] - P[BONE.thighR * 3 + 2]) * (1 - high) + (P[BONE.armL * 3 + 2] - P[BONE.armR * 3 + 2]) * high
+  const l = Math.sqrt(x * x + z * z) || 1
   L[0] = x / l
   L[1] = z / l
 }
 
-/** How deep a point with that thickness is in the trunk, sideways (m; below 0: that much is between them, at most 1). */
-function depth(rest: RigRest, x: number, y: number, z: number, side: number, thick: number): number {
+/** Measures points of a stretch from `from` toward `to` that turns about `pivot`. */
+function measure(rest: RigRest, pivot: Float32Array, from: Float32Array, to: Float32Array, section: Section, side: number): void {
+  const { at, startRadius, endRadius } = section
   const { leg } = rest
   const hip = BONE.pelvis * 3
-  const up = P[BONE.spine3 * 3 + 1] - P[hip + 1]
-  const u = Math.max(0, (y - P[hip + 1]) / (up || 1))
-  // the trunk's middle at that height: along the back, and straight down under the hips
-  const [a, b, k] = u < 1 ? [BONE.pelvis, BONE.spine3, u] : [BONE.spine3, BONE.neck, Math.min(1, (y - P[BONE.spine3 * 3 + 1]) / Math.max(0.05, P[BONE.neck * 3 + 1] - P[BONE.spine3 * 3 + 1]))]
-  const cx = P[a * 3] + (P[b * 3] - P[a * 3]) * k
-  const cz = P[a * 3 + 2] + (P[b * 3 + 2] - P[a * 3 + 2]) * k
-  across(Math.min(1, u))
-  const dx = x - cx
-  const dz = z - cz
-  const out = (dx * L[0] + dz * L[1]) * side
-  const fore = (dz * L[0] - dx * L[1]) / leg - TRUNK.ahead
-  const w = halfWidth((y - P[hip + 1]) / leg, fore)
-  // (somewhere near its front and back the thickness goes the same way as the width)
-  return w > 0 ? (w + thick * Math.min(1, w / 0.1)) * leg - out : -1
-}
-
-/** Measures points of a stretch from `from` toward `to` that turns about `pivot`. */
-function measure(rest: RigRest, pivot: Float32Array, from: Float32Array, to: Float32Array, at: readonly number[], side: number, thick: number, thicker: number): void {
-  for (const u of at) {
-    for (let k = 0; k < 3; k++) T[k] = from[k] + (to[k] - from[k]) * u
-    const d = depth(rest, T[0], T[1], T[2], side, thick + (thicker - thick) * Math.min(1, u)) + TRUNK.air * rest.leg - thin
+  const chest = BONE.spine3 * 3
+  const neck = BONE.neck * 3
+  const up = P[chest + 1] - P[hip + 1] || 1
+  for (let i = 0; i < at.length; i++) {
+    const t = at[i]
+    for (let k = 0; k < 3; k++) T[k] = from[k] + (to[k] - from[k]) * t
+    // Trunk centre along the back at this height, straight down below the hips.
+    const height = T[1] - P[hip + 1]
+    const u = Math.max(0, height / up)
+    const a = u < 1 ? hip : chest
+    const b = u < 1 ? chest : neck
+    const k = u < 1 ? u : Math.min(1, (T[1] - P[chest + 1]) / Math.max(0.05, P[neck + 1] - P[chest + 1]))
+    const dx = T[0] - (P[a] + (P[b] - P[a]) * k)
+    const dz = T[2] - (P[a + 2] + (P[b + 2] - P[a + 2]) * k)
+    across(Math.min(1, u))
+    const out = (dx * L[0] + dz * L[1]) * side
+    const fore = (dz * L[0] - dx * L[1]) / leg - TRUNK.ahead
+    const w = halfWidth(height / leg, fore)
+    const radius = startRadius + (endRadius - startRadius) * Math.min(1, t)
+    const depth = w > 0 ? (w + radius * Math.min(1, w / 0.1)) * leg - out : -1
+    const d = depth + TRUNK.air * leg - thin
     if (d <= 0) continue
     need.far = Math.max(need.far, d)
     // (only what lies square to "outward" turns outward)
-    const o = ((T[0] - pivot[0]) * L[0] + (T[2] - pivot[2]) * L[1]) * side
-    const r = Math.hypot(T[0] - pivot[0], T[1] - pivot[1], T[2] - pivot[2])
-    const arm = Math.sqrt(Math.max(0, r * r - o * o))
+    const x = T[0] - pivot[0]
+    const y = T[1] - pivot[1]
+    const z = T[2] - pivot[2]
+    const o = (x * L[0] + z * L[1]) * side
+    const arm = Math.sqrt(Math.max(0, x * x + y * y + z * z - o * o))
     need.angle = Math.max(need.angle, d / Math.max(arm, 0.07 * rest.leg))
   }
 }
@@ -131,12 +139,23 @@ function outward(p: Pose, bone: number, from: Float32Array, to: Float32Array, si
   let x = dy * oz
   let y = dz * ox - dx * oz
   let z = -dy * ox
-  const l = Math.hypot(x, y, z)
+  const l = Math.sqrt(x * x + y * y + z * z)
   if (l < 1e-4) return
   x /= l
   y /= l
   z /= l
   turnBone(p, bone, x, y, z, angle)
+}
+
+// Only this arm changed since the previous joint measurement. The other
+// side is already eased, and still contributes to the width of the chest.
+function refreshArm(p: Pose, rest: RigRest, loose: number, i: number): void {
+  // Each arm occupies a contiguous run from clavicle through hand.
+  const first = (i === 0 ? BONE.clavL : BONE.clavR) * 4
+  const end = (ARMS[i].hand + 1) * 4
+  for (let k = first; k < end; k++) EASED.rot[k] = p.rot[k]
+  easeArms(EASED.rot, rest, loose, i)
+  placeJoints(J, EASED, rest, FINGER_START)
 }
 
 /** The arms of one body: how far out they are held now. */
@@ -163,13 +182,11 @@ export class Clearance {
     }
     thin = ((1 - Math.min(1, k)) * 0.18 - Math.min(1, swing) * TRUNK.swing) * rest.leg
     let changed = false
-    const show = (): void => {
-      copyPose(EASED, p)
-      easeArms(EASED.rot, rest, loose)
-      placeJoints(J, EASED, rest, FINGER_START)
-    }
-    show()
-    ARMS.forEach(({ arm, fore, hand, side }, i) => {
+    copyPose(EASED, p)
+    easeArms(EASED.rot, rest, loose)
+    placeJoints(J, EASED, rest, FINGER_START)
+    arms: for (let i = 0; i < ARMS.length; i++) {
+      const { arm, fore, hand, side } = ARMS[i]
       // first where it was held, a little further back
       for (let part = 0; part < 2; part++) {
         const h = i * 2 + part
@@ -179,19 +196,19 @@ export class Clearance {
         across(1)
         outward(p, bone, joint(A, bone), joint(B, part ? hand : fore), side, held[h])
         changed = true
-        show()
+        refreshArm(p, rest, loose, i)
       }
       for (let n = 0; n < PUSH.rounds; n++) {
         const s = joint(A, arm)
         const e = joint(B, fore)
         need.far = need.angle = 0
-        measure(rest, s, s, e, UPPER, side, TRUNK.arm, TRUNK.elbow)
+        measure(rest, s, s, e, UPPER, side)
         const upper = need.angle
         const far = need.far
         below(rest, fore, hand, side, joint(A, arm))
         const whole = need.angle
         if (Math.max(far, need.far) <= PUSH.done * rest.leg) {
-          if (n === 0) return
+          if (n === 0) continue arms
           break
         }
         const a = Math.min(Math.max(upper, whole * PUSH.share), PUSH.most[0] - held[i * 2])
@@ -199,7 +216,7 @@ export class Clearance {
           across(1)
           outward(p, arm, joint(A, arm), joint(B, fore), side, a)
           held[i * 2] += a
-          show()
+          refreshArm(p, rest, loose, i)
         }
         below(rest, fore, hand, side, joint(A, fore))
         const b = Math.min(need.angle, PUSH.most[1] - held[i * 2 + 1])
@@ -207,12 +224,12 @@ export class Clearance {
           across(1)
           outward(p, fore, joint(A, fore), joint(B, hand), side, b)
           held[i * 2 + 1] += b
-          show()
+          refreshArm(p, rest, loose, i)
         }
         changed = true
       }
       this.left = Math.max(this.left, deepest(rest, i as 0 | 1))
-    })
+    }
     return changed
   }
 }
@@ -228,7 +245,9 @@ function knuckles(rest: RigRest, hand: number): Float32Array {
   const o = rest.offset
   const q = J.turn
   const i = hand * 4
-  const [x, y, z] = [o[m * 3], o[m * 3 + 1], o[m * 3 + 2]]
+  const x = o[m * 3]
+  const y = o[m * 3 + 1]
+  const z = o[m * 3 + 2]
   const tx = 2 * (q[i + 1] * z - q[i + 2] * y)
   const ty = 2 * (q[i + 2] * x - q[i] * z)
   const tz = 2 * (q[i] * y - q[i + 1] * x)
@@ -241,8 +260,8 @@ function knuckles(rest: RigRest, hand: number): Float32Array {
 /** Forearm and hand, about `pivot`. */
 function below(rest: RigRest, fore: number, hand: number, side: number, pivot: Float32Array): void {
   need.far = need.angle = 0
-  measure(rest, pivot, joint(E, fore), joint(W, hand), LOWER, side, TRUNK.elbow, TRUNK.wrist)
-  measure(rest, pivot, W, knuckles(rest, hand), HAND, side, TRUNK.hand, TRUNK.hand)
+  measure(rest, pivot, joint(E, fore), joint(W, hand), LOWER, side)
+  measure(rest, pivot, W, knuckles(rest, hand), HAND, side)
 }
 
 /** How deep an arm (0 = left, 1 = right) of a pose as it is shown is in the trunk (m; 0 = clear), for checks. */
@@ -260,7 +279,7 @@ function deepest(rest: RigRest, i: 0 | 1): number {
   below(rest, fore, hand, side, A)
   const { far } = need
   need.far = 0
-  measure(rest, A, A, joint(E, fore), UPPER, side, TRUNK.arm, TRUNK.elbow)
+  measure(rest, A, A, joint(E, fore), UPPER, side)
   thin = was
   return Math.max(far, need.far)
 }
