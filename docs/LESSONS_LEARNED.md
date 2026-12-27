@@ -27,6 +27,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: the touch was only taken in if its pointer had come first; told the other way round, a cancelled pointer left nobody walking -> whichever event comes first makes the finger and the other joins it, ids are never compared with 0, and a `lostpointercapture` that bubbles up from a child is no release; test both orders (`src/bases/walker/controls.test.ts`, `ORDER=touch` in `tools/shots/base-touch.cjs`).
 - 2026-12-26: a feature that puts its own `<style>` in the page comes after `src/style.css`, so at equal weight it takes only the properties it names: the base menu's chosen tab kept dark letters on its dark background -> outweigh it (`body ...`) and set letters and background in one rule (`tests/phone-play-audit.vitest.ts`).
 - 2026-12-26: `white-space: nowrap` on a line whose words come from elsewhere ran the siege announcer off an upright phone and under the status card sideways -> let such a line wrap, and check its box at both phone sizes with the longest sentence (`tests/phone-play-audit.vitest.ts`).
+- 2026-12-26: a phone's walkable base has no shadow map (its Low), so a fix to the sun's shadow map never shows there and everything went on floating -> its shadows are `src/features/base-sun-grounding`; look at both when a shadow is wrong.
 
 ## Speed
 
@@ -40,7 +41,9 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: one instanced mesh over a whole field is never out of view, for the camera or the sun -> `splitInstances` (`instance-cells.ts`).
 - 2026-12-25: two profiles taken minutes apart differed by half on the same build -> run the old and the new build side by side (`tools/shots/phone-profile.cjs`, `ROOT`), and trust counts before milliseconds.
 - 2026-12-26: a per-frame path passed on Node 24 and broke the 6,000 bytes a tick limit on Node 22, which CI runs: `Math.hypot`, `**`, array destructuring, closures, small lists, `addUpdateRange` and even a call to a shared quaternion helper leave garbage there -> `Math.sqrt` of written-out squares, hot quaternion and vector maths inline, results into fixed arrays, one reused range object; measure on Node 22 (`aim` in `src/game/motion-gait.ts`, `tests/trial2-all-modes-locomotion.vitest.ts`, `combat-vfx-polish.test.ts`).
+- 2026-12-26: a shadow switched off by setting the city sun's `shadow.intensity` or `needsUpdate` once was back a frame later, for the night lighting writes both every frame -> hold the values while the switch is off (`holdShadow` in `src/features/graphics-audio-settings/shadows.ts`), and check the picture, not the flag.
 - 2026-12-26: a new `VERSION` alone still opened the old page: a plain `fetch` in the worker may be answered from the browser's own copy (GitHub Pages allows it ten minutes), and the new cache then keeps a stale file for good -> bump `VERSION` with each release, and ask for the page and unhashed files with `cache: 'no-cache'` (`public/sw.js`, `tests/sw-cache-refresh.vitest.ts`).
+- 2026-12-26: a ring or a `hidden` written every frame keeps the page's styles busy for a change nobody sees -> write on a change only, and give a cool-down's ring about eight steps a second (`src/game/ring-steps.ts`, `setPillar`).
 
 ## Sound
 
@@ -48,6 +51,8 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a feature with an `AudioContext` of its own misses the game's limiter, mute and sliders, and is one more thing for iOS to put to sleep -> use the game's (`audio.getContext()`, `getMixer()`), ahead of its one limiter (`src/features/soundscape-wardrums/engine.ts`).
 
 ## Bodies in motion
+- 2026-12-26: #440 and #441 made the strides quicker and shorter at the same speed (Base jog 2.47 to 2.10 m, sprint 3.35 to 2.57 m), and the hero seemed to run in place though every test passed -> measure ground a stride, and look at the side view beside the last good build (`tools/shots/loco-stride.cjs`, `tests/loco-ground-per-stride.vitest.ts`).
+- 2026-12-26: a foot found to stand by its height alone takes in a swinging one that skims the floor, and its slide reads ten times too high -> it also has to go ahead slower than the body (`gauge` in `tools/shots/loco-stride.cjs`).
 - 2026-12-26: Faster turnover can release a Base boot early. Set cadence before calculating reach and check world-space toe travel through release as well as during locked contact.
 - 2026-12-26: Opposite arm and knee motion can leave both hands ahead of the chest. Check each wrist on both sides of its shoulder over a stride, and compare jog and sprint cadence after the player layers run.
 - 2026-12-25: Compare the final Base skeleton with Trial 2 across a full stride. Keep wall charging on its hook and let the graph alone pose a moving hero.
@@ -60,6 +65,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-25: bots tuned for a crowd (every blow checks you, each attack on a timer of its own) stunned a lone player for a third to half of a Duel, and it read as "my moves do no damage" -> one on one the foe takes turns and the player's stun is short, never adds up and is followed by immunity (`src/game/duel-pace.ts`); measure stunned time and first hit over whole rounds.
 - 2026-12-25: a round that only moved fighters back to their marks kept their speed, height, shots and the old camera -> put a fighter back with everything it carries (`putOnMark`, `clearRound`) and cut the camera there.
 - 2026-12-26: Timothy has had the loading picture (`./art/loading-battle-realistic.jpg` in `index.html`) and Trial 2's walk, jog and sprint (`src/game/motion-gait.ts`, `motion-graph.ts`) put back after later passes replaced them (#393, #426, #428) -> settled: build beside them, never revert or retune them in passing (`src/game/load-plan.test.ts`, `tests/trial2-all-modes-locomotion.vitest.ts`).
+- 2026-12-26: jog and sprint were given a quicker cadence to make unrealism less noticeable; planted feet held and every test passed, but Base's sprint fell from 3.35 m of ground a stride to 3.02 (#440) and 2.57 (#441) at the same 5.15 m/s and looked like running in place -> never hide unrealism with turnover; compare ground per stride and side-view strips with the last approved build (`b00c9e1d`), for tests bound to the new gait pass whatever it looks like (`AGENTS.md`, "Locomotion"; `src/features/astra-hero-motion-v7/amplitude.test.ts` prints the stride).
 
 ## Spending
 
@@ -92,3 +98,4 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a soft card turned to the camera that reaches under the ground is cut off by it in a straight line, where it is thickest (the low mist lay across every field and yard as a brighter band) -> fade it by its height over the ground, as `eb-plume` and `eb-mist` do, and look at a still camera for ten seconds.
 - 2026-12-26: the walkable base opened in the same frame in which something else let go of it could not be built ("Maximum call stack size exceeded"): the features' listeners on `Scene.onBeforeRender` are untangled only in a frame outside -> leave one whole frame between closing a page over the city and opening the city (`stage5.ts` `home`).
 - 2026-12-26: the lab hooks change what they look at: `combatInfo()` turns Combat Depth on, and the pips and Surge button it brings look like faults of the HUD -> read `snapshot()` in an audit, and start a mode afresh before judging its page.
+- 2026-12-26: a rematch goes from `ended` straight to `play`, without a walk-up, and a raid's never leaves `city`: a line that waited for `intro` or another mode still named the last fight's relic on the next end card -> begin anew with each new match or raid object (`joinSieges`, `cityRaid()`), not with a phase.

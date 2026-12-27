@@ -303,7 +303,7 @@ test('the city\'s walker finds it, stands to it in a bout, and forgets it afterw
   assert.ok(city.dummy && city.dummy.group.parent === stage)
   // it is solid
   walker.setColliders([])
-  run(3, { ...noInput(), moveY: 1 })
+  run(3, { ...noInput(), moveY: 1, sprint: true })
   const far = Math.hypot(walker.state.x - SPOT.x, walker.state.z - SPOT.z)
   assert.ok(far > FOOT && far < 1.6, `stopped at ${far}`)
   // it is offered, with the city's own prompts still there

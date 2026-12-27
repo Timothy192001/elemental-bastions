@@ -88,7 +88,7 @@ export class Boot {
 /** A step at `speed` m/s over the ground of the city; null when the feet only shuffle. */
 export function stepAt(speed: number, surface: CitySurface, out: Step = { pace: 'walk', hard: 0, loud: 0 }): Step | null {
   if (!(speed > WEIGHT.boot.moving)) return null
-  out.pace = paceFor(speed, WALKER.speed)
+  out.pace = paceFor(speed, WALKER.run)
   out.hard = Math.min(1, speed / (WALKER.speed * WALKER.sprint))
   out.loud = FOOT.step[out.pace] * WEIGHT.step[surface]
   return out

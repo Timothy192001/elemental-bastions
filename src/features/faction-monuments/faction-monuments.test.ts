@@ -337,7 +337,7 @@ test('in the city: solid, one tap, and the walker is its own again after', () =>
   c.poses(hero, 0.016)
   assert.equal(scene.children.filter((o) => o.name === 'faction-monument-tide').length, 1)
   // straight at it: the steps stop the walker, in reach
-  const ahead = { ...noInput(), moveY: 1 }
+  const ahead = { ...noInput(), moveY: 1, sprint: true }
   const go = (): void => { for (let i = 0; i < 300; i++) walker.update(1 / 60, ahead) }
   go()
   assert.ok(Math.hypot(walker.state.x - SPOT.x, walker.state.z - SPOT.z) > REACH * 0.92, 'not through it')

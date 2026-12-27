@@ -45,7 +45,7 @@ page.document = { pointerLockElement: null, exitPointerLock() {}, createElement:
 page.Element = page.HTMLElement = FakeElement
 page.HTMLCanvasElement = FakeCanvas
 
-const { BaseWalker, WalkerControls } = await import('./index.ts')
+const { BaseWalker, HANDS, WalkerControls } = await import('./index.ts')
 
 interface Spot { id: number; x: number; y: number; on?: FakeElement }
 
@@ -333,7 +333,15 @@ for (const first of ['touch', 'pointer'] as const) {
   const h = hands()
   const key = (type: string, code: string): void => void win.dispatchEvent(Object.assign(new Event(type), { code }))
   key('keydown', 'KeyW')
-  assert.ok(h.went() > 2, 'W walks')
+  const strolled = h.went()
+  assert.ok(strolled > 1.2 && strolled < 1.7, `W alone is a relaxed walk: ${strolled} m in a second`)
+  key('keydown', 'ShiftLeft')
+  h.play(1.2)
+  const ran = h.went()
+  assert.ok(ran > 5 && ran < 5.2, `with Shift held it sprints: ${ran} m in a second`)
+  key('keyup', 'ShiftLeft')
+  h.play(1.2)
+  assert.ok(h.went() < 1.7, 'and walks again as Shift is let go')
   key('keyup', 'KeyW')
   h.play(1)
   const { yaw } = h.walker.orbit
@@ -346,6 +354,34 @@ for (const first of ['touch', 'pointer'] as const) {
   h.pointer('pointermove', 1, 400, 200, 'mouse')
   h.play(0.2)
   assert.equal(h.walker.orbit.yaw, seen, 'and no longer once it is let go')
+}
+
+// ---- thumb and controller: a full push walks, only the rim sprints ----
+{
+  const h = hands()
+  h.touch('touchstart', { id: 1, x: 150, y: 300 })
+  h.touch('touchmove', { id: 1, x: 150, y: 300 - 0.94 * HANDS.stick })
+  h.play(0.5)
+  const strolled = h.went()
+  assert.ok(strolled > 1.5 && strolled < 1.7, `a thumb pushed all but to the rim: ${strolled} m in a second`)
+  h.touch('touchmove', { id: 1, x: 150, y: 300 - HANDS.stick })
+  h.play(1.2)
+  assert.ok(h.went() > 5, 'at the rim it sprints')
+  h.touch('touchend', { id: 1, x: 150, y: 240 })
+  h.play(1)
+  const pad = { connected: true, mapping: 'standard', axes: [0, -0.95, 0, 0], buttons: [] as unknown[] }
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { getGamepads: () => [pad] } })
+  try {
+    h.play(0.5)
+    const pushed = h.went()
+    assert.ok(pushed > 1.5 && pushed < 1.7, `a controller's stick all but at the rim: ${pushed} m in a second`)
+    pad.axes[1] = -1
+    h.play(1.2)
+    assert.ok(h.went() > 5, 'and at the rim')
+  } finally {
+    if (was) Object.defineProperty(globalThis, 'navigator', was)
+  }
 }
 
 console.log('ok')

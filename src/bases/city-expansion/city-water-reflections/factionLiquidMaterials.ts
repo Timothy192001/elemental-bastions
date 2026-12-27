@@ -1,6 +1,6 @@
 // The liquids' materials: made when first asked for, shared by every surface of the same liquid, moved by one clock.
 import * as THREE from 'three'
-import { CLOCK, KNOBS, LIQUIDS, layerShift, type LiquidId, type LiquidLook, type LiquidQuality } from './liquids.ts'
+import { CLOCK, KNOBS, LIQUIDS, type LiquidId, type LiquidLook, type LiquidQuality } from './liquids.ts'
 import { liquidNoiseTexture } from './liquidNoise.ts'
 import { knobUniform, patchLiquid } from './liquidShaders.ts'
 
@@ -60,6 +60,8 @@ export function makeLiquidMaterial(
 export class LiquidMaterials {
   readonly quality: LiquidQuality
   private readonly made = new Map<LiquidId, Made>()
+  /** the same, to walk through every frame */
+  private readonly list: Made[] = []
   private readonly time = { value: 0 }
   private readonly noise: { value: THREE.DataTexture }
   private clock = 0
@@ -75,6 +77,7 @@ export class LiquidMaterials {
       const look = LIQUIDS[id]
       if (!look) throw new Error(`No liquid ${String(id)}`)
       this.made.set(id, (m = makeLiquidMaterial(look, this.quality, { time: this.time, noise: this.noise })))
+      this.list.push(m)
       this.move(m)
     }
     return m.material
@@ -84,18 +87,39 @@ export class LiquidMaterials {
   update(dt: number): void {
     this.clock += Math.max(0, dt)
     this.time.value = this.clock % CLOCK
-    for (const m of this.made.values()) this.move(m)
+    for (const m of this.list) this.move(m)
   }
 
   private move(m: Made): void {
-    const [a, b, c, d] = ([0, 1, 2, 3] as const).map((i) => layerShift(m.look, i, this.clock))
-    m.shiftA.set(a[0], a[1], b[0], b[1])
-    m.shiftB.set(c[0], c[1], d[0], d[1])
+    // `layerShift` for all four layers, written out: this runs every frame, and its little arrays were 2 KB of garbage
+    const { drift, scale } = m.look
+    const t = this.clock
+    const { shiftA: a, shiftB: b } = m
+    const k0 = scale[0] * t
+    const k1 = scale[1] * t
+    const k2 = scale[2] * t
+    a.x = drift[0][0] * k0
+    a.y = drift[0][1] * k0
+    a.z = drift[1][0] * k1
+    a.w = drift[1][1] * k1
+    b.x = drift[2][0] * k2
+    b.y = drift[2][1] * k2
+    b.z = drift[3][0] * k2
+    b.w = drift[3][1] * k2
+    a.x -= Math.floor(a.x)
+    a.y -= Math.floor(a.y)
+    a.z -= Math.floor(a.z)
+    a.w -= Math.floor(a.w)
+    b.x -= Math.floor(b.x)
+    b.y -= Math.floor(b.y)
+    b.z -= Math.floor(b.z)
+    b.w -= Math.floor(b.w)
   }
 
   dispose(): void {
     for (const m of this.made.values()) m.material.dispose()
     this.made.clear()
+    this.list.length = 0
     this.noise.value.dispose()
   }
 }

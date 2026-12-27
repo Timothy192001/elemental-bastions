@@ -60,7 +60,7 @@ for (const faction of FACTION_IDS) for (let seed = 1; seed <= 6; seed++) {
 
   /** Walks straight to a spot, pressing the button all the way. */
   const walkTo = (x: number, z: number, near: number): void => {
-    for (let i = 0; i < 1500 && Math.hypot(x - w.state.x, z - w.state.z) > near; i++) {
+    for (let i = 0; i < 4000 && Math.hypot(x - w.state.x, z - w.state.z) > near; i++) {
       const to = Math.atan2(x - w.state.x, z - w.state.z) - w.orbit.yaw
       w.update(1 / 60, { ...noInput(), moveX: -Math.sin(to) * 0.7, moveY: Math.cos(to) * 0.7, interact: true })
     }
@@ -86,7 +86,7 @@ for (const faction of FACTION_IDS) for (let seed = 1; seed <= 6; seed++) {
   w.update(1 / 60, { ...noInput(), interact: true })
   assert.ok(home > 0, `${what}: the gate goes home`)
   w.orbit.yaw = 0
-  for (let i = 0; i < 180; i++) w.update(1 / 60, { ...noInput(), moveY: 1 })
+  for (let i = 0; i < 180; i++) w.update(1 / 60, { ...noInput(), moveY: 1, sprint: true })
   assert.ok(w.state.z < LAYOUT.halfDepth, `${what}: not out through the gate`)
 }
 

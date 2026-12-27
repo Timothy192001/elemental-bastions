@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {
-  BASE_ZONES, BaseWalker, type BaseCollider, INTERACT, ORBIT, WALKER, type WalkerInput, buildShapes, fillLocomotion, inside, keyStick,
+  BASE_ZONES, BaseWalker, type BaseCollider, HANDS, INTERACT, ORBIT, WALKER, type WalkerInput, buildShapes, fillLocomotion, inside, keyStick,
   makeWalkerState, moveCircle, nearestInteraction, noInput, pushOut, slideAlong, stickToWorld, stepWalker, thumbStick, touching, zonePoint,
 } from './index.ts'
 
@@ -30,12 +30,38 @@ const base = (colliders: BaseCollider[], spawn = { x: 0, z: 0, yaw: 0 }): BaseWa
 
   const w = base([])
   play(w, push(0, 1), 1)
-  near(w.state.speed, WALKER.speed, 0.05, 'full speed')
-  assert.ok(w.state.z > 3 && Math.abs(w.state.x) < 1e-6)
+  near(w.state.speed, WALKER.speed, 0.02, 'a full stick')
+  assert.ok(WALKER.speed >= 1.5 && WALKER.speed <= 1.7, 'is a relaxed walk')
+  assert.ok(w.state.z > 1.3 && Math.abs(w.state.x) < 1e-6)
   play(w, push(0, 0.4), 1)
-  near(w.state.speed, WALKER.speed * 0.4, 0.05, 'a small push walks')
+  near(w.state.speed, WALKER.speed * 0.4, 0.02, 'a small push walks slower')
+  // a sprint grows out of the walk and falls back to it: no jump in the speed either way, at any frame rate
+  const top = WALKER.speed * WALKER.sprint
+  near(top, 5.148, 1e-9, 'the sprint is what it was')
+  play(w, push(0, 1), 1)
+  for (const dt of [1 / 60, 1 / 30]) {
+    let was = w.state.speed
+    let t = 0
+    let there = 0
+    play(w, push(0, 1, { sprint: true }), 1.5, dt, () => {
+      t += dt
+      assert.ok(w.state.speed >= was - 1e-6 && w.state.speed - was <= WALKER.hurry * dt * 1.6, `up to a sprint: ${was} to ${w.state.speed}`)
+      was = w.state.speed
+      if (!there && was > top - 0.05) there = t
+    })
+    near(was, top, 0.02, 'sprint')
+    assert.ok(there > 0.6 && there < 1.1, `a sprint takes a moment: ${there} s`)
+    play(w, push(0, 1), 1.2, dt, () => {
+      assert.ok(w.state.speed <= was + 1e-6 && was - w.state.speed <= WALKER.ease * dt * 1.6, `back to a walk: ${was} to ${w.state.speed}`)
+      was = w.state.speed
+    })
+    near(was, WALKER.speed, 0.02, 'a walk again')
+  }
+  // Shift alone asks for nothing, and does not store a sprint up for the next step
+  play(w, push(0, 0, { sprint: true }), 1.5)
+  near(w.state.speed, 0, 1e-6, 'Shift without a way to go')
+  play(w, push(0, 1), 0.3, 1 / 60, () => assert.ok(w.state.speed <= WALKER.speed + 1e-6, 'sets off at a walk'))
   play(w, push(0, 1, { sprint: true }), 1)
-  near(w.state.speed, WALKER.speed * WALKER.sprint, 0.05, 'sprint')
   play(w, noInput(), 0.6)
   assert.equal(w.state.speed, 0)
   // turns to where it goes, and says which way it turned (+ = right)
@@ -65,32 +91,32 @@ function box(minX: number, minZ: number, maxX: number, maxZ: number, height?: nu
 {
   // straight at a wall: stands before it, and stands still (no walking on the spot)
   const w = base([box(-5, 3, 5, 4)])
-  play(w, push(0, 1), 2)
+  play(w, push(0, 1), 3)
   near(w.state.z, 3 - R, 0.003, 'before the wall')
   near(w.state.speed, 0, 0.02, 'standing')
 
   // slantwise: slides along it at its share of the speed, never into it, never stuttering
   const s = base([box(-50, 3, 50, 4)])
-  play(s, push(0, 1), 1.5)
+  play(s, push(0, 1), 2.5)
   play(s, push(0.6, 0.8), 0.6)
   play(s, push(0.6, 0.8), 1, 1 / 60, () => {
-    near(s.state.speed, WALKER.speed * 0.6, 0.1, 'slides')
+    near(s.state.speed, WALKER.speed * 0.6, 0.05, 'slides')
     near(s.state.z, 3 - R, 0.003, 'keeps to the wall')
   })
-  assert.ok(s.state.x < -2)
+  assert.ok(s.state.x < -1.3)
 
   // houses side by side are one smooth wall
   const row = base(Array.from({ length: 12 }, (_, i) => box(-2 * i - 2, 3, -2 * i, 4)), { x: -1, z: 2, yaw: 0 })
   play(row, push(0.6, 0.8), 0.8)
-  play(row, push(0.6, 0.8), 3, 1 / 60, () => near(row.state.speed, WALKER.speed * 0.6, 0.1, 'no catching on seams'))
+  play(row, push(0.6, 0.8), 6, 1 / 60, () => near(row.state.speed, WALKER.speed * 0.6, 0.05, 'no catching on seams'))
 
   // an inner corner stops it dead, and lets it out again
   const c = base([box(-5, 3, 5, 4), box(-3, -5, -2, 5)])
-  play(c, push(0.7, 0.7), 2)
+  play(c, push(0.7, 0.7), 4)
   near(c.state.x, -2 + R, 0.003, 'corner x')
   near(c.state.z, 3 - R, 0.003, 'corner z')
   near(c.state.speed, 0, 0.02, 'corner')
-  play(c, push(-0.7, -0.7), 0.5)
+  play(c, push(-0.7, -0.7), 1)
   assert.ok(c.state.x > -1 && c.state.z < 2)
 }
 {
@@ -98,7 +124,7 @@ function box(minX: number, minZ: number, maxX: number, maxZ: number, height?: nu
   const tri: [number, number][] = [[-4, 2], [4, 6], [-4, 6]]
   for (const points of [tri, [...tri].reverse()]) {
     const w = base([{ kind: 'poly', points }])
-    play(w, push(0, 1), 2, 1 / 60, () => {
+    play(w, push(0, 1), 5, 1 / 60, () => {
       const off = (2 * w.state.z - w.state.x - 8) / Math.sqrt(5)
       assert.ok(off <= -R + 0.003, `in the slope: ${off}`)
     })
@@ -208,7 +234,7 @@ function box(minX: number, minZ: number, maxX: number, maxZ: number, height?: nu
   // nothing near: a press and a tap do nothing, and are not kept for later
   w.update(1 / 60, push(0, 0, { interact: true }))
   assert.equal(w.tap(), false)
-  play(w, push(0, 1), 1)
+  play(w, push(0, 1), 2)
   assert.equal(w.prompt?.zoneId, 'blacksmith')
   assert.deepEqual(went, [])
   // one press, one visit; a tap the same
@@ -217,7 +243,7 @@ function box(minX: number, minZ: number, maxX: number, maxZ: number, height?: nu
   assert.deepEqual(went, ['blacksmith'])
   assert.equal(w.tap(), true)
   assert.deepEqual(went, ['blacksmith', 'blacksmith'])
-  play(w, push(0, 1), 2.6)
+  play(w, push(0, 1), 6.5)
   w.tap()
   assert.deepEqual(went, ['blacksmith', 'blacksmith', 'army'])
   assert.deepEqual(shown, ['Blacksmith', null, 'Train Army'])
@@ -233,6 +259,11 @@ function box(minX: number, minZ: number, maxX: number, maxZ: number, height?: nu
   const up = thumbStick(0, -200)
   assert.ok(up.y === 1 && up.sprint)
   assert.ok(!thumbStick(30, 0).sprint)
+  // a full push short of the rim is a full walk; the last bit of it is a sprint
+  const most = thumbStick(0, -0.96 * HANDS.stick)
+  near(most.y, 1, 1e-9, 'a full push')
+  assert.ok(!most.sprint, 'a full push walks')
+  assert.ok(thumbStick(0, -0.975 * HANDS.stick).sprint, 'the rim sprints')
 
   const w = makeWalkerState(0, 0, 1)
   w.speed = 3

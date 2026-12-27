@@ -46,7 +46,8 @@ export class RampartWalker {
     const s = this.state
     turnOrbit(this.orbit, input.lookX, input.lookY, input.wheel, time)
     const [wx, wz] = stickToWorld(input.moveX, input.moveY, this.orbit.yaw)
-    const v = WALKER.speed * (input.sprint ? WALKER.sprint : 1)
+    // (a fight: the match's run, not the walk about the base)
+    const v = input.sprint ? WALKER.speed * WALKER.sprint : WALKER.run
     const n = Math.ceil(time / WALKER.step - 1e-6)
     const yaw = s.yaw
     let way = 0
@@ -71,7 +72,7 @@ export class RampartWalker {
       const dx = spot.x - s.x
       const dz = spot.z - s.z
       const d = Math.hypot(dx, dz)
-      const v = d < 0.03 ? 0 : Math.min(WALKER.speed, d * 7) / d
+      const v = d < 0.03 ? 0 : Math.min(WALKER.run, d * 7) / d
       this.face = spot.yaw
       this.tick(dx * v, dz * v, false, time / n)
     }

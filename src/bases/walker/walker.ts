@@ -10,12 +10,21 @@ import { type BaseCollider, type Contact, type Shape, buildShapes, moveCircle, p
 import { type InteractionEvents, type InteractionPoint, Interactions } from './interact.ts'
 import { type CameraSpot, type Orbit, fitOrbit, makeOrbit, orbitSpot, turnOrbit } from './orbit.ts'
 
+const WALK = 1.6
+const RUN = 3.9
+
 export const WALKER = {
-  /** the walker's own size, and how fast it goes with the stick all the way over: the
-   *  fighters' clips jog up to 4 m/s and sprint from there (m, m/s) */
+  /** the walker's own size (m) */
   radius: 0.4,
-  speed: 3.9,
-  sprint: MOVE_FEEL.sprint,
+  /** with the stick all the way over: somebody at home, walking at their ease (m/s) */
+  speed: WALK,
+  /** how many times as fast a sprint is; only asked for on purpose (Shift, or the stick at its rim) */
+  sprint: (RUN * MOVE_FEEL.sprint) / WALK,
+  /** a fighter's run (m/s): the pace on the walls in Defend, and what a footstep's weight is measured by */
+  run: RUN,
+  /** how fast the pace asked for grows from the walk to the sprint, and falls back (m/s each second) */
+  hurry: 4.5,
+  ease: 6,
   /** the longest step of the rules, and the longest frame they make up for (s) */
   step: 1 / 60,
   frameMost: 0.1,
@@ -47,11 +56,13 @@ export interface WalkerState {
   turnRate: number
   /** m/s really covered over the ground: walking at a wall is standing */
   speed: number
+  /** m/s a full stick asks for now: between the walk and the sprint while one grows out of the other */
+  pace: number
   mv: MoveState
 }
 
 export function makeWalkerState(x = 0, z = 0, yaw = 0): WalkerState {
-  return { x, z, yaw, turnRate: 0, speed: 0, mv: makeMoveState() }
+  return { x, z, yaw, turnRate: 0, speed: 0, pace: WALKER.speed, mv: makeMoveState() }
 }
 
 /** The stick as a wish over the ground, seen from the camera (length kept, at most 1). */
@@ -87,17 +98,26 @@ function tick(w: WalkerState, shapes: readonly Shape[], wantX: number, wantZ: nu
 
 /** One frame of walking, seen from `camYaw`. */
 export function stepWalker(w: WalkerState, input: WalkerInput, camYaw: number, shapes: readonly Shape[], dt: number): void {
+  // (a sprint is worked up to from the walk, never carried over from before a stop)
+  const goal = input.sprint && (input.moveX !== 0 || input.moveY !== 0) ? WALKER.speed * WALKER.sprint : WALKER.speed
+  walkAt(w, input, camYaw, shapes, goal, dt, WALKER.hurry, WALKER.ease)
+}
+
+/** The same at a pace of `goal` m/s for a full stick, reached by `hurry` and `ease` m/s each second (left out: at once). */
+export function walkAt(
+  w: WalkerState, input: WalkerInput, camYaw: number, shapes: readonly Shape[], goal: number, dt: number, hurry = Infinity, ease = Infinity,
+): void {
   const time = Math.min(WALKER.frameMost, dt)
   if (!(time > 0)) return
   const [wx, wz] = stickToWorld(input.moveX, input.moveY, camYaw)
-  const v = WALKER.speed * (input.sprint ? WALKER.sprint : 1)
   const n = Math.ceil(time / WALKER.step - 1e-6)
   const yaw = w.yaw
   let way = 0
   for (let i = 0; i < n; i++) {
     const x = w.x
     const z = w.z
-    tick(w, shapes, wx * v, wz * v, time / n)
+    w.pace = w.pace < goal ? Math.min(goal, w.pace + (hurry * time) / n) : Math.max(goal, w.pace - (ease * time) / n)
+    tick(w, shapes, wx * w.pace, wz * w.pace, time / n)
     way += Math.hypot(w.x - x, w.z - z)
   }
   w.speed = way / time

@@ -1,5 +1,5 @@
 // How the hero walks in the walkable city (npm run dev first): trunk, arms and soles, measured on the drawn body over
-// standing, walking (a gentle stick, 1.2 m/s), running (W), sprinting and stopping. PASS / FAIL.
+// standing, walking (a gentle stick, 1.2 m/s), jogging (Shift and part of the stick, 3.9 m/s), sprinting and stopping. PASS / FAIL.
 // (the arms are walk.ts's: elbows about 70-85 degrees at a jog, 85-95 at a sprint)
 // env: PORT (47321), FACTIONS (stone,tide,flame,gale), OUT=<folder> (side views), RAW=1 (every sample)
 const { chromium } = require('playwright')
@@ -93,11 +93,12 @@ const r1 = (x) => Math.round(x * 10) / 10
       if (name !== 'idle' && name !== 'stop') is('arms against the legs', o.cross > 0.7, o.cross)
     }
     check('idle', await run('idle', [], 9, 1, [0, 17, Math.PI]), [-1, 2], 3, [14, 36], [-12, 8])
-    await page.evaluate(() => { window.__stick = 0.48 })
+    await page.evaluate(() => { window.__stick = 0.77 })
     check('walk', await run('walk', [], 5, 1.5, SPOT), [1, 4], 5, [22, 52], [-40, 22])
+    await page.evaluate(() => { window.__stick = 0.778 })
+    check('run', await run('run', ['ShiftLeft'], 4, 1.5, SPOT), [2, 6], 7, [68, 87], [-56, 26])
     await page.evaluate(() => { window.__stick = 0 })
-    check('run', await run('run', ['KeyW'], 4, 1.2, SPOT), [2, 6], 7, [68, 87], [-56, 26])
-    check('sprint', await run('sprint', ['ShiftLeft', 'KeyW'], 4, 1.2, SPOT), [4, 8], 8, [80, 100], [-56, 36])
+    check('sprint', await run('sprint', ['ShiftLeft', 'KeyW'], 4, 1.5, SPOT), [4, 8], 8, [80, 100], [-56, 36])
     check('stop', await run('stop', [], 1.5, 0), [-1, 5], 8, [14, 100], [-56, 36])
     await page.close()
   }

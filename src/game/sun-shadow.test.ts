@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { SUN_SHADOW, blobLook, shadowCentre, snapToTexel, sunAxes } from './sun-shadow.ts'
+import { SUN_SHADOW, softenShadows, blobLook, shadowCentre, snapToTexel, sunAxes } from './sun-shadow.ts'
 
 const near = (a: number, b: number, e = 1e-6) => Math.abs(a - b) < e
 const norm = (x: number, y: number, z: number) => {
@@ -73,4 +73,19 @@ console.log('sun-shadow tests passed')
   if (!(contact.radius < blob.radius && contact.alpha < blob.alpha && contact.alpha > 0.15)) throw new Error('contact shadow size')
   if (blobLook(1, 1.5, true).alpha !== 0) throw new Error('contact shadow gone in the air')
   console.log('contact shadow tests passed')
+}
+
+// the shadow code: three.js's own pieces still have the lines that are changed (a new three.js that has not would only
+// lose the change, in silence), the box fades at its edge, and only the sun's shadows are moved
+{
+  const url = (name: string): string => new URL(`../../node_modules/three/src/renderers/shaders/ShaderChunk/${name}.glsl.js`, import.meta.url).href
+  const vertex = ((await import(url('shadowmap_vertex'))) as { default: string }).default
+  const fragment = ((await import(url('shadowmap_pars_fragment'))) as { default: string }).default
+  const now = softenShadows(vertex, fragment)
+  assert.ok(now.vertex !== vertex && now.fragment !== fragment, 'both pieces change')
+  assert.equal(now.fragment.split('ebEdge.x').length, 2, 'once, in the sun shadow')
+  assert.ok(now.fragment.indexOf('ebEdge') < now.fragment.indexOf('return mix( 1.0, shadow, shadowIntensity )'))
+  assert.equal(now.vertex.split('ebFace = dot(').length, 2)
+  const same = softenShadows('a', 'b')
+  assert.ok(same.vertex === 'a' && same.fragment === 'b', 'an unknown three.js is left alone')
 }
