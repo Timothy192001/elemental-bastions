@@ -24,7 +24,10 @@ export const LEG_BONES = [
 export const REACH = { soft: 0.045, full: 0.999, fold: 0.2 }
 
 const Q = new Float32Array(20)
-const V = new Float32Array(12)
+const V = new Float32Array(3)
+// Hinge axis and the old and new lines, in doubles until quatBetween
+// writes the rotation. Passing these as nine scalars boxes them on Node 22.
+const H = new Float64Array(9)
 
 /**
  * Bring an ankle to a place: thigh and shin are turned so the joint lies on `target` (figure space, metres), the knee
@@ -96,8 +99,16 @@ export function solveLeg(pose: Pose, joints: Joints, rest: RigRest, side: 0 | 1,
   wy /= far
   wz /= far
   // the hinge goes along with the line from hip to ankle, the short way round
-  quatBetween(Q, 0, ux, uy, uz, wx, wy, wz)
-  quatTurn(V, 0, Q, 0, nx, ny, nz)
+  H[0] = nx
+  H[1] = ny
+  H[2] = nz
+  H[3] = ux
+  H[4] = uy
+  H[5] = uz
+  H[6] = wx
+  H[7] = wy
+  H[8] = wz
+  alignHinge()
   let mx = V[0]
   let my = V[1]
   let mz = V[2]
@@ -138,8 +149,38 @@ export function solveLeg(pose: Pose, joints: Joints, rest: RigRest, side: 0 | 1,
   if (footTurn) for (let i = 0; i < 4; i++) Q[16 + i] = footTurn[i]
   else quatCopy(Q, 16, R, b.foot * 4)
   // thigh, then shin: onto the new line, then round it until the hinge lies right
-  swing(R, b.thigh * 4, tx, ty, tz, kx, ky, kz, nx, ny, nz, mx, my, mz)
-  swing(R, b.calf * 4, sx, sy, sz, ax - kx, ay - ky, az - kz, nx, ny, nz, mx, my, mz)
+  for (let part = 0; part < 2; part++) {
+    const i = (part ? b.calf : b.thigh) * 4
+    const cx = part ? ax - kx : kx
+    const cy = part ? ay - ky : ky
+    const cz = part ? az - kz : kz
+    H[3] = part ? sx : tx
+    H[4] = part ? sy : ty
+    H[5] = part ? sz : tz
+    H[6] = cx
+    H[7] = cy
+    H[8] = cz
+    alignHinge()
+    // what is left is a turn about the bone's own line
+    const cl = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1
+    const lx = cx / cl
+    const ly = cy / cl
+    const lz = cz / cl
+    const vx = V[0]
+    const vy = V[1]
+    const vz = V[2]
+    const cos = vx * mx + vy * my + vz * mz
+    const sin = lx * (vy * mz - vz * my) + ly * (vz * mx - vx * mz) + lz * (vx * my - vy * mx)
+    const half = Math.atan2(sin, cos) / 2
+    const sh = Math.sin(half)
+    Q[4] = lx * sh
+    Q[5] = ly * sh
+    Q[6] = lz * sh
+    Q[7] = Math.cos(half)
+    quatMul(Q, 0, Q, 4, Q, 0)
+    quatMul(R, i, Q, 0, R, i)
+    quatNormalize(R, i)
+  }
   quatInvMul(pose.rot, b.thigh * 4, R, BONE.pelvis * 4, R, b.thigh * 4)
   quatInvMul(pose.rot, b.calf * 4, R, b.thigh * 4, R, b.calf * 4)
   quatInvMul(pose.rot, b.foot * 4, R, b.calf * 4, Q, 16)
@@ -157,6 +198,12 @@ export function solveLeg(pose: Pose, joints: Joints, rest: RigRest, side: 0 | 1,
   return Math.max(0, far - d)
 }
 
+/** Rotate the hinge onto the new line. Q holds the turn, V the resulting axis. */
+function alignHinge(): void {
+  quatBetween(Q, 0, H[3], H[4], H[5], H[6], H[7], H[8])
+  quatTurn(V, 0, Q, 0, H[0], H[1], H[2])
+}
+
 /** The ball joint after its foot has moved. */
 export function placeBall(pose: Pose, joints: Joints, rest: RigRest, side: 0 | 1): void {
   const b = LEG_BONES[side]
@@ -168,31 +215,6 @@ export function placeBall(pose: Pose, joints: Joints, rest: RigRest, side: 0 | 1
   P[o + 1] += P[a + 1]
   P[o + 2] += P[a + 2]
   quatMul(joints.turn, b.ball * 4, joints.turn, b.foot * 4, pose.rot, b.ball * 4)
-}
-
-/** Turn a bone (figure-space turn at R[i]) so its line a goes to line c and its hinge n to hinge m. */
-function swing(R: Float32Array, i: number, ax: number, ay: number, az: number, cx: number, cy: number, cz: number, nx: number, ny: number, nz: number, mx: number, my: number, mz: number): void {
-  quatBetween(Q, 0, ax, ay, az, cx, cy, cz)
-  quatTurn(V, 3, Q, 0, nx, ny, nz)
-  // what is left is a turn about the bone's own line
-  const cl = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1
-  const lx = cx / cl
-  const ly = cy / cl
-  const lz = cz / cl
-  const vx = V[3]
-  const vy = V[4]
-  const vz = V[5]
-  const cos = vx * mx + vy * my + vz * mz
-  const sin = lx * (vy * mz - vz * my) + ly * (vz * mx - vx * mz) + lz * (vx * my - vy * mx)
-  const half = Math.atan2(sin, cos) / 2
-  const sh = Math.sin(half)
-  Q[4] = lx * sh
-  Q[5] = ly * sh
-  Q[6] = lz * sh
-  Q[7] = Math.cos(half)
-  quatMul(Q, 0, Q, 4, Q, 0)
-  quatMul(R, i, Q, 0, R, i)
-  quatNormalize(R, i)
 }
 
 // ---------------------------------------------------------------------------------------------- what a clip's feet do
@@ -676,6 +698,12 @@ interface Tick {
   walk: number
 }
 
+/** Use the sole vectors in place so each probe need not pass three floats. */
+function turnSole(at: number, q: Float32Array, offset: number, point: Float32Array, side: number): void {
+  const i = side * 3
+  quatTurn(G, at, q, offset, point[i], point[i + 1], point[i + 2])
+}
+
 /** One figure's feet. `update` moves the legs (and the hips a little) of a finished pose so they stand where they should. */
 export class Legs {
   readonly feet = [new Foot(), new Foot()]
@@ -721,17 +749,21 @@ export class Legs {
     pose.hips[0] += this.swayX.x / rest.leg
     pose.hips[2] += this.swayZ.x / rest.leg
     placeLegs(j, pose, rest)
-    if (Math.hypot(place.x - this.px, place.z - this.pz) > 1.5) this.fresh = true // put somewhere else: nothing to hold on to
+    const dx = place.x - this.px
+    const dz = place.z - this.pz
+    if (dx * dx + dz * dz > 1.5 * 1.5) this.fresh = true // put somewhere else: nothing to hold on to
     const cs = Math.cos(place.yaw)
     const sn = Math.sin(place.yaw)
     now.dt = dt
     now.h = h
     now.cs = cs
     now.sn = sn
-    now.vx = this.fresh ? 0 : (place.x - this.px) / h
-    now.vz = this.fresh ? 0 : (place.z - this.pz) / h
+    now.vx = this.fresh ? 0 : dx / h
+    now.vz = this.fresh ? 0 : dz / h
     now.spin = this.fresh ? 0 : wrap(place.yaw - this.pyaw) / h
-    now.carried = Math.hypot(now.vx * cs - now.vz * sn - w.ownX, now.vx * sn + now.vz * cs - w.ownZ)
+    const carryX = now.vx * cs - now.vz * sn - w.ownX
+    const carryZ = now.vx * sn + now.vz * cs - w.ownZ
+    now.carried = Math.sqrt(carryX * carryX + carryZ * carryZ)
     const { vx, vz } = now
     const speed2 = vx * vx + vz * vz
     const firm = w.kind === GAIT && w.firm
@@ -745,7 +777,7 @@ export class Legs {
     this.px = place.x
     this.pz = place.z
     this.pyaw = place.yaw
-    this.calm = w.kind === STAND && Math.abs(now.spin) < 0.6 && Math.hypot(now.vx, now.vz) < 0.4 ? this.calm + dt : 0
+    this.calm = w.kind === STAND && Math.abs(now.spin) < 0.6 && speed2 < 0.4 * 0.4 ? this.calm + dt : 0
     // under a standing body or a planted move the feet go where the clip has them, not where the blend does
     const home = w.kind >= STAND
     const swap = home !== this.home
@@ -781,7 +813,7 @@ export class Legs {
         f.p = -1
       } else if (f.held) this.hold(f, i, w, wx, wz, wa, sole, this.stretched(i, f, spare))
       else if (f.p < 0 && down > (LEGS.on + LEGS.late * now.walk) && f.hurry <= 0 && sole + f.oy.x < LEGS.low) {
-        const off = Math.hypot(f.ox.x, f.oz.x)
+        const off = Math.sqrt(f.ox.x * f.ox.x + f.oz.x * f.oz.x)
         const may = home
           ? off < LEGS.near && Math.abs(f.oa.x) < 0.25 && !(w.kind === CLIP && now.carried > LEGS.carried)
           : (off < 0.07 || f.since > 0.25) && this.stretched(i, f) < LEGS.reach[0] + LEGS.drop.walk * now.walk
@@ -812,7 +844,7 @@ export class Legs {
         this.track(f.oa, wrap(f.yaw - wa))
       } else {
         const g = this.feet[1 - i]
-        if (home && !g.held && g.p < 0 && Math.hypot(f.ox.x, f.oz.x) > Math.hypot(g.ox.x, g.oz.x) + 0.03) f.late = true
+        if (home && !g.held && g.p < 0 && Math.sqrt(f.ox.x * f.ox.x + f.oz.x * f.oz.x) > Math.sqrt(g.ox.x * g.ox.x + g.oz.x * g.oz.x) + 0.03) f.late = true
         const back = !home ? LEGS.back : f.late ? LEGS.second : LEGS.home
         springTo(f.ox, 0, back, dt)
         springTo(f.oz, 0, back, dt)
@@ -821,7 +853,7 @@ export class Legs {
         f.z = wz - f.ox.x * sn + f.oz.x * cs
         f.yaw = wa + f.oa.x
         // carried over the ground, not dragged along it
-        const off = Math.hypot(f.ox.x, f.oz.x)
+        const off = Math.sqrt(f.ox.x * f.ox.x + f.oz.x * f.oz.x)
         const O = LEGS.over
         // (a slow walk's foot is lifted too: mixed with the stance, its swing would skim over the ground and seem to slide)
         const S = LEGS.skim
@@ -860,7 +892,10 @@ export class Legs {
     }
     this.fresh = false
     this.hips(pose, w, hipX, hipZ, reserve)
-    if (w.kind === GAIT) this.reachDown(vx * vx + vz * vz < (w.firm ? LEGS.skim.firm : LEGS.skim.calm)[1] ** 2)
+    if (w.kind === GAIT) {
+      const skim = (w.firm ? LEGS.skim.firm : LEGS.skim.calm)[1]
+      this.reachDown(speed2 < skim * skim)
+    }
     for (let i = 0; i < 2; i++) {
       const b = LEG_BONES[i]
       const a = b.foot * 3
@@ -918,8 +953,12 @@ export class Legs {
     const o = LEG_BONES[i].thigh * 3
     const a = LEG_BONES[i].foot * 3
     const y = P[a + 1] - P[o + 1]
-    const was = Math.hypot(P[a] - P[o], y, P[a + 2] - P[o + 2])
-    const is = Math.hypot(P[a] + f.dx - P[o], y, P[a + 2] + f.dz - P[o + 2])
+    const x = P[a] - P[o]
+    const z = P[a + 2] - P[o + 2]
+    const tx = P[a] + f.dx - P[o]
+    const tz = P[a + 2] + f.dz - P[o + 2]
+    const was = Math.sqrt(x * x + y * y + z * z)
+    const is = Math.sqrt(tx * tx + y * y + tz * tz)
     if (is <= was) return 0
     if (spare === 0) return is / this.rest.leg
     const down = Math.max(0, Math.abs(y) - spare)
@@ -950,7 +989,7 @@ export class Legs {
     // a little of its last speed is given away over the next moments: as much as the leg has left to reach with. A
     // sprinter's lands at full stretch, and would be dragged along by the body instead
     const v = Math.sqrt(f.vx * f.vx + f.vz * f.vz)
-    const allowance = LEGS.giveMost * (1 - 0.95 * ramp(Math.hypot(this.now.vx, this.now.vz), 5, 10))
+    const allowance = LEGS.giveMost * (1 - 0.95 * ramp(Math.sqrt(this.now.vx * this.now.vx + this.now.vz * this.now.vz), 5, 10))
     const k = v > 0 ? Math.min(1, allowance / LEGS.give / v) * (firm ? ramp(this.reached(i, f), LEGS.giveReach[1], LEGS.giveReach[0]) : 1) : 0
     f.gx = f.vx * k
     f.gz = f.vz * k
@@ -975,7 +1014,9 @@ export class Legs {
       f.gz *= e
     }
     springTo(f.oy, 0, 0.1, dt)
-    const off = Math.hypot(f.x - wx, f.z - wz)
+    const dx = f.x - wx
+    const dz = f.z - wz
+    const off = Math.sqrt(dx * dx + dz * dz)
     const twist = Math.abs(wrap(f.yaw - wa))
     if (w.down[i] < LEGS.off || sole > (w.kind === GAIT ? LEGS.low : 0.13)) {
       this.letGo(f, 0)
@@ -1084,11 +1125,11 @@ export class Legs {
     quatNormalize(q, 0)
     quatTurn(t, 0, G, 0, P[a] - P[c], P[a + 1] - P[c + 1], P[a + 2] - P[c + 2])
     // how high its sole comes out over the ground there
-    quatTurn(G, 8, q, 0, soles.heel[i * 3], soles.heel[i * 3 + 1], soles.heel[i * 3 + 2])
-    quatTurn(G, 11, q, 0, soles.ball[i * 3], soles.ball[i * 3 + 1], soles.ball[i * 3 + 2])
+    turnSole(8, q, 0, soles.heel, i)
+    turnSole(11, q, 0, soles.ball, i)
     quatInvMul(G, 16, j.turn, b.foot * 4, j.turn, b.ball * 4)
     quatMul(G, 16, q, 0, G, 16)
-    quatTurn(G, 20, G, 16, soles.toe[i * 3], soles.toe[i * 3 + 1], soles.toe[i * 3 + 2])
+    turnSole(20, G, 16, soles.toe, i)
     const y = P[c + 1] + f.oy.x
     // (heights against the sloping ground under each point)
     const heel = y + t[1] + G[9] - gx * (t[0] + G[8]) - gz * (t[2] + G[10])
@@ -1123,8 +1164,9 @@ export class Legs {
       const x = t[0] - P[hip]
       const z = t[2] - P[hip + 2]
       const reach = this.rest.leg * LEGS.drop.reach
-      const span = Math.sqrt(Math.max(0.04, reach * reach - (P[hip + 1] - t[1]) ** 2))
-      const k = Math.min(1, span / (Math.hypot(x, z) || 1))
+      const y = P[hip + 1] - t[1]
+      const span = Math.sqrt(Math.max(0.04, reach * reach - y * y))
+      const k = Math.min(1, span / (Math.sqrt(x * x + z * z) || 1))
       const shorten = (1 - k) * ramp(down, 0, 0.14)
       t[0] -= x * shorten
       t[2] -= z * shorten
@@ -1148,9 +1190,14 @@ export class Legs {
       if (f.held) {
         dip = Math.max(dip, -f.gy)
         const a = b.foot * 3
-        const was = Math.hypot(P[a] - P[o], P[a + 1] - P[o + 1], P[a + 2] - P[o + 2])
+        const x = P[a] - P[o]
+        const y = P[a + 1] - P[o + 1]
+        const z = P[a + 2] - P[o + 2]
+        const was = Math.sqrt(x * x + y * y + z * z)
         const reach = Math.max(rest.leg * (LEGS.drop.reach + LEGS.drop.walk * this.now.walk), Math.min(was, rest.leg * 0.999))
-        const flat = Math.min(reach * 0.96, Math.hypot(t[0] - P[o], t[2] - P[o + 2]))
+        const tx = t[0] - P[o]
+        const tz = t[2] - P[o + 2]
+        const flat = Math.min(reach * 0.96, Math.sqrt(tx * tx + tz * tz))
         need = Math.max(need, P[o + 1] - t[1] - Math.sqrt(reach * reach - flat * flat))
       }
       if (w.kind === STAND) {
@@ -1160,15 +1207,17 @@ export class Legs {
           // over the other foot while this one is in the air
           const s = LEGS.follow.step * smooth(Math.min(f.p, 1 - f.p) * 4)
           const at = TARGET[1 - i]
-          const l = Math.hypot(at[0] - hipX, at[2] - hipZ) || 1
-          fx += ((at[0] - hipX) / l) * s
-          fz += ((at[2] - hipZ) / l) * s
+          const x = at[0] - hipX
+          const z = at[2] - hipZ
+          const l = Math.sqrt(x * x + z * z) || 1
+          fx += (x / l) * s
+          fz += (z / l) * s
         }
       }
     }
     const F = LEGS.follow
     const k = w.kind === STAND ? F.share : 0
-    const l = Math.hypot(fx, fz) * k
+    const l = Math.sqrt(fx * fx + fz * fz) * k
     const cut = l > F.most ? F.most / l : 1
     springTo(this.swayX, fx * k * cut, F.time, dt)
     springTo(this.swayZ, fz * k * cut, F.time, dt)

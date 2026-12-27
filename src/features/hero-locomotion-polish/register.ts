@@ -27,7 +27,9 @@ export function createHeroLocomotionPolish(): HeroLocomotionPolish {
     if (drive !== mine && mine && since < LOOK * 2) return false
     const at = ctx.player()
     const e = drive.body.root.parent?.matrixWorld.elements
-    const is = !!at && !!e && Math.hypot(e[12] - at.x, e[14] - at.z) < NEAR
+    const dx = at && e ? e[12] - at.x : Infinity
+    const dz = at && e ? e[14] - at.z : Infinity
+    const is = dx * dx + dz * dz < NEAR * NEAR
     if (is) {
       if (mine !== drive) layers.get(drive)?.reset()
       mine = drive

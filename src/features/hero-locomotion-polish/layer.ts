@@ -62,13 +62,13 @@ export class LocomotionLayer {
     const on = POLISH.states.test(graph.state)
     this.fade = on ? Math.min(1, this.fade + dt / POLISH.fade) : Math.max(0, this.fade - dt / POLISH.fade)
     const w = smooth(this.fade)
-    this.feel(dt, place)
+    const speed = this.feel(dt, place)
     this.now.weight = w
     if (w <= 0) {
       this.arms.reset()
       return false
     }
-    const moved = this.carry(p, body, place, w)
+    const moved = this.carry(p, body, place, w, speed)
     // (cloth swings on when the body changes its speed)
     const swing = Math.abs(this.lean.x) / POLISH.most.brake + Math.max(0, this.settle.now)
     const cleared = this.arms.keep(p, rest, graph.loose, dt, w, swing)
@@ -77,7 +77,7 @@ export class LocomotionLayer {
   }
 
   /** The push the feet give, and what the body makes of it. */
-  private feel(dt: number, place: Place): void {
+  private feel(dt: number, place: Place): number {
     const { vx, vz, lean, bank } = this
     if (this.fresh) {
       vx.x = place.vx
@@ -86,13 +86,13 @@ export class LocomotionLayer {
     }
     springTo(vx, place.vx, POLISH.felt, dt)
     springTo(vz, place.vz, POLISH.felt, dt)
-    const v = Math.hypot(vx.x, vz.x)
+    const v = Math.sqrt(vx.x * vx.x + vz.x * vz.x)
     // (standing it still knows which way it went)
     if (v > 0.3) {
       this.ux = vx.x / v
       this.uz = vz.x / v
     }
-    const a = Math.hypot(vx.v, vz.v)
+    const a = Math.sqrt(vx.v * vx.v + vz.v * vz.v)
     const k = a > WILD ? WILD / a : 1
     const along = (vx.v * this.ux + vz.v * this.uz) * k
     const left = (vx.v * this.uz - vz.v * this.ux) * k
@@ -100,10 +100,11 @@ export class LocomotionLayer {
     springTo(bank, turnBank(left) * ramp(v, 0.5, 2.5), POLISH.ease, dt)
     // (at rest it is over, and not a number that goes on getting smaller)
     for (const s of this.leans) if (Math.abs(s.x) < 1e-6 && Math.abs(s.v) < 1e-6) s.x = s.v = 0
-    this.settle.step(dt, Math.hypot(place.vx, place.vz))
+    this.settle.step(dt, Math.sqrt(place.vx * place.vx + place.vz * place.vz))
+    return v
   }
 
-  private carry(p: Pose, body: MotionBody, place: Place, w: number): boolean {
+  private carry(p: Pose, body: MotionBody, place: Place, w: number, v: number): boolean {
     const { rest } = body
     const { now } = this
     const { leg } = rest
@@ -113,7 +114,6 @@ export class LocomotionLayer {
     const cos = Math.cos(place.yaw)
     const rx = this.ux * cos - this.uz * sin
     const rz = this.ux * sin + this.uz * cos
-    const v = Math.hypot(this.vx.x, this.vz.x)
     const hip = BONE.pelvis * 3
     const neck = BONE.neck * 3
     const up = P[neck + 1] - P[hip + 1] || 1
@@ -122,13 +122,14 @@ export class LocomotionLayer {
     now.lean = roomFor(this.lean.x, tx * rx + tz * rz) * w
     now.bank = roomFor(this.bank.x, tx * rz - tz * rx) * w
     // somebody who runs sideways or backward has their hips turned for it already
-    const ahead = Math.max(0, rz) ** 2 * ramp(v, 0.4, 1.4) * w
+    const forward = Math.max(0, rz)
+    const ahead = forward * forward * ramp(v, 0.4, 1.4) * w
     now.hips = ahead * hipTurn((P[BONE.calfR * 3 + 2] - P[BONE.calfL * 3 + 2]) / leg)
     const settle = this.settle.now * w
     const heels = this.heels(body, place, v, ahead)
     const x = now.lean * rx + now.bank * rz
     const z = now.lean * rz - now.bank * rx + settle * POLISH.settle.nod
-    const tilt = Math.hypot(x, z)
+    const tilt = Math.sqrt(x * x + z * z)
     if (tilt < 1e-4 && Math.abs(now.hips) < 1e-4 && Math.abs(settle) < 1e-3 && !heels) return false
 
     if (tilt >= 1e-4) {
@@ -145,14 +146,19 @@ export class LocomotionLayer {
     }
     if (now.hips) {
       turnBone(p, BONE.pelvis, 0, 1, 0, now.hips)
-      for (const b of [BONE.spine1, BONE.spine2, BONE.spine3]) turnBone(p, b, 0, 1, 0, -now.hips / 3)
+      const counter = -now.hips / 3
+      turnBone(p, BONE.spine1, 0, 1, 0, counter)
+      turnBone(p, BONE.spine2, 0, 1, 0, counter)
+      turnBone(p, BONE.spine3, 0, 1, 0, counter)
     }
     p.hips[1] -= (Math.max(0, settle) * POLISH.settle.down) / leg
     // the feet where they were; a leg that is too short for it takes the hips down
     for (let n = 0; n < 3; n++) {
       placeJoints(J, p, rest, BONE.ballR + 1)
-      let short = 0
-      for (const i of [0, 1] as const) short = Math.max(short, solveLeg(p, J, rest, i, FEET[i], null, TURNS[i]))
+      const short = Math.max(
+        solveLeg(p, J, rest, 0, FEET[0], null, TURNS[0]),
+        solveLeg(p, J, rest, 1, FEET[1], null, TURNS[1]),
+      )
       if (short < SHORT) break
       p.hips[1] -= (short * 1.15) / leg
     }
@@ -165,8 +171,8 @@ export class LocomotionLayer {
     let any = false
     const sin = Math.sin(place.yaw)
     const cos = Math.cos(place.yaw)
-    const under = (x: number, z: number): number => place.ground(place.x + x * cos + z * sin, place.z - x * sin + z * cos)
-    LEG_BONES.forEach((b, i) => {
+    for (let i = 0; i < LEG_BONES.length; i++) {
+      const b = LEG_BONES[i]
       const a = b.foot * 3
       const c = b.ball * 3
       const to = FEET[i]
@@ -174,25 +180,28 @@ export class LocomotionLayer {
       quatCopy(TURNS[i], 0, J.turn, b.foot * 4)
       this.now.heels[i] = 0
       const fore = (P[a + 2] - P[BONE.pelvis * 3 + 2]) / rest.leg
-      if (ahead < 0.01 || fore < POLISH.heel.ahead[0]) return
+      if (ahead < 0.01 || fore < POLISH.heel.ahead[0]) continue
       const dx = P[c] - P[a]
       const dz = P[c + 2] - P[a + 2]
-      const l = Math.hypot(dx, dz)
+      const l = Math.sqrt(dx * dx + dz * dz)
       // (a foot that points nearly straight down is on its way through the air)
-      if (l < rest.ankle * 0.5) return
-      const ga = under(P[a], P[a + 2])
-      const gc = under(P[c], P[c + 2])
-      const flat = Math.atan2(rest.ball - rest.ankle, Math.sqrt(Math.max(1e-6, dx * dx + dz * dz + (P[c + 1] - P[a + 1]) ** 2 - (rest.ball - rest.ankle) ** 2)))
-      const pitch = Math.atan2(P[c + 1] - P[a + 1], l) - Math.atan2(gc - ga, l) - flat
-      const high = Math.max(0, Math.min(P[a + 1] - rest.ankle - ga, P[c + 1] - rest.ball - gc) + under(0, 0)) / rest.leg
+      if (l < rest.ankle * 0.5) continue
+      const ga = place.ground(place.x + P[a] * cos + P[a + 2] * sin, place.z - P[a] * sin + P[a + 2] * cos)
+      const gc = place.ground(place.x + P[c] * cos + P[c + 2] * sin, place.z - P[c] * sin + P[c + 2] * cos)
+      const dy = P[c + 1] - P[a + 1]
+      const rise = rest.ball - rest.ankle
+      const flat = Math.atan2(rise, Math.sqrt(Math.max(1e-6, dx * dx + dz * dz + dy * dy - rise * rise)))
+      const pitch = Math.atan2(dy, l) - Math.atan2(gc - ga, l) - flat
+      const high = Math.max(0, Math.min(P[a + 1] - rest.ankle - ga, P[c + 1] - rest.ball - gc) + place.ground(place.x, place.z)) / rest.leg
       const e = heelRoll(v, pitch, fore, high) * ahead
-      if (e < 1e-3) return
+      if (e < 1e-3) continue
       any = true
       this.now.heels[i] = e
       // toes up, about the heel: the ankle goes back and a little up or down with it
       const ux = dx / l
       const uz = dz / l
-      const [hy, hf] = [rest.ankle, HEEL]
+      const hy = rest.ankle
+      const hf = HEEL
       // (heel to ankle, now and turned: `hy` over it and `hf` ahead of it on a flat foot)
       const s0 = Math.sin(pitch)
       const c0 = Math.cos(pitch)
@@ -204,7 +213,7 @@ export class LocomotionLayer {
       to[2] += uz * f
       quatAxis(Q, 0, uz, 0, -ux, -e)
       quatMul(TURNS[i], 0, Q, 0, TURNS[i], 0)
-    })
+    }
     return any
   }
 }
