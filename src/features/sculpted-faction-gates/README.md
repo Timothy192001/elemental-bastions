@@ -31,7 +31,8 @@ way and on four bosses in the arch. A guard alcove and a brazier lantern stand o
 - At most 31,000 triangles at Medium and High (Tide, Giant City; the others less), 12,500 at Low.
 - No light. Wood, stone, glow and flames wear the walls' own materials; the metal is the one new material, with a dent
   map of 64 pixels.
-- A frame allocates nothing.
+- A frame leaves under 400 bytes of garbage (about 140 measured on Node 22), the iron moving or not. It does not touch the
+  motion graph.
 
 ## Going away
 
@@ -49,9 +50,9 @@ dent map are freed once, the plain gate is shown again, and the city's `update`,
 ## Checks
 
 ```bash
-node --experimental-strip-types --disable-warning=ExperimentalWarning src/features/sculpted-faction-gates/sculpted-faction-gates.test.ts
+node --expose-gc --experimental-strip-types --disable-warning=ExperimentalWarning src/features/sculpted-faction-gates/sculpted-faction-gates.test.ts
 npm run build    # then pictures: FACTION=flame|tide|stone|gale [VIEW=city] [QUALITY=low] [TIME=night] [SIZE=844x390 HUD=1]
 FACTION=gale OUT=/tmp/gates node src/features/sculpted-faction-gates/lab/shots.cjs
 ```
 
-The test is **not in `npm test`** yet: `package.json` is not this folder's to edit (AGENTS.md).
+`npm test` runs it through `tests/faction-gates.vitest.ts`, with `faction-gate-arches`' own.

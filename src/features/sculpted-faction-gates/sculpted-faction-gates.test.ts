@@ -1,4 +1,4 @@
-// node --experimental-strip-types --disable-warning=ExperimentalWarning src/features/sculpted-faction-gates/sculpted-faction-gates.test.ts
+// node --expose-gc --experimental-strip-types --disable-warning=ExperimentalWarning src/features/sculpted-faction-gates/sculpted-faction-gates.test.ts
 import assert from 'node:assert/strict'
 import * as THREE from 'three'
 import { FACTION_IDS, makeRng } from '../../bases/core/index.ts'
@@ -7,9 +7,17 @@ import { buildShapes, pushOut, type BaseCollider } from '../../bases/walker/inde
 import type { FeatureContext } from '../types.ts'
 import { drawLeaf } from './doors.ts'
 import { raisedTo, ratchet, stepGrate } from './grate.ts'
-import { ALCOVE, BRAZIER, BUDGET, GRATE } from './looks.ts'
+import { ALCOVE, BRAZIER, BUDGET, GATE_LOOKS, GRATE } from './looks.ts'
 import plugin from './register.ts'
 import { halfOf, Sculptor } from './sculpt.ts'
+
+const { heapUsed, gc } = {
+  heapUsed: () => (globalThis as unknown as { process: { memoryUsage(): { heapUsed: number } } }).process.memoryUsage().heapUsed,
+  gc: (globalThis as unknown as { gc?: () => void }).gc,
+}
+
+// ---- no two factions share a carved shape
+for (const part of ['stud', 'strap', 'field', 'alcoveRoof', 'tooth'] as const) assert.equal(new Set(FACTION_IDS.map((f) => GATE_LOOKS[f][part])).size, FACTION_IDS.length, part)
 
 // ---- the portcullis: up before anybody can be under it, down only behind shut doors, at any frame rate
 for (const dt of [1 / 144, 1 / 60, 1 / 30, 0.1]) {
@@ -110,6 +118,7 @@ const ours = (o: THREE.Object3D): THREE.Mesh[] => {
 }
 
 // (Tide's is the heaviest gate: at both levels of detail)
+let bytes = 0
 const CITIES = [['stone', 'low'], ['flame', 'low'], ['gale', 'medium'], ['tide', 'medium'], ['tide', 'low']] as const
 assert.ok(FACTION_IDS.every((f) => CITIES.some(([c]) => c === f)))
 for (const [faction, quality] of CITIES) {
@@ -194,6 +203,34 @@ for (const [faction, quality] of CITIES) {
       assert.ok(mine.every((b) => (b.height ?? 0) >= Math.min(ALCOVE.height, BRAZIER.top)))
     }
 
+    // a frame leaves no garbage, with the iron going up and down and the fires burning
+    if (gc) {
+      const own = gates as unknown as { step(dt: number): void; gates: Map<string, { hinge: THREE.Object3D; state: { up: number } }> }
+      const { hinge, state } = own.gates.get(world.view)!
+      const stood = hinge.rotation.y
+      let least = 1
+      let most = 0
+      const frames = (n: number): void => {
+        for (let i = 0; i < n; i++) {
+          if (i % 200 === 0) hinge.rotation.y = i % 400 ? 0 : 1
+          own.step(1 / 60)
+          least = Math.min(least, state.up)
+          most = Math.max(most, state.up)
+        }
+      }
+      frames(3000)
+      assert.deepEqual([least, most], [0, 1], 'the iron went all the way, both ways')
+      const samples = [0, 1, 2, 3, 4].map(() => {
+        gc()
+        const from = heapUsed()
+        frames(400)
+        return (heapUsed() - from) / 400
+      }).sort((x, y) => x - y)
+      assert.ok(samples[2] < 400, `${faction}: ${samples[2]} bytes a frame`)
+      bytes = Math.max(bytes, samples[2])
+      hinge.rotation.y = stood
+    }
+
     // everything goes, once, whoever goes first: the city, the mode or the feature
     let freed = 0
     const owned = new Set<THREE.EventDispatcher<{ dispose: object }>>()
@@ -234,4 +271,4 @@ for (const [faction, quality] of CITIES) {
   assert.equal(CityWorld.prototype.build, build, 'the city builds as it did')
 }
 
-console.log('sculpted faction gates: ok')
+console.log(`sculpted faction gates: ok${gc ? ` (${Math.round(bytes)} bytes a frame)` : ''}`)
