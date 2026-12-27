@@ -78,6 +78,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-24: an extra draw from a shared random stream moves everything placed after it -> a new kind of thing gets a seeded stream of its own (`bloomRand` in `src/game/nature.ts`).
 
 ## Tests and tools
+- 2026-12-27: Hundreds of serial Node launches exceeded the PR test budget. Split all three npm test phases across runners and compare command counts including duplicates.
 
 - 2026-12-24: headless Chromium may not run `requestAnimationFrame` while a script waits, so a still clock proves nothing -> step the game with `__bastions.advanceSim(seconds)`.
 - 2026-12-24: importing `vitest` anywhere in `src` brings in `@types/node`, whose `assert` narrows types and breaks the typecheck of the plain node tests -> Vitest files live in `tests/`, as `*.vitest.ts`.
@@ -101,4 +102,5 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: the walkable base opened in the same frame in which something else let go of it could not be built ("Maximum call stack size exceeded"): the features' listeners on `Scene.onBeforeRender` are untangled only in a frame outside -> leave one whole frame between closing a page over the city and opening the city (`stage5.ts` `home`).
 - 2026-12-26: the lab hooks change what they look at: `combatInfo()` turns Combat Depth on, and the pips and Surge button it brings look like faults of the HUD -> read `snapshot()` in an audit, and start a mode afresh before judging its page.
 - 2026-12-26: a rematch goes from `ended` straight to `play`, without a walk-up, and a raid's never leaves `city`: a line that waited for `intro` or another mode still named the last fight's relic on the next end card -> begin anew with each new match or raid object (`joinSieges`, `cityRaid()`), not with a phase.
+- 2026-12-27: a team fight gives everybody two to three times a duellist's health, and `hurt.ts` `hitWeight` goes by the share lost: the hardest blows there weighed as light, and nothing that waits for a heavy one ever came -> weigh against `DUEL_ELEMENT[element].health` too (`claude-ref-arena-combat-feel` `isHeavy`).
 - 2026-12-26: `surfaceAt` leaves about 300 bytes behind for each call, so nine calls a frame cost half of the 6,000 bytes a tick -> for what asks in every frame keep the grid's corners (`Ground` in `src/features/combat-trails-sparks/ground.ts`: the same height, nearly free).
