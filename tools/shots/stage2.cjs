@@ -173,7 +173,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     await page.waitForFunction(() => document.body.dataset.state === 'ended', null, { polling: 100 })
     const held = await info()
     say('a won siege pays gold, trophies and soldiers', held.profile.wallet.gold > i.profile.wallet.gold && held.profile.rating.rating > i.profile.rating.rating, await page.evaluate(() => document.querySelector('#ebst-end').textContent))
-    say('and only leads back', (await ends()) === 'Back to base', await ends())
+    say('it can be fought again, and leads back', (await ends()) === 'Rematch|Return to Base', await ends())
     await shot('siege-end')
     await click('#rechoose')
     i = await info()
