@@ -29,7 +29,7 @@ A step stays done, also when the building is taken down again.
 `rules.ts` is pure (words, numbers, what the save says, storage format), `banner.ts` the page and its CSS (`ebop-`),
 `register.ts` when. Kept in `localStorage` `eb_base_steps_v1`.
 
-**In a frame** it looks at the page four times a second and writes only on a change: about 60 bytes a tick on Node 22, measured
+**In a frame** it looks at the page four times a second and writes only on a change: the worst tick leaves well under 1,000 bytes on Node 22, measured
 without the browser's own search. The player's save is never read in a frame, but on a timer after arriving or after a press.
 
 ## Checks

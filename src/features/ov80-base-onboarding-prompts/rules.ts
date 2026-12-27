@@ -29,6 +29,13 @@ export const FIRST = {
   bye: 6,
 } as const
 
+/** What a screen of the game is to the list: a siege from the base, a place to watch for the steps, or nothing (null).
+ *  `fromBase`: the match is the base's own, not the main menu's older siege mode. */
+export function placeOf(mode: string, fromBase: boolean): 'siege' | 'home' | null {
+  if (mode === 'siege') return fromBase ? 'siege' : null
+  return mode === 'city' || mode === 'base' ? 'home' : null
+}
+
 // ---- what the player's save says --------------------------------------------------------------------------------------
 
 type Counts = Readonly<Record<string, Readonly<Record<string, number>>>>

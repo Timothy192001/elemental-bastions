@@ -6,7 +6,7 @@ import { loadProfile } from '../../bases/integration/stage2/profile.ts'
 import { FACTION_IDS } from '../../bases/core/index.ts'
 import type { FeaturePlugin } from '../types.ts'
 import { Banner, addStyles } from './banner.ts'
-import { FIRST, begin, doneIn, mark, nextStep, readProgress, type Base, type Progress, type StepId } from './rules.ts'
+import { FIRST, begin, doneIn, mark, nextStep, placeOf, readProgress, type Base, type Progress, type StepId } from './rules.ts'
 
 /** Something else has the base: its Build sheet, a raid, the tour, decorating, the emote wheel. */
 const AWAY = '.ebct-building,.ebct-defend,.ebct-manning,.ebcs-touring,.ebcu-on,.ebem-on'
@@ -45,10 +45,10 @@ class FirstSteps {
   enter(mode: string): void {
     if (this.over) return
     this.leave()
-    const siege = mode === 'siege' && document.body.classList.contains('eb-siege') // (not the main menu's older siege mode)
-    if (!siege && mode !== 'city' && mode !== 'base') return
-    this.timer = setTimeout(() => this.look(siege ? ['siege'] : []))
-    if (siege) return
+    const place = placeOf(mode, document.body.classList.contains('eb-siege'))
+    if (!place) return
+    this.timer = setTimeout(() => this.look(place === 'siege' ? ['siege'] : []))
+    if (place === 'siege') return
     this.listening = true
     document.addEventListener('click', this.pressed, true)
   }
