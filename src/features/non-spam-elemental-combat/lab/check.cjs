@@ -119,14 +119,14 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(((Date.now() 
   say('three presses in time are three blows', timed.steps.length === 3, JSON.stringify(timed.steps) + ' ' + dmg(timed))
   await B(() => { window.__bastions.healFoes(); window.__bastions.advanceSim(1.6); window.near() })
   // the same, stopped as the third lands
-  await B((HIT) => { let last = -2, n = 0, go = true; window.play(70, (i, s, t) => { if (i === 0) return true; if (s >= 0 && s !== last && t >= HIT[s] + 0.03 && n < 2) { last = s; n++; return true } return false }) }, HIT)
+  await B(([HIT, ticks]) => { let last = -2, n = 0; return play(ticks, (i, s, t) => { if (i === 0) return true; if (s >= 0 && s !== last && t >= HIT[s] + 0.03 && n < 2) { last = s; n++; return true } return false }) }, [HIT, (timed.steps[2]?.[1] ?? 50) + Math.round(HIT[timed.steps[2]?.[0] ?? 2] * 60) + 3])
   await shot('1-flow')
   await B(() => { window.__bastions.healFoes(); window.__bastions.advanceSim(1.6); window.near() })
   // hammered: ten presses a second
   const mashed = await B(() => play(170, (i) => i % 6 < 3))
-  const rate = (r, n) => (r.steps[n][1] - r.steps[0][1]) / n
-  const n = Math.min(timed.steps.length, mashed.steps.length) - 1
-  say('hammering is slower', mashed.steps.length > 2 && rate(mashed, mashed.steps.length - 1) > rate(timed, n) * 1.1, `${rate(timed, n).toFixed(1)} against ${rate(mashed, mashed.steps.length - 1).toFixed(1)} ticks a blow`)
+  // (like for like: how long the second blow lasts; the first is thrown before the hands are hot)
+  const second = (r) => { const i = r.steps.findIndex((l) => l[0] === 1); return i >= 0 && r.steps[i + 1] ? r.steps[i + 1][1] - r.steps[i][1] : 0 }
+  say('hammering is slower', second(mashed) > second(timed) * 1.2, `the second blow ${second(timed)} against ${second(mashed)} ticks, ${JSON.stringify(mashed.steps)}`)
   const sum = (r) => r.lost.reduce((a, l) => a + l[1], 0)
   // (in depth the elements' reactions add blows of their own)
   if (mode !== 'depth') say('... and weaker, blow for blow', sum(mashed) / Math.max(1, mashed.steps.length) < (sum(timed) / timed.steps.length) * 0.8, `${dmg(timed)} against ${dmg(mashed)}`)
