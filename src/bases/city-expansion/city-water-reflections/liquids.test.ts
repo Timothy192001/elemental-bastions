@@ -69,6 +69,8 @@ assert.throws(() => surfaceArrays({ shape: 'sea', inner: 9, outer: 3 }))
 // materials: one a liquid, one program a family, and three's shader still has every place they hang on
 const mats = new LiquidMaterials('low')
 const keys = new Set<string>()
+for (const id of LIQUID_IDS) mats.get(id)
+mats.update(1234.5)
 for (const id of LIQUID_IDS) {
   const m = mats.get(id)
   assert.equal(m, mats.get(id))
@@ -76,6 +78,10 @@ for (const id of LIQUID_IDS) {
   const s = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader }
   m.onBeforeCompile(s as never, null as never)
   for (const k of KNOBS[LIQUIDS[id].family]) assert.ok(s.uniforms[knobUniform(k)] && s.fragmentShader.includes(`uniform float ${knobUniform(k)};`), `${id}: ${k}`)
+  // the step a frame takes is `layerShift`, written out
+  const [a, b] = [s.uniforms.uLqShiftA.value, s.uniforms.uLqShiftB.value] as THREE.Vector4[]
+  const drifted = ([0, 1, 2, 3] as const).flatMap((i) => layerShift(LIQUIDS[id], i, 1234.5))
+  ;[a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w].forEach((v, i) => assert.ok(Math.abs(v - drifted[i]) < 1e-9, `${id}: layer ${i >> 1}`))
 }
 assert.equal(keys.size, 4)
 mats.dispose()

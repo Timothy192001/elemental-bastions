@@ -11,7 +11,8 @@ Animated surfaces for the four factions' cities, made in code (no files to load)
 | Stone | `canal`: clear, mossy bed, weed along the banks. `basin`: still, with rings running out from the middle |
 | Gale | `cloudsea`: heaving cloud round a cliff. `mist`: thin, for the dry terraces. `spring`: very clear, for troughs |
 
-**Not in the game yet**: nothing imports this folder. It needs the lines below in `integration/city-details/city.ts`.
+In the game through `src/features/faction-elemental-shaders/`. The walkable city has no channels of its own; one that gets
+some can dress them with the lines below.
 
 ## Wiring
 
