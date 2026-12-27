@@ -17,9 +17,9 @@ interface Happening { type: string; el: ElementId; x: number; z: number; size: n
 interface Looks { looks?: { event(e: Happening, bodies: unknown): void }[] }
 
 /** The matches. */
-export function hearMatches(tell: Tell): () => void {
+export function hearMatches(tell: Tell, ground = surfaceAt): () => void {
   const undo = [hearGame((el, x, y, z, size, small) => {
-    const s = burstSize(size, y - surfaceAt(x, z), small)
+    const s = burstSize(size, y - ground(x, z), small)
     if (s) tell(toFaction(el), x, z, s)
   })]
   let heard: MoveRunner | null = null

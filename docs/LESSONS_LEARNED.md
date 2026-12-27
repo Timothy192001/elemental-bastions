@@ -45,6 +45,8 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a new `VERSION` alone still opened the old page: a plain `fetch` in the worker may be answered from the browser's own copy (GitHub Pages allows it ten minutes), and the new cache then keeps a stale file for good -> bump `VERSION` with each release, and ask for the page and unhashed files with `cache: 'no-cache'` (`public/sw.js`, `tests/sw-cache-refresh.vitest.ts`).
 - 2026-12-26: a ring or a `hidden` written every frame keeps the page's styles busy for a change nobody sees -> write on a change only, and give a cool-down's ring about eight steps a second (`src/game/ring-steps.ts`, `setPillar`).
 - 2026-12-27: adding fractional seconds to a shared shader uniform cost 16 bytes a frame on Node 22 -> accumulate integer ticks and convert to seconds in the shader. Measure the plugin directly because the siege benchmark only runs its own components (`src/features/astra-face-realism/face.test.ts`).
+- 2026-12-27: The graph alone missed repeated arm clearance and leg solves in the skeleton writer -> measure with the player layers mounted and the player position following the matrix, and discard windows where garbage collection shrank the heap (`tests/astra-wave6-alloc-budget-cleanup.vitest.ts`).
+- 2026-12-27: Match braking varied from 4,279 to 7,135 bytes per tick across fresh Node 22 runs. Repeat the budget test with limited CPUs and keep the rotation math on fixed buffers even inside helpers such as `alignHinge` in `motion-legs.ts` (#489).
 
 ## Sound
 
@@ -52,6 +54,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a feature with an `AudioContext` of its own misses the game's limiter, mute and sliders, and is one more thing for iOS to put to sleep -> use the game's (`audio.getContext()`, `getMixer()`), ahead of its one limiter (`src/features/soundscape-wardrums/engine.ts`).
 
 ## Bodies in motion
+- 2026-12-27: a stride, arm or lean laid over the graph's pose that switches on and off with the graph's state is unseen by its blending: limbs jumped up to 130 degrees and the hips 19 cm in the one frame between a run and a cast -> let a layer come and go over time, and compare the final bones frame by frame across the change (`tests/claude-run-cast-blend.vitest.ts`, `src/features/claude-run-cast-blend/lab/check.cjs`).
 - 2026-12-26: #440 and #441 made the strides quicker and shorter at the same speed (Base jog 2.47 to 2.10 m, sprint 3.35 to 2.57 m), and the hero seemed to run in place though every test passed -> measure ground a stride, and look at the side view beside the last good build (`tools/shots/loco-stride.cjs`, `tests/loco-ground-per-stride.vitest.ts`).
 - 2026-12-26: a foot found to stand by its height alone takes in a swinging one that skims the floor, and its slide reads ten times too high -> it also has to go ahead slower than the body (`gauge` in `tools/shots/loco-stride.cjs`).
 - 2026-12-26: Faster turnover can release a Base boot early. Set cadence before calculating reach and check world-space toe travel through release as well as during locked contact.
@@ -72,6 +75,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 ## Spending
 
 - 2026-12-26: a double tap on a phone paid twice, for the button was ready again as soon as the first press had paid -> after a payment it takes no press for about 0.45 s (`TWICE` in `src/features/marketplace-stalls/sheet.ts` and `one-player-loop-rewards/page.ts`, `tests/base-loop-onboarding-polish.vitest.ts`).
+- 2026-12-27: the Marketplace's screen was older than the rule above and still paid twice, whichever door it was opened by -> when a rule is made, look for every older screen it holds for (`src/features/ov67-marketplace-shop-ui/counter.ts`).
 
 ## Random numbers
 
@@ -104,3 +108,4 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a rematch goes from `ended` straight to `play`, without a walk-up, and a raid's never leaves `city`: a line that waited for `intro` or another mode still named the last fight's relic on the next end card -> begin anew with each new match or raid object (`joinSieges`, `cityRaid()`), not with a phase.
 - 2026-12-27: a team fight gives everybody two to three times a duellist's health, and `hurt.ts` `hitWeight` goes by the share lost: the hardest blows there weighed as light, and nothing that waits for a heavy one ever came -> weigh against `DUEL_ELEMENT[element].health` too (`claude-ref-arena-combat-feel` `isHeavy`).
 - 2026-12-26: `surfaceAt` leaves about 300 bytes behind for each call, so nine calls a frame cost half of the 6,000 bytes a tick -> for what asks in every frame keep the grid's corners (`Ground` in `src/features/combat-trails-sparks/ground.ts`: the same height, nearly free).
+- 2026-12-27: an effect mesh hidden until its first use is compiled behind the loading screen, but for a number of lights that is not yet the match's, so its program was made again at the first throw -> leave it visible and empty for the whole match (`instanceCount` 0, `drawRange` count -1: a program, but no draw; `src/features/daylight-cast-clarity/draw.ts` `stay`).

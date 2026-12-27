@@ -298,6 +298,7 @@ export class MotionDrive {
   private broken = NaN
   private found = new Map<string, { clip: string; strike: number; length: number } | null>()
   private version = -1
+  private calmClip: MotionClip | null = null
 
   constructor(body: MotionBody, element: ElementId = 'earth') {
     this.body = body
@@ -331,14 +332,16 @@ export class MotionDrive {
     const x = m[12] / this.size
     const y = m[13] / this.size
     const z = m[14] / this.size
-    const vx = (x - p.x) / dt
-    const vz = (z - p.z) / dt
-    const v = Math.hypot(vx, vz)
+    const dx = x - p.x
+    const dz = z - p.z
+    const vx = dx / dt
+    const vz = dz / dt
+    const v = Math.sqrt(vx * vx + vz * vz)
     // put somewhere else, not run there
-    const moved = fresh || Math.hypot(x - p.x, z - p.z) > 1.5 + 30 * dt
+    const moved = fresh || Math.sqrt(dx * dx + dz * dz) > 1.5 + 30 * dt
     if (moved && this.placed) this.reset()
     this.placed = true
-    const was = Math.hypot(p.vx, p.vz)
+    const was = Math.sqrt(p.vx * p.vx + p.vz * p.vz)
     p.x = x
     p.y = y
     p.z = z
@@ -375,10 +378,11 @@ export class MotionDrive {
     this.baseY = s.baseY
     const sin = Math.sin(p.yaw)
     const cos = Math.cos(p.yaw)
-    this.speed = Math.hypot(p.vx, p.vz)
+    this.speed = Math.sqrt(p.vx * p.vx + p.vz * p.vz)
     if (this.version !== this.body.lib.version) {
       this.version = this.body.lib.version
       this.found.clear()
+      this.calmClip = null
     }
     if (this.hits < 0) this.seen(s)
     this.happenings(dt, s, sin, cos)
@@ -708,7 +712,8 @@ export class MotionDrive {
     this.look += (aim - this.look) * (1 - Math.exp(-7 * dt))
 
     // the hands: the clip's own fingers when it has them, else a shape for HandRig
-    const c = move ? this.clipOf(move.clip) : (s.calm ? this.body.lib.named(CALM_CLIP) : null) ?? this.body.lib.get(idleRole(this.element))
+    if (!move && s.calm) this.calmClip ??= this.body.lib.named(CALM_CLIP)
+    const c = move ? this.clipOf(move.clip) : (s.calm ? this.calmClip : null) ?? this.body.lib.get(idleRole(this.element))
     this.fingers += ((c?.clip.fingers ? 1 : 0) - this.fingers) * (1 - Math.exp(-14 * dt))
     this.hand = !s.alive ? 'relaxed' : move ? handShape(move.clip) : s.blocking ? IDLE_HAND[this.element] : this.speed > 4 ? 'loose' : this.ready > 0.35 ? IDLE_HAND[this.element] : 'relaxed'
   }

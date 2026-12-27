@@ -5,11 +5,11 @@ import { CityWorld } from '../../bases/integration/city-details/city.ts'
 import { LOAD_SHED } from '../../game/frame-budget.ts'
 import { GroundDecals } from '../../game/ground-decals.ts'
 import { getSettings } from '../../game/settings.ts'
-import { surfaceAt } from '../../game/terrain.ts'
 import { around } from '../combat-impact-polish/wrap.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
 import { CityDay, overCitySkies } from './city-day.ts'
 import { FieldDay } from './field-day.ts'
+import { ImpactGround } from './ground.ts'
 import { ImpactField, type Floor } from './impacts.ts'
 import { QUIET, tierOf } from './rules.ts'
 import { RaidEar, hearMatches, type Tell } from './sources.ts'
@@ -30,7 +30,8 @@ let raid: ImpactField | null = null
 let ear: RaidEar | null = null
 let key = ''
 
-const arena: Floor = { heightAt: surfaceAt, clearAt: (x, z) => GroundDecals.clearAt(x, z) }
+const ground = new ImpactGround()
+const arena: Floor = { heightAt: ground.sample, clearAt: (x, z) => GroundDecals.clearAt(x, z) }
 const inMatch: Tell = (f, x, z, size) => {
   if (key && match) match.add(f, x, z, size, arena, LOAD_SHED.share, getSettings().reduceMotion)
 }
@@ -86,7 +87,7 @@ function mount(ctx: FeatureContext): () => void {
   match = new ImpactField(ctx.scene)
   key = lastPhase = lastElement = ''
   const undo = [
-    hearMatches(inMatch),
+    hearMatches(inMatch, ground.sample),
     overCitySkies(),
     // the base: while it is built, behind its own loading page, so its shaders are compiled with all the others
     around(CityWorld.prototype, 'build', (own, on) => async function (this: CityWorld, rest) {
