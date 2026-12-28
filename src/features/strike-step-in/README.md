@@ -17,7 +17,7 @@ For every fighter the motion library moves, foes too, in every mode. No button, 
 
 (No more than 2.5 cm up and faster than 1 m/s counts as sliding. Measured on the exported fighters' skeletons.) In a live Duel in the
 built game, a first blow from 2 m: Flame's 123 cm before and 11 now, Gale's 181 and 65. What is left comes after the way in, as the
-library shifts the feet about for the clip; on the way in itself nothing slides.
+library shifts the feet about for the clip; on the way in itself it is 0 cm, 7 for Tide.
 
 - **Looks only.** How far, how fast and when a blow goes in, its reach, damage and timing are the game's and not touched. The hips
   stay as they were to a centimetre, the hands to 2 cm as the blow lands (6.5 cm at any other time), and a second later they
