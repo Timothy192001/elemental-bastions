@@ -6,6 +6,7 @@ import { flight } from '../src/features/astra-ref-sprinter-airborne/flight.ts'
 import airborne from '../src/features/astra-ref-sprinter-airborne/register.ts'
 import stride from '../src/features/astra-sprint-biomechanics/register.ts'
 import { runningStride } from '../src/features/astra-sprint-biomechanics/stride.ts'
+import { Flight } from '../src/features/astra-sprint-flight-knee/flight.ts'
 import { SprintPose } from '../src/features/astra-sprint-realism-v2/pose.ts'
 import plugin from '../src/features/astra-sprint-realism-v2/register.ts'
 import polish from '../src/features/hero-locomotion-polish/register.ts'
@@ -99,8 +100,9 @@ for (const home of [true, false]) {
     const before = run(home, hz, false)
     const after = run(home, hz, true)
     expect(after.maxLean).toBeLessThan(22)
-    expect(after.minLean).toBeGreaterThan(16)
-    expect(after.maxLean - after.minLean).toBeGreaterThan(2)
+    expect(after.minLean).toBeGreaterThan(18)
+    // Only the later carriage pass should vary torso pitch at knee crossing.
+    expect(after.maxLean - after.minLean).toBeLessThan(1)
     for (const arm of after.arms) {
       expect(arm.push).toBe(true)
       expect(arm.fold).toBeGreaterThan(35)
@@ -134,7 +136,7 @@ for (const home of [true, false]) {
 }
 
 // SPRINT_PROFILE=1 npx vitest run tests/astra-sprint-realism-v2.vitest.ts
-// Same graph boundary as the Trial 2 budget, plus the three sprint pose
+// Same graph boundary as the Trial 2 budget, plus the four sprint pose
 // layers and a fresh copy of each body joint. No renderer or cloth here.
 it.runIf(process.env.SPRINT_PROFILE === '1').each([true, false])('sprint graph allocation budget (home %s)', home => {
   const { drive, state } = new TestHero(lib, home)
@@ -151,6 +153,8 @@ it.runIf(process.env.SPRINT_PROFILE === '1').each([true, false])('sprint graph a
   const bones = BONES.slice(0, FINGER_START).map(name => body.root.getObjectByName(name)!.quaternion)
   const pose = new SprintPose()
   pose.bind(body)
+  const driveKnee = new Flight()
+  driveKnee.bind(body)
   function batch(count: number) {
     for (let i = 0; i < count; i++) {
       place.z += dt * place.vz
@@ -159,6 +163,7 @@ it.runIf(process.env.SPRINT_PROFILE === '1').each([true, false])('sprint graph a
       flight(body, 1, false)
       for (let b = 1; b < bones.length; b++) bones[b].fromArray(graph.pose.rot, b * 4)
       pose.apply(body, 1)
+      driveKnee.apply(body, place, 1)
     }
   }
   batch(12000)

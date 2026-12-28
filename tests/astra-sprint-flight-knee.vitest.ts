@@ -10,6 +10,9 @@ import starts from '../src/features/astra-ref-run-start-turn-brake/register.ts'
 import airborne from '../src/features/astra-ref-sprinter-airborne/register.ts'
 import stride from '../src/features/astra-sprint-biomechanics/register.ts'
 import plugin from '../src/features/astra-sprint-flight-knee/register.ts'
+import realism from '../src/features/astra-sprint-realism-v2/register.ts'
+import launch from '../src/features/astra-sprint-start-launch/register.ts'
+import footwork from '../src/features/astra-wave5-base-walk-foot-lock/register.ts'
 import posture from '../src/features/astra-wave5-sprint-ref-strip-verify/register.ts'
 import response from '../src/features/ref-sprint-responsiveness/register.ts'
 import * as settings from '../src/game/settings.ts'
@@ -75,8 +78,14 @@ function sample(home: boolean, hz: number, enabled: boolean, speed = home ? 5.14
   let peak = 0, fold = 0, slide = 0, travel = 0, heldGap = 0, jump = 0
   let cycles = 0, lastPhase = 0, lastHeight = 0
   const held: (THREE.Vector3 | null)[] = [null, null]
-  const layers = [inertia, transfer, starts, airborne, stride, plugin, posture, polish, response]
+  // Mount before the initial mode notification, as in the registry.
+  // Unwind the two late hooks first.
+  const layers = [inertia, transfer, starts, airborne, stride, realism, launch, posture, polish, response, plugin, footwork]
   const off = layers.filter(layer => enabled || layer !== plugin).map(layer => layer.mount!(ctx))
+  if (enabled) plugin.onModeChange!(ctx, ctx.mode)
+  footwork.onModeChange!(ctx, ctx.mode)
+  let kneeHeight = -Infinity, minLean = Infinity, maxLean = -Infinity
+  const push = [false, false]
   try {
     for (let i = 0; i < 5 * hz; i++) {
       if (home) {
@@ -92,7 +101,12 @@ function sample(home: boolean, hz: number, enabled: boolean, speed = home ? 5.14
       animator.update(dt, state)
       animator.groundBoots(dt, state)
       if (i < 2 * hz) continue
-      const y = joint('pelvis').y
+      const pelvis = joint('pelvis')
+      const y = pelvis.y
+      const neck = joint('neck_01').sub(pelvis)
+      const lean = Math.atan2(neck.z, neck.y) * 180 / Math.PI
+      minLean = Math.min(minLean, lean)
+      maxLean = Math.max(maxLean, lean)
       if (i > 2 * hz) {
         cycles += (1 + graph.phase - lastPhase) % 1
         jump = Math.max(jump, Math.abs(y - lastHeight))
@@ -109,6 +123,12 @@ function sample(home: boolean, hz: number, enabled: boolean, speed = home ? 5.14
       for (const side of [0, 1] as const) {
         const s = side ? '_r' : '_l'
         const hip = joint('thigh' + s), knee = joint('calf' + s), ankle = joint('foot' + s)
+        kneeHeight = Math.max(kneeHeight, knee.y - hip.y)
+        const rear = side ? '_l' : '_r'
+        const back = joint('calf' + rear)
+        const angle = joint('thigh' + rear).sub(back).angleTo(joint('foot' + rear).sub(back))
+        if (knee.y >= hip.y && gap > 0.05 && angle > 158 * Math.PI / 180 &&
+            back.z < pelvis.z - 0.22 && joint('hand' + rear).z > pelvis.z + 0.5) push[side] = true
         peak = Math.max(peak, Math.atan2(knee.z - hip.z, hip.y - knee.y) * 180 / Math.PI)
         fold = Math.max(fold, Math.atan2(knee.z - ankle.z, knee.y - ankle.y) * 180 / Math.PI)
         // Compare the same world-space toe across consecutive planted frames.
@@ -128,7 +148,8 @@ function sample(home: boolean, hz: number, enabled: boolean, speed = home ? 5.14
       }
     }
     return {
-      cadence: cycles * hz / (3 * hz - 1), peak, fold, swing, clearance, bob: high - low,
+      kneeHeight, minLean, maxLean, push, cadence: cycles * hz / (3 * hz - 1),
+      peak, fold, swing, clearance, bob: high - low,
       air: air / (3 * hz), jump, travel, slip: slide / travel, heldGap,
     }
   } finally {
@@ -136,28 +157,33 @@ function sample(home: boolean, hz: number, enabled: boolean, speed = home ? 5.14
   }
 }
 
-for (const home of [true, false]) {
-  it.each([30, 60])(`keeps the ${home ? 'Base' : 'Match'} sprint low and planted at %i Hz`, hz => {
-    const before = sample(home, hz, false)
-    const run = sample(home, hz, true)
+// Include the speed reached in Duel as well as the fastest flat sprint.
+for (const [home, speed, cadence] of [[true, 5.148, 1.539], [false, 6.96, 1.671], [false, 8.58, 1.858]] as const) {
+  const mode = home ? 'Base' : 'Match'
+  it.each([30, 60])(`drives each knee and holds each ${mode} plant at ${speed} m/s and %i Hz`, hz => {
+    const before = sample(home, hz, false, speed)
+    const run = sample(home, hz, true, speed)
     expect(run.cadence).toBeCloseTo(before.cadence, 8)
-    expect(run.cadence).toBeCloseTo(home ? 1.539 : 1.858, 2)
+    expect(run.cadence).toBeCloseTo(cadence, 2)
     expect(run.travel).toBeGreaterThan(2)
-    expect(run.slip).toBeLessThan(0.02)
+    expect(run.slip).toBeLessThan(0.0001)
     expect(run.heldGap).toBeLessThan(0.015)
-    expect(run.bob).toBeGreaterThan(0.035)
-    expect(run.bob).toBeLessThan(0.075)
-    expect(run.jump * hz).toBeLessThan(1.7)
-    expect(run.clearance).toBeGreaterThan(0.08)
-    expect(run.clearance).toBeLessThan(0.15)
-    expect(run.swing).toBeGreaterThan(0.34)
-    expect(run.swing).toBeLessThan(0.44)
+    // Preserve the airborne layer's arc and check the lower skinned boot.
+    expect(run.bob).toBeCloseTo(before.bob, 2)
+    expect(run.jump).toBeLessThan(before.jump + 0.015)
+    expect(run.clearance).toBeGreaterThan(home ? 0.235 : 0.189)
+    expect(run.clearance).toBeLessThan(0.30)
+    expect(run.swing).toBeGreaterThan(0.40)
+    expect(run.swing).toBeLessThan(0.55)
     expect(run.air).toBeGreaterThan(0.25)
     expect(run.air).toBeLessThan(home ? 0.45 : 0.65)
-    expect(run.peak).toBeGreaterThan(57)
-    expect(run.peak).toBeLessThan(66)
+    expect(run.peak).toBeGreaterThan(91)
+    expect(run.peak).toBeLessThan(95)
+    expect(run.kneeHeight).toBeGreaterThan(0.01)
     expect(run.fold).toBeGreaterThan(98)
-    expect(run.peak).toBeLessThan(before.peak - 20)
+    expect(run.minLean).toBeGreaterThan(18)
+    expect(run.maxLean).toBeLessThan(22)
+    expect(run.push).toEqual([true, true])
   })
 }
 
