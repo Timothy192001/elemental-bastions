@@ -28,7 +28,7 @@ export const OPEN = {
   bodies: 72,
   /** the open road: with no foe within this far (m), a sprint grows to so many metres a second over `ease` seconds */
   alone: 14,
-  road: 9.2,
+  road: 12.88,
   ease: 1.1,
   /** frozen by a move: a captain, a warlord or a rival shakes it off sooner (share of the time) */
   tough: 0.6,

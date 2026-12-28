@@ -29,8 +29,9 @@ export class SprintPose {
     const { legs, phase, duty, pose } = body.graph as Cycle
     if (!legs || !(phase >= 0 && phase < 1 && duty > 0 && duty < 0.4)) return
     const slope = Math.max(Math.abs(legs.feet[0].gy), Math.abs(legs.feet[1].gy))
-    weight *= ramp(slope / body.rest.leg, 0.1, 0.025)
-    if (!weight) return
+    // Steps and slopes need the leg solver. Keep the arm stroke steady
+    // when a boot passes over uneven ground.
+    const legWeight = weight * ramp(slope / body.rest.leg, 0.1, 0.025)
     const p = placeJoints(this.joints, pose, body.rest, FINGER_START).pos
     // The later carriage pass already raises the chest at knee crossing.
     const { pitch, tuck } = this
@@ -44,17 +45,19 @@ export class SprintPose {
       // Rotate around the forearm to draw the elbow in without changing
       // its angle or sending the wrist across the chest.
       const upper = Math.atan2(dz, -dy)
-      const pump = upper * (0.15 + 0.13 * ramp(upper, 0, -75 * rad))
+      const pump = upper * (0.355 + 0.09 * ramp(upper, 0, -75 * rad))
       const flare = Math.atan2(dx, Math.sqrt(dy * dy + dz * dz))
       const side = i === 0 ? 1 : -1
-      const inward = Math.max(0, side * flare - 0.3)
+      const inward = Math.max(0, side * flare - 0.14)
       tuck[arm] = -side * inward * weight
       pitch[arm] = pump * weight
       // Clear the sash on the return stroke. Carry the forearm outward
       // around the upper arm, keeping the elbow close to a right angle.
       const near = ramp(upper, 0, -40 * rad)
+      // Ease the tightest part of the forward stroke open a few degrees.
+      pitch[arm + 1] = 3.25 * rad * (1 - near) * weight
       const width = side * p[h] / body.rest.leg - 0.27 * inward
-      tuck[arm + 1] = -side * Math.min(0.52, Math.max(0, 0.33 - width) * 3.7) * near * weight
+      tuck[arm + 1] = -side * Math.min(0.52, Math.max(0, 0.31 - width) * 3.7) * near * weight
 
       if (legs.stands(i as 0 | 1)) continue
       const u = i === 0 ? phase : phase < 0.5 ? phase + 0.5 : phase - 0.5
@@ -67,7 +70,7 @@ export class SprintPose {
       const t = thigh * 3, k = t + 3, f = k + 3
       const hip = Math.atan2(p[k + 2] - p[t + 2], p[t + 1] - p[k + 1])
       const shin = Math.atan2(p[f + 2] - p[k + 2], p[k + 1] - p[f + 1])
-      const free = weight * ramp(legs.feet[i].since, 0, 0.04)
+      const free = legWeight * ramp(legs.feet[i].since, 0, 0.04)
       const extension = (hip + 47 * rad) * push * free
       const lower = ((shin + 60 * rad) * push - 8 * rad * fold) * free
       pitch[thigh] = extension

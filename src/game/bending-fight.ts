@@ -41,9 +41,11 @@ export const FIGHT = {
   lead: { player: 0.65, recruit: 0.15, samurai: 0.45, shogun: 0.75, master: 0.85 },
   /** water slows the legs: for this long (s), to this share of the usual speed */
   soak: { time: 1.4, slow: 0.72 },
-  /** how fast both fighters walk, and run with Sprint held (m/s) */
+  /** Shared walk and player sprint (m/s). */
   walk: 5.2,
-  sprint: 6.9,
+  sprint: 9.66,
+  /** Closing speed used by the duel AI and both sides of balance simulations (m/s). */
+  aiSprint: 6.9,
   /**
    * Walking while the arms do a move (`stride` in bending-moves.ts): how quickly the feet take up the new speed (a
    * second), and the legs take over from the clip's own planted ones; slower than `least` (m/s) they stand.

@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { expect, it, vi } from 'vitest'
+import { BaseWalker, noInput, WALKER } from '../src/bases/walker/index.ts'
+import { MOVE_FEEL } from '../src/game/move-feel.ts'
 import inertia from '../src/features/astra-loco-inertia/register.ts'
 import start from '../src/features/astra-ref-run-start-turn-brake/register.ts'
 import { flight } from '../src/features/astra-ref-sprinter-airborne/flight.ts'
@@ -19,12 +21,29 @@ import type { MotionInput } from '../src/game/motion-types.ts'
 import * as settings from '../src/game/settings.ts'
 
 const lib = fighter('fire')
+const baseSprint = WALKER.speed * WALKER.sprint
+const matchSprint = 9.74 // Flame in Duel, including the fighter's speed modifier
+
+it('covers 40% more ground only when sprinting', () => {
+  const walker = new BaseWalker({ colliders: [], points: [], onInteract() {} })
+  const input = { ...noInput(), moveY: 1 }
+  for (const sprint of [false, true, false]) {
+    input.sprint = sprint
+    for (let i = 0; i < 60; i++) walker.update(1 / 60, input)
+    const start = walker.state.z
+    for (let i = 0; i < 60; i++) walker.update(1 / 60, input)
+    expect(walker.state.z - start).toBeCloseTo(sprint ? 5.148 * 1.4 : 1.6, 5)
+  }
+  expect(WALKER.run).toBe(3.9)
+  expect(MOVE_FEEL.sprint / 1.32).toBeCloseTo(1.4, 5)
+})
+
 const deg = 180 / Math.PI
 const angle = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) =>
   a.clone().sub(b).angleTo(c.clone().sub(b)) * deg
 
 // Sample the final bones, including the Match clothing clearance pass.
-function run(home: boolean, hz: number, enabled: boolean, speed = home ? 5.148 : 8.58, player = true) {
+function run(home: boolean, hz: number, enabled: boolean, speed = home ? baseSprint : matchSprint, player = true) {
   const hero = new TestHero(lib, home)
   const { drive, state, holder } = hero
   const graph = drive.body.graph as FullGraph & { readonly phase: number }
@@ -41,7 +60,7 @@ function run(home: boolean, hz: number, enabled: boolean, speed = home ? 5.148 :
   const poses = [], contacts = [], phases = []
   const arms = [0, 1].map(() => ({
     low: Infinity, high: -Infinity, back: Infinity, front: -Infinity, rise: -Infinity,
-    wide: 0, minAngle: Infinity, maxAngle: 0, push: false, fold: Infinity,
+    minPitch: Infinity, maxPitch: -Infinity, wide: 0, minAngle: Infinity, maxAngle: 0, push: false, fold: Infinity,
   }))
   let minLean = Infinity, maxLean = -Infinity
   try {
@@ -66,6 +85,9 @@ function run(home: boolean, hz: number, enabled: boolean, speed = home ? 5.148 :
         const s = i === 0 ? '_l' : '_r', other = i === 0 ? '_r' : '_l'
         const arm = arms[i]
         const shoulder = hero.at('upperarm' + s), elbow = hero.at('lowerarm' + s), wrist = hero.at('hand' + s)
+        const pitch = Math.atan2(elbow.z - shoulder.z, shoulder.y - elbow.y) * deg
+        arm.minPitch = Math.min(arm.minPitch, pitch)
+        arm.maxPitch = Math.max(arm.maxPitch, pitch)
         const flex = angle(shoulder, elbow, wrist)
         arm.minAngle = Math.min(arm.minAngle, flex)
         arm.maxAngle = Math.max(arm.maxAngle, flex)
@@ -107,13 +129,16 @@ for (const home of [true, false]) {
       expect(arm.push).toBe(true)
       expect(arm.fold).toBeGreaterThan(35)
       expect(arm.fold).toBeLessThan(55)
-      expect(arm.minAngle).toBeGreaterThan(82)
-      expect(arm.maxAngle).toBeLessThan(99)
+      // The previous stroke spanned 111–113 degrees in side view.
+      expect(arm.maxPitch - arm.minPitch).toBeGreaterThan(74)
+      expect(arm.maxPitch - arm.minPitch).toBeLessThan(90)
+      expect(arm.minAngle).toBeGreaterThan(85)
+      expect(arm.maxAngle).toBeLessThan(95)
       expect(arm.rise).toBeLessThan(-0.05)
-      expect(arm.wide).toBeLessThan(0.10)
+      expect(arm.wide).toBeLessThan(0.055)
       expect(arm.low).toBeLessThan(0.16)
-      expect(arm.high).toBeGreaterThan(0.43)
-      expect(arm.back).toBeLessThan(-0.08)
+      expect(arm.high).toBeGreaterThan(0.39)
+      expect(arm.back).toBeLessThan(-0.01)
       expect(arm.front).toBeGreaterThan(0.52)
     }
     expect(after.arms[0].rise).toBeLessThan(before.arms[0].rise - 0.08)
@@ -135,15 +160,14 @@ for (const home of [true, false]) {
   })
 }
 
-// SPRINT_PROFILE=1 npx vitest run tests/astra-sprint-realism-v2.vitest.ts
 // Same graph boundary as the Trial 2 budget, plus the four sprint pose
 // layers and a fresh copy of each body joint. No renderer or cloth here.
-it.runIf(process.env.SPRINT_PROFILE === '1').each([true, false])('sprint graph allocation budget (home %s)', home => {
+it.each([true, false])('sprint graph allocation budget (home %s)', home => {
   const { drive, state } = new TestHero(lib, home)
   const { body, place } = drive
   const { graph, update } = body
   const dt = 1 / 60
-  place.vz = state.speed = home ? 5.148 : 8.58
+  place.vz = state.speed = home ? baseSprint : matchSprint
   drive.wish(0, 1, true)
   let input!: MotionInput
   body.update = (_dt, told) => { input = told }
@@ -163,7 +187,8 @@ it.runIf(process.env.SPRINT_PROFILE === '1').each([true, false])('sprint graph a
       flight(body, 1, false)
       for (let b = 1; b < bones.length; b++) bones[b].fromArray(graph.pose.rot, b * 4)
       pose.apply(body, 1)
-      driveKnee.apply(body, place, 1)
+      driveKnee.apply(body, place, 1, dt * place.vz)
+      driveKnee.hold(body)
     }
   }
   batch(12000)

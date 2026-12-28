@@ -54,6 +54,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a feature with an `AudioContext` of its own misses the game's limiter, mute and sliders, and is one more thing for iOS to put to sleep -> use the game's (`audio.getContext()`, `getMixer()`), ahead of its one limiter (`src/features/soundscape-wardrums/engine.ts`).
 
 ## Bodies in motion
+- 2026-12-27: At higher sprint speeds, a late transition blend carried swing into the first loaded frames. Include that blend in the skinned boot test and check the support leg immediately before grounding.
 - 2026-12-27: a stride, arm or lean laid over the graph's pose that switches on and off with the graph's state is unseen by its blending: limbs jumped up to 130 degrees and the hips 19 cm in the one frame between a run and a cast -> let a layer come and go over time, and compare the final bones frame by frame across the change (`tests/claude-run-cast-blend.vitest.ts`, `src/features/claude-run-cast-blend/lab/check.cjs`).
 - 2026-12-26: #440 and #441 made the strides quicker and shorter at the same speed (Base jog 2.47 to 2.10 m, sprint 3.35 to 2.57 m), and the hero seemed to run in place though every test passed -> measure ground a stride, and look at the side view beside the last good build (`tools/shots/loco-stride.cjs`, `tests/loco-ground-per-stride.vitest.ts`).
 - 2026-12-26: a foot found to stand by its height alone takes in a swinging one that skims the floor, and its slide reads ten times too high -> it also has to go ahead slower than the body (`gauge` in `tools/shots/loco-stride.cjs`).
@@ -73,6 +74,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: `groundBoots` pulled a sprinting hero back to the floor while both boots were in flight. Keep penetration correction and check both skinned soles after grounding at each eighth of the stride, alongside the lead thigh and opposite wrist. Separate peaks can miss the pose (`tests/astra-ref-sprinter-airborne.vitest.ts`).
 - 2026-12-27: A right angle at the elbow still let the rear elbow rise above its shoulder. Check both elbow heights through the full stride after clothing clearance, including the frame with a high knee and long trailing leg (`tests/astra-sprint-realism-v2.vitest.ts`).
 - 2026-12-27: A 62° thigh cap and a second pelvis arc erased the sprint drive. Check both skinned boots, hip-height knee drive, rear extension and opposite hand together after all pose layers, then measure the planted ball in world space (`tests/astra-sprint-flight-knee.vitest.ts`).
+- 2026-12-28: Raising the shared sprint speed changed which moves bots used and landed. Keep the live opponent and both simulated sides at `FIGHT.aiSprint` and check the player's faster stop against the bare pose (`bending-ai.test.ts`, `bending-fireair.test.ts`, `momentum.test.ts`).
 
 ## Spending
 

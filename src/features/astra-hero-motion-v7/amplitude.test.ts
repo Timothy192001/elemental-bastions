@@ -23,7 +23,9 @@ for (const name of ['fire', 'earth', 'water', 'air', 'stone'] as const) {
     const full = city ? WALKER.run : ELEMENTS[element].playerSpeed
     const speeds = {
       slow: .8, walk: 1.5, jog: city ? full : 4,
-      run: full * MOVE_FEEL.sprint,
+      // This isolated layer has no sprint plant correction. Keep its recorded
+      // match paces here. The skinned flight tests cover the faster contacts.
+      run: full * (city ? MOVE_FEEL.sprint : 1.32),
     }
     const jogCadence = new Map<number, number>()
     for (const [gait, speed] of Object.entries(city ? speeds : { ...speeds, full })) {
