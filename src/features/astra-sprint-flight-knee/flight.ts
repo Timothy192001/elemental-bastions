@@ -1,13 +1,15 @@
 import type { Object3D } from 'three'
 import type { MotionBody } from '../../game/motion-body.ts'
 import type { FullGraph } from '../../game/motion-graph.ts'
-import { LEG_BONES } from '../../game/motion-legs.ts'
+import { LEG_BONES, solveLeg } from '../../game/motion-legs.ts'
 import { ramp } from '../../game/motion-math.ts'
 import { makeJoints, placeJoints } from '../../game/motion-pose.ts'
 import { BONE, BONES, PARENT } from '../../game/motion-rig.ts'
+import type { MotionPlace } from '../../game/motion-types.ts'
 
 type Stride = FullGraph & { readonly phase: number; readonly duty: number }
 const joints = makeJoints()
+const ankle = new Float32Array(3)
 const rad = Math.PI / 180
 
 export class Flight {
@@ -15,12 +17,11 @@ export class Flight {
 
   bind(body: MotionBody | null): void {
     for (let i = BONE.thighL; i <= BONE.footR; i++) this.bones[i] = body?.root.getObjectByName(BONES[i])
-    this.bones[BONE.pelvis] = body?.root.getObjectByName(BONES[BONE.pelvis])
   }
 
   /** Update the graph and just the affected bones after the stride layers
    * have written them. A second full write would repeat arm easing. */
-  apply(body: MotionBody, weight: number): void {
+  apply(body: MotionBody, place: MotionPlace, weight: number): void {
     const { phase, duty, legs, pose } = body.graph as Stride
     if (!legs || !(phase >= 0 && phase < 1 && duty > 0 && duty < 0.5)) return
     const { rest } = body
@@ -28,42 +29,44 @@ export class Flight {
     weight *= ramp(ground / rest.leg, 0.10, 0.02)
     if (weight <= 0) return
 
-    // The fastest strides land just after the phase wraps. Follow that
-    // contact window, easing the pelvis through a lower apex in leg units.
-    const fast = ramp(duty, 0.27, 0.2)
-    const late = 0.035 * fast
-    const step = phase < 0.5 ? phase : phase - 0.5
-    const t = ((step < late ? step + 0.5 : step) - duty) / (0.5 + late - duty)
-    if (t > 0 && !legs.stands(0) && !legs.stands(1)) {
-      const arc = 4 * t * (1 - t)
-      const target = -0.074 - late + (0.042 + 0.6 * late) * arc
-      const change = (target - pose.hips[1]) * weight * ramp(arc, 0, 0.25)
-      // The armature is Z-up and may use different units. Its written
-      // height gives the scale without a matrix update.
-      const pelvis = this.bones[BONE.pelvis]
-      const height = rest.offset[BONE.pelvis * 3 + 2] + pose.hips[1] * rest.leg
-      if (pelvis && height > 0) pelvis.position.z *= 1 + change * rest.leg / height
-      pose.hips[1] += change
-    }
-
+    // The airborne layer already sets the pelvis arc between contacts.
     const { pos, turn } = placeJoints(joints, pose, rest, BONE.ballR + 1)
     const r = pose.rot
     for (let i = 0; i < 2; i++) {
-      if (legs.stands(i as 0 | 1)) continue
       const leg = LEG_BONES[i]
       const h = leg.thigh * 3, k = leg.calf * 3, a = leg.foot * 3
+      const foot = legs.feet[i]
+      if (legs.stands(i as 0 | 1)) {
+        // Keep the solver's landing point. Bleed off residual horizontal
+        // velocity here before it can carry a loaded foot along the ground.
+        foot.gx *= 1 - weight
+        foot.gz *= 1 - weight
+
+        // The soft reach limit can leave the ball a few mm short. Keep
+        // the same leg length and boot pitch, taking up the difference
+        // vertically while grounding keeps the sole on the surface.
+        const sn = Math.sin(place.yaw), cs = Math.cos(place.yaw)
+        const x = foot.x - place.x, z = foot.z - place.z, b = leg.ball * 3
+        const dx = (x * cs - z * sn - pos[b]) * weight
+        const dz = (x * sn + z * cs - pos[b + 2]) * weight
+        if (dx * dx + dz * dz < 1e-12) continue
+        const sx = pos[a] - pos[h], sy = pos[a + 1] - pos[h + 1], sz = pos[a + 2] - pos[h + 2]
+        ankle[0] = pos[a] + dx
+        ankle[1] = pos[h + 1] - Math.sqrt(Math.max(0, sy * sy - dx * (2 * sx + dx) - dz * (2 * sz + dz)))
+        ankle[2] = pos[a + 2] + dz
+        solveLeg(pose, joints, rest, i as 0 | 1, ankle)
+        for (let j = leg.thigh; j <= leg.foot; j++) this.bones[j]?.quaternion.fromArray(r, j * 4)
+        continue
+      }
       const thigh = Math.atan2(pos[k + 2] - pos[h + 2], pos[h + 1] - pos[k + 1])
       const shin = Math.atan2(pos[k + 2] - pos[a + 2], pos[k + 1] - pos[a + 1])
-      const swing = weight * ramp(legs.feet[i].since, 0, 0.045)
-      // Round off the top of the drive, keeping the shin free to unfold.
+      const swing = weight * ramp(foot.since, 0, 0.045)
       const u = i === 0 ? phase : phase < 0.5 ? phase + 0.5 : phase - 0.5
-      const reach = ramp(u, 0.75, 0.96)
-      const limit = (62 - 23 * reach) * rad
-      const hip = swing * ramp(u, 0.56, 0.675) * ramp(u, 0.99, 0.935) * Math.max(0, thigh - limit)
-      // Open the shin as the thigh drops to preserve reach. Faster strides
-      // already open farther, so they need less help.
-      const open = ramp(u, 0.75, 0.89) * ramp(u, 0.95, 0.89)
-      const knee = -swing * rad * (10 * ramp(shin, 80 * rad, 117 * rad) + (14 - 7 * fast) * open)
+      // Meet the opposite push-off just above hip height. Release into
+      // the original downswing so the shin unfolds on the clip's timing.
+      const drive = ramp(u, 0.65, 0.79) * ramp(u, 0.96, 0.835)
+      const hip = swing * drive * (thigh - 93 * rad)
+      const knee = -swing * 10 * rad * ramp(shin, 80 * rad, 117 * rad)
 
       // Figure X expressed in each parent frame. Subtract the parent's
       // pitch so the boot retains the solver's original landing angle.

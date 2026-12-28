@@ -32,14 +32,9 @@ export class SprintPose {
     weight *= ramp(slope / body.rest.leg, 0.1, 0.025)
     if (!weight) return
     const p = placeJoints(this.joints, pose, body.rest, FINGER_START).pos
-    // Open the chest as the knees pass, lean into full separation.
-    // Leave the pelvis and sight line alone.
-    const split = Math.abs(p[BONE.calfL * 3 + 2] - p[BONE.calfR * 3 + 2])
-    const chest = (-4.6 + 3.4 * ramp(split / body.rest.leg, 0, 0.7)) * rad * weight
+    // The later carriage pass already raises the chest at knee crossing.
     const { pitch, tuck } = this
     pitch.fill(0)
-    pitch[BONE.spine1] = chest
-    pitch[BONE.neck] = -chest
 
     for (let i = 0; i < 2; i++) {
       const arm = i === 0 ? BONE.armL : BONE.armR
@@ -54,7 +49,7 @@ export class SprintPose {
       const side = i === 0 ? 1 : -1
       const inward = Math.max(0, side * flare - 0.3)
       tuck[arm] = -side * inward * weight
-      pitch[arm] = pump * weight - chest
+      pitch[arm] = pump * weight
       // Clear the sash on the return stroke. Carry the forearm outward
       // around the upper arm, keeping the elbow close to a right angle.
       const near = ramp(upper, 0, -40 * rad)
@@ -73,8 +68,8 @@ export class SprintPose {
       const hip = Math.atan2(p[k + 2] - p[t + 2], p[t + 1] - p[k + 1])
       const shin = Math.atan2(p[f + 2] - p[k + 2], p[k + 1] - p[f + 1])
       const free = weight * ramp(legs.feet[i].since, 0, 0.04)
-      const extension = (hip + 44 * rad) * push * free
-      const lower = ((shin + 54 * rad) * push - 8 * rad * fold) * free
+      const extension = (hip + 47 * rad) * push * free
+      const lower = ((shin + 60 * rad) * push - 8 * rad * fold) * free
       pitch[thigh] = extension
       pitch[thigh + 1] = lower - extension
       pitch[thigh + 2] = -lower

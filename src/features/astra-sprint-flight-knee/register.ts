@@ -4,12 +4,12 @@ import { getSettings, onSettingsChange } from '../../game/settings.ts'
 import type { FeaturePlugin } from '../types.ts'
 import { Flight } from './flight.ts'
 
-let clear: (() => void) | undefined
+let change: (() => void) | undefined
 
 const plugin: FeaturePlugin = {
   id: 'astra-sprint-flight-knee',
   label: 'Sprint flight and knee drive',
-  onModeChange() { clear?.() },
+  onModeChange() { change?.() },
   mount(ctx) {
     const flight = new Flight()
     let hero: MotionDrive | null = null
@@ -25,7 +25,6 @@ const plugin: FeaturePlugin = {
       hero = null
       weight = 0
     }
-    clear = forget
 
     function player(drive: MotionDrive): boolean {
       const holder = drive.body.root.parent
@@ -41,7 +40,7 @@ const plugin: FeaturePlugin = {
     }
 
     const proto = MotionDrive.prototype
-    const { update, reset } = proto
+    let update: MotionDrive['update'], reset: MotionDrive['reset']
     const moved: MotionDrive['update'] = function (this: MotionDrive, dt, s) {
       update.call(this, dt, s)
       if (!live || reduced || !(dt > 0)) return
@@ -69,20 +68,31 @@ const plugin: FeaturePlugin = {
       weight = steady ? Math.min(1, weight + dt / 0.2) : Math.max(0, weight - dt / 0.08)
       if (weight > 0 && speed > 4.2) {
         const amount = ramp(weight, 0, 1) * ramp(speed, 4.2, 5.1) * ramp(forward / speed, 0.85, 0.98)
-        if (amount > 0) flight.apply(body, amount)
+        if (amount > 0) flight.apply(body, place, amount)
       }
     }
     const restarted = function (this: MotionDrive) {
       if (this === hero) forget()
       reset.call(this)
     }
-    proto.update = moved
-    proto.reset = restarted
+    // Join on the registry's initial mode announcement, after the other
+    // layers have mounted. Combat hip rotation can otherwise move a plant.
+    let joined = false
+    const join = () => {
+      forget()
+      if (joined) return
+      joined = true
+      update = proto.update
+      reset = proto.reset
+      proto.update = moved
+      proto.reset = restarted
+    }
+    change = join
     return () => {
       live = false
       unsubscribe()
       forget()
-      if (clear === forget) clear = undefined
+      if (change === join) change = undefined
       if (proto.update === moved) proto.update = update
       if (proto.reset === restarted) proto.reset = reset
     }
