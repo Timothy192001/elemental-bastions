@@ -74,6 +74,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: `groundBoots` pulled a sprinting hero back to the floor while both boots were in flight. Keep penetration correction and check both skinned soles after grounding at each eighth of the stride, alongside the lead thigh and opposite wrist. Separate peaks can miss the pose (`tests/astra-ref-sprinter-airborne.vitest.ts`).
 - 2026-12-27: A right angle at the elbow still let the rear elbow rise above its shoulder. Check both elbow heights through the full stride after clothing clearance, including the frame with a high knee and long trailing leg (`tests/astra-sprint-realism-v2.vitest.ts`).
 - 2026-12-27: A 62° thigh cap and a second pelvis arc erased the sprint drive. Check both skinned boots, hip-height knee drive, rear extension and opposite hand together after all pose layers, then measure the planted ball in world space (`tests/astra-sprint-flight-knee.vitest.ts`).
+- 2026-12-28: Raising the shared sprint speed changed which moves bots used and landed. Keep the live opponent and both simulated sides at `FIGHT.aiSprint` and check the player's faster stop against the bare pose (`bending-ai.test.ts`, `bending-fireair.test.ts`, `momentum.test.ts`).
 
 ## Spending
 

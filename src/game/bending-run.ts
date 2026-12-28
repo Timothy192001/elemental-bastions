@@ -560,7 +560,8 @@ export class BendRunner {
     d.guard = guarding(st)
     d.ride = d.free && st.stamina > 0 && st.frozen <= 0
     d.sprint = w.sprint && !d.guard
-    d.speed = (d.guard ? BENDING.guard.slow : 1) * (d.sprint ? FIGHT.sprint : FIGHT.walk) * (s.soak > 0 ? FIGHT.soak.slow : 1)
+    const sprintSpeed = stick ? FIGHT.sprint : FIGHT.aiSprint
+    d.speed = (d.guard ? BENDING.guard.slow : 1) * (d.sprint ? sprintSpeed : FIGHT.walk) * (s.soak > 0 ? FIGHT.soak.slow : 1)
     d.jump = d.free && (w.jump || s.jumpT > 0)
     if (d.jump) s.jumpT = 0
     // (the player's early press is kept a moment by game.ts; the foe punches between moves only)
