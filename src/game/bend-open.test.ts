@@ -34,6 +34,11 @@ function at(id: number, x: number, z: number, more: Partial<Mark> = {}): Mark {
   assert.equal(openPace(false, 1), FIGHT.walk, 'walking is Trial 2\'s walk')
   assert.equal(openPace(true, 0), FIGHT.sprint, 'a sprint in a fight is Trial 2\'s sprint')
   assert.equal(openPace(true, 1), OPEN.road)
+  for (const clear of [0, 0.5, 1]) {
+    const previous = 6.9 + (9.2 - 6.9) * clear
+    assert.ok(Math.abs(openPace(true, clear) / previous - 1.4) < 1e-6)
+    assert.equal(openPace(false, clear), 5.2)
+  }
   assert.ok(bodyPace(3) >= 0.85 && bodyPace(20) <= 1.2 && bodyPace(7.3) === 1)
   let c = 0
   for (let i = 0; i < 120; i++) c = stepClear(c, Infinity, true, 1 / 60)

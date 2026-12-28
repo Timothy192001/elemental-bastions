@@ -11,6 +11,7 @@ import { TestHero, fighter } from '../src/features/hero-locomotion-polish/testin
 import type { FeatureContext } from '../src/features/types.ts'
 import type { ElementId } from '../src/game/elements.ts'
 import { footPath } from '../src/game/motion-legs.ts'
+import { MOVE_FEEL } from '../src/game/move-feel.ts'
 import type { FullLibrary } from '../src/game/motion-library.ts'
 import type { MotionInput } from '../src/game/motion-types.ts'
 
@@ -248,7 +249,8 @@ describe('the Base keeps Trial 2 to the letter', () => {
 
   it('walk, jog and sprint', () => {
     const h = hero('fire', 'fire', true)
-    ;([[0.35, false], [1, false], [1, true]] as const).forEach(([stick, sprint], step) => {
+    // Replay the recorded 5.148 m/s sprint at the same speed after the top speed increase.
+    ;([[0.35, false], [1, false], [1.32 / MOVE_FEEL.sprint, true]] as const).forEach(([stick, sprint], step) => {
       for (let i = 0; i < 120; i++) h.frame(stick, 0, sprint)
       const now = joints.flatMap((n) => h.at(n, true).toArray())
       now.forEach((x, i) => expect(Math.abs(x - trial[step][i]), `${joints[Math.floor(i / 3)]}, pace ${step}`).toBeLessThan(1e-5))

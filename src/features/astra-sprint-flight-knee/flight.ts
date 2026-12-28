@@ -13,15 +13,29 @@ const ankle = new Float32Array(3)
 const rad = Math.PI / 180
 
 export class Flight {
+  private planted = 3 // one bit per boot, both set until we see a swing
   private readonly bones = new Array<Object3D | undefined>(BONE.ballR + 1)
 
   bind(body: MotionBody | null): void {
+    this.planted = 3
     for (let i = BONE.thighL; i <= BONE.footR; i++) this.bones[i] = body?.root.getObjectByName(BONES[i])
+  }
+
+  hold(body: MotionBody): boolean {
+    const { legs, pose, phase } = body.graph as Stride
+    if (!legs) return false
+    for (let i = 0; i < 2; i++) {
+      if (!legs.stands(i as 0 | 1)) continue
+      const leg = LEG_BONES[i]
+      for (let b = leg.thigh; b <= leg.foot; b++) this.bones[b]?.quaternion.fromArray(pose.rot, b * 4)
+    }
+    // At high speed the phase wraps just before actual contact.
+    return !this.planted && phase % 0.5 < 0.05
   }
 
   /** Update the graph and just the affected bones after the stride layers
    * have written them. A second full write would repeat arm easing. */
-  apply(body: MotionBody, place: MotionPlace, weight: number): void {
+  apply(body: MotionBody, place: MotionPlace, weight: number, travel: number): void {
     const { phase, duty, legs, pose } = body.graph as Stride
     if (!legs || !(phase >= 0 && phase < 1 && duty > 0 && duty < 0.5)) return
     const { rest } = body
@@ -37,15 +51,26 @@ export class Flight {
       const h = leg.thigh * 3, k = leg.calf * 3, a = leg.foot * 3
       const foot = legs.feet[i]
       if (legs.stands(i as 0 | 1)) {
-        // Keep the solver's landing point. Bleed off residual horizontal
-        // velocity here before it can carry a loaded foot along the ground.
+        // On a long tick the boot can land too far under the hips to
+        // reach toe-off without pulling the pelvis down. Reserve reach
+        // on touchdown only, then hold that point for the whole stance.
+        const sn = Math.sin(place.yaw), cs = Math.cos(place.yaw)
+        if (!(this.planted & (1 << i))) {
+          this.planted |= 1 << i
+          const ahead = (foot.x - place.x) * sn + (foot.z - place.z) * cs
+          // Allow two more ticks of support, up to 45% of a leg behind
+          // the pelvis. Limit the landing reach even after a hitch.
+          const target = Math.min(0.55 * rest.leg, 2 * travel - 0.45 * rest.leg)
+          const lead = Math.max(0, target - ahead) * weight
+          foot.x += sn * lead
+          foot.z += cs * lead
+        }
         foot.gx *= 1 - weight
         foot.gz *= 1 - weight
 
         // The soft reach limit can leave the ball a few mm short. Keep
         // the same leg length and boot pitch, taking up the difference
         // vertically while grounding keeps the sole on the surface.
-        const sn = Math.sin(place.yaw), cs = Math.cos(place.yaw)
         const x = foot.x - place.x, z = foot.z - place.z, b = leg.ball * 3
         const dx = (x * cs - z * sn - pos[b]) * weight
         const dz = (x * sn + z * cs - pos[b + 2]) * weight
@@ -58,6 +83,7 @@ export class Flight {
         for (let j = leg.thigh; j <= leg.foot; j++) this.bones[j]?.quaternion.fromArray(r, j * 4)
         continue
       }
+      this.planted &= ~(1 << i)
       const thigh = Math.atan2(pos[k + 2] - pos[h + 2], pos[h + 1] - pos[k + 1])
       const shin = Math.atan2(pos[k + 2] - pos[a + 2], pos[k + 1] - pos[a + 1])
       const swing = weight * ramp(foot.since, 0, 0.045)

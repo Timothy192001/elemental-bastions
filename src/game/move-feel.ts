@@ -5,8 +5,8 @@
 import { FLIGHT, MOVE, makeMoveState, stepMove, type MoveIntent, type MoveState } from './move.ts'
 
 export const MOVE_FEEL = {
-  /** sprint multiplies the run speed (was a bare 1.32 in game.ts) */
-  sprint: 1.32,
+  /** Sprint multiplies the run speed, including the Base runner. */
+  sprint: 1.848,
   /** the step the measurements use (s) */
   dt: 1 / 120,
   /** target ranges [min, max] (seconds or metres); a number outside its range is what Steps 33-36 tune */
@@ -14,7 +14,8 @@ export const MOVE_FEEL = {
     fullRun: [0.18, 0.25],
     fullSprint: [0.2, 0.35],
     stopSprint: [0.3, 0.4],
-    stopSprintDist: [0.9, 2.0],
+    // Keep the braking time. At 8.6 m/s run speed a full sprint now stops in 2.45 m.
+    stopSprintDist: [0.9, 2.5],
     turn180: [0.25, 0.42],
     jumpHeight: [1.1, 1.5],
     airTime: [0.6, 0.85],

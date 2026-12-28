@@ -6,6 +6,7 @@ import polish from '../../features/hero-locomotion-polish/register.ts'
 import telegraph from '../../features/hero-combat-telegraph-poses/register.ts'
 import { TestHero, fighter } from '../../features/hero-locomotion-polish/testing.ts'
 import type { FeatureContext } from '../../features/types.ts'
+import { MOVE_FEEL } from '../../game/move-feel.ts'
 import { CityWalk } from './walk.ts'
 
 // Local joint positions for the shared stride, seed 7, after two seconds at each successive speed.
@@ -54,10 +55,11 @@ for (const name of ['fire', 'stone', 'earth', 'air', 'water']) {
   scene.add(hero.holder)
   const walk = new CityWalk()
   const expected: number[][] = []
-  const speeds = [0.35, 1, 2]
+  // Replay the recorded sprint at 5.148 m/s, then compare the new full sprint too.
+  const speeds = [0.35, 1, 1.32, MOVE_FEEL.sprint]
   for (const speed of speeds) {
     for (let i = 0; i < 120; i++) {
-      bare.frame(Math.min(speed, 1), 0, speed > 1)
+      bare.frame(speed > 1 ? speed / MOVE_FEEL.sprint : speed, 0, speed > 1)
       expected.push(bare.turns())
     }
   }
@@ -65,12 +67,12 @@ for (const name of ['fire', 'stone', 'earth', 'air', 'water']) {
   try {
     for (const [step, speed] of speeds.entries()) {
       for (let i = 0; i < 120; i++) {
-        hero.frame(Math.min(speed, 1), 0, speed > 1)
+        hero.frame(speed > 1 ? speed / MOVE_FEEL.sprint : speed, 0, speed > 1)
         assert.equal(walk.update(1 / 60, hero.drive.body, hero.state), false)
         assert.equal(polish.layerOf(hero.drive), undefined)
         assert.deepEqual(hero.turns(), expected[step * 120 + i], name + ' stride ' + step + ' frame ' + i)
       }
-      if (name === 'fire') {
+      if (name === 'fire' && step < trial.length) {
         const actual = joints.flatMap(n => hero.at(n, true).toArray())
         actual.forEach((x, i) => assert.ok(Math.abs(x - trial[step][i]) < 1e-5, joints[Math.floor(i / 3)] + ' at ' + speed))
       }
