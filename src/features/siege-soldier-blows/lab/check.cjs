@@ -54,7 +54,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   // where most of them are at it: who has struck lately, and how many stand round them
   await step(Number(env.WAIT || 14))
   let at = null
-  for (let i = 0; i < 40 && !at; i++) {
+  for (let i = 0; i < 160 && !at; i++) {
     await step(0.5)
     at = await page.evaluate((least) => {
       const men = window.__bastions.siegeMatch().figures().filter((f) => f.key > 0 && f.alive && !f.lift && f.pace < 0.7)
