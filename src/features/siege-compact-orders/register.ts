@@ -4,16 +4,7 @@ import type { FeaturePlugin } from '../types.ts'
 // explanation. Keep both lines and let the tile grow when the text wraps.
 // Leave the separate raid drawer and its controls alone.
 const CSS = `
-body.eb-phone .ebod-siege.ebho .ebod-open {
-  min-width: 88px;
-  padding-inline: 7px;
-  gap: 5px;
-}
-body.eb-phone .ebod-siege.ebho .ebod-open svg {
-  width: 18px;
-  height: 18px;
-}
-/* The upright status card starts 22px above the opener's bottom. Allow
+/* The upright status card starts just above the drawer. Allow
    for the timer and capture rows even on phones shorter than 780px. */
 @media (orientation: portrait) and (max-width: 600px) {
   /* The announcer occupies the same strip as the open drawer. */
@@ -21,7 +12,7 @@ body.eb-phone .ebod-siege.ebho .ebod-open svg {
   .ebsg-root:has(.ebsg-timer:not([hidden])) { --ebsco-timer: 13px; }
   .ebsg-root:has(.ebsg-taken:not([hidden])) { --ebsco-capture: 13px; }
   body.eb-phone .ebod-siege.ebho .ebod-drawer {
-    margin-top: calc(46px + var(--ebsco-timer, 0px) + var(--ebsco-capture, 0px));
+    margin-top: calc(48px + var(--ebsco-timer, 0px) + var(--ebsco-capture, 0px));
   }
 }
 /* Three trap labels share one row on More. On the narrowest phones
