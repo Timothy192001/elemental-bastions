@@ -76,6 +76,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-27: A right angle at the elbow still let the rear elbow rise above its shoulder. Check both elbow heights through the full stride after clothing clearance, including the frame with a high knee and long trailing leg (`tests/astra-sprint-realism-v2.vitest.ts`).
 - 2026-12-27: A 62° thigh cap and a second pelvis arc erased the sprint drive. Check both skinned boots, hip-height knee drive, rear extension and opposite hand together after all pose layers, then measure the planted ball in world space (`tests/astra-sprint-flight-knee.vitest.ts`).
 - 2026-12-28: Raising the shared sprint speed changed which moves bots used and landed. Keep the live opponent and both simulated sides at `FIGHT.aiSprint` and check the player's faster stop against the bare pose (`bending-ai.test.ts`, `bending-fireair.test.ts`, `momentum.test.ts`).
+- 2026-12-28: rules that tick slower than the picture (the squads inside the walls: 16 a second) made every soldier who ran after them go and stop with each tick, unseen in stills and in tests that step by whole ticks -> draw between the last two ticks, and measure how a body's speed changes from one picture to the next at 60 a second (`src/features/siege-steady-ranks/lab/measure.ts`).
 
 ## Spending
 
