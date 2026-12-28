@@ -44,7 +44,7 @@ they are if anything in here throws.
 
 ```bash
 npx vitest run tests/siege-strike-marks.vitest.ts   # in `npm test`
-npm run build && SIZE=390x844 SIDE=defender EL=tide FOE=flame OUT=<folder> node src/features/siege-strike-marks/lab/check.cjs
+npm run build && SIZE=390x844 SIDE=defender EL=flame FOE=tide OUT=<folder> node src/features/siege-strike-marks/lab/check.cjs
 ```
 
 ## Limits

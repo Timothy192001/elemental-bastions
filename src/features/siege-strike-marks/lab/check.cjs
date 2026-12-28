@@ -38,7 +38,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   const t0 = Date.now()
   await page.goto(`http://127.0.0.1:${server.address().port}/`)
   await page.waitForFunction(() => window.__bastions && !window.__bastions.loadInfo().up, null, { polling: 200 })
-  await page.evaluate(([s, a, b]) => void window.__bastions.startSiege(s, a, b, {}), side === 'attacker' ? [side, own, foe] : [side, foe, own])
+  await page.evaluate(([s, a, b]) => void window.__bastions.startSiege(s, a, b, {}), [side, own, foe])
   await page.waitForFunction(() => window.__bastions.siegeInfo() && !window.__bastions.loadInfo().up, null, { polling: 200 })
   await page.waitForFunction(() => { window.__bastions.siegeSkip(); return document.body.dataset.state === 'play' }, null, { polling: 200 })
   console.log('in the siege after', ((Date.now() - t0) / 1000).toFixed(0), 's')
