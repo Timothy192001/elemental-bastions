@@ -76,7 +76,7 @@ const NORMAL = /* glsl */ `#include <normal_fragment_maps>
   vec3 cdR1 = cross(cdDy, normal); vec3 cdR2 = cross(normal, cdDx);
   float cdDet = dot(cdDx, cdR1);
   vec3 cdG = sign(cdDet) * (dFdx(cdH) * cdR1 + dFdy(cdH) * cdR2);
-  normal = normalize(abs(cdDet) * normal - cdG);
+  normal = normalize(abs(cdDet) * normal - cdG + normal * 1e-9);
 }
 #endif
 `

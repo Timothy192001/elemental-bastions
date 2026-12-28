@@ -322,7 +322,7 @@ function fittingMaterial(): THREE.MeshStandardMaterial {
           vec3 r1 = cross(dy, normal), r2 = cross(normal, dx);
           float det = dot(dx, r1);
           vec3 g = sign(det) * (dFdx(dtH) * r1 + dFdy(dtH) * r2) * 0.012;
-          normal = normalize(abs(det) * normal - g);
+          normal = normalize(abs(det) * normal - g + normal * 1e-9);
         }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor * vStuff.w * vGlow * (0.5 + dtH);')
   }

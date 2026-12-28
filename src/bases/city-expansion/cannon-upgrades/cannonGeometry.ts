@@ -493,7 +493,7 @@ export function cannonMaterial(): THREE.MeshStandardMaterial {
           vec3 r1 = cross(dy, normal), r2 = cross(normal, dx);
           float det = dot(dx, r1);
           vec3 g = sign(det) * (hx * r1 + hy * r2) * 0.012;
-          normal = normalize(abs(det) * normal - g);
+          normal = normalize(abs(det) * normal - g + normal * 1e-9);
         }`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
         totalEmissiveRadiance += vColor * vStuff.w * max(vHeat, 0.0) * (0.35 + 1.5 * cuH);`)

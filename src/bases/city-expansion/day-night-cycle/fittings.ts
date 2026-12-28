@@ -333,7 +333,7 @@ vec3 r1 = cross(sy, normal);
 vec3 r2 = cross(normal, sx);
 float det = dot(sx, r1);
 vec3 slope = sign(det) * (dFdx(dents) * r1 + dFdy(dents) * r2);
-normal = normalize(abs(det) * normal - slope);`)
+normal = normalize(abs(det) * normal - slope + normal * 1e-9);`)
       .replace('#include <emissivemap_fragment>', `float fire = max(vSurf.z, 0.0);
 float room = max(-vSurf.z, 0.0);
 // coals glow in the cracks between them; a room is brightest low down, by its lamp, behind uneven glass
