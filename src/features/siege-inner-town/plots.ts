@@ -26,8 +26,8 @@ export const TOWN = {
   beside: 0.6,
   /** Between the gate's half of the yard and the Citadel's (z). */
   middle: 4,
-  /** No soldier has been seen nearer to a house than this (m; `lab/walked.ts`). */
-  clear: 0.5,
+  /** A soldier is drawn no nearer to a house than this (m). */
+  body: 0.45,
   /** Metres from the eye at which a house is drawn plainer, and as a mere shape, by quality. */
   ranges: { low: [0, 26], medium: [16, 44], high: [24, 60] } as Readonly<Record<'low' | 'medium' | 'high', readonly [number, number]>>,
   /** How often it is looked how far off they are (s). */
@@ -125,4 +125,29 @@ export function townCircles(plots: readonly Plot[]): Circle[] {
     if (wide > 0 && wide < 3) line(a.maxX, Math.max(a.minZ, b.minZ) + 1.5, b.minX, Math.max(a.minZ, b.minZ) + 1.5)
   }
   return out
+}
+
+/** Whoever would stand in a house is seen beside it: moves `p` out through the nearest side that is open to the yard. `boxes`:
+ *  the houses' footprints. False when there is nothing to do. Leaves nothing behind. */
+export function besideHouses(boxes: readonly Box[], p: { x: number; z: number }): boolean {
+  const r = TOWN.body
+  for (const b of boxes) {
+    const l = p.x - b.minX + r
+    const e = b.maxX + r - p.x
+    const n = p.z - b.minZ + r
+    const f = b.maxZ + r - p.z
+    if (l <= 0 || e <= 0 || n <= 0 || f <= 0) continue
+    // (a side that stands against the wall is no way out, nor is one to the next house of the back row)
+    const row = b.maxZ > YARD.z - 2
+    const west = row || b.minX < -YARD.x + 2 ? Infinity : l
+    const east = row || b.maxX > YARD.x - 2 ? Infinity : e
+    const south = row ? Infinity : f
+    const m = Math.min(west, east, n, south)
+    if (m === n) p.z -= n
+    else if (m === west) p.x -= l
+    else if (m === east) p.x += e
+    else p.z += f
+    return true
+  }
+  return false
 }

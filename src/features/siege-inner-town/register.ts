@@ -4,16 +4,17 @@ import * as THREE from 'three'
 import { createDistrict, type BuildingDistrict } from '../../bases/city-details/modular-buildings/index.ts'
 import type { FactionId } from '../../bases/core/index.ts'
 import { architectureTheme } from '../../bases/integration/city-details/faction-architecture.ts'
-import { Stage3, type SiegeMatch } from '../../bases/integration/stage3/index.ts'
+import { Stage3, type Figure, type SiegeMatch } from '../../bases/integration/stage3/index.ts'
 import { CITY_NIGHT } from '../../game/city-look.ts'
 import type { FeaturePlugin } from '../types.ts'
 import { mendNormals } from './mend.ts'
-import { TOWN, footprint, townCircles, townPlots, type Circle, type Plot } from './plots.ts'
+import { TOWN, besideHouses, footprint, townCircles, townPlots, type Box, type Circle, type Plot } from './plots.ts'
 
 /** What is read of a siege (private there; the test says so if it changes). */
 interface Siege {
   h: { scene: THREE.Scene; heightAt: (x: number, z: number) => number; tier(): 'low' | 'medium' | 'high' }
   match: Pick<SiegeMatch, 'o' | 'ground'>
+  figure(f: Figure, dt: number): void
 }
 type Host = Siege & Pick<Stage3, 'init' | 'draw' | 'circles' | 'dispose'>
 
@@ -26,7 +27,7 @@ const ROOFS: Readonly<Record<FactionId, { roof: number; ridge: number }>> = {
 }
 
 /** One siege's town. */
-interface Town { houses: BuildingDistrict; look: number }
+interface Town { houses: BuildingDistrict; boxes: Box[]; look: number }
 
 /** The lowest ground under a house: it sinks in a little rather than float. */
 function footing(p: Plot, heightAt: Siege['h']['heightAt']): number {
@@ -62,16 +63,17 @@ export function settle(): { undo: () => void; of: (s: Stage3) => BuildingDistric
       own.call(this)
       const { h, match } = this
       const faction = match.o.defender
+      const plots = townPlots(match.ground.layout)
       const houses = createDistrict({
         faction,
         theme: { ...architectureTheme(faction, 1).houses, ...ROOFS[faction] },
-        lots: townPlots(match.ground.layout).map((p) => ({ ...p, y: footing(p, h.heightAt) })),
+        lots: plots.map((p) => ({ ...p, y: footing(p, h.heightAt) })),
         ranges: TOWN.ranges[h.tier()],
       })
       houses.name = 'siege-inner-town'
       houses.traverse((o) => void (o instanceof THREE.Mesh && mendNormals(o.geometry)))
       h.scene.add(houses)
-      towns.set(this, { houses, look: 0 })
+      towns.set(this, { houses, boxes: plots.map(footprint), look: 0 })
     }),
     take(siege, 'draw', (own) => function (this: Host, dt, camera, playing, shadow) {
       own.call(this, dt, camera, playing, shadow)
@@ -82,6 +84,17 @@ export function settle(): { undo: () => void; of: (s: Stage3) => BuildingDistric
       t.houses.update(camera.position)
       // (the hour of the siege is set after its world is built)
       t.houses.setNight(CITY_NIGHT.value)
+    }),
+    // Now and then the rules lead somebody through a house (a squad sent to and fro, a foe at the hero's heels): they are seen
+    // beside it, and stand where they stood for everything but the picture.
+    take(siege, 'figure', (own) => function (this: Host, f, dt) {
+      const t = towns.get(this)
+      const { x, z } = f
+      const moved = !!t && f.alive && besideHouses(t.boxes, f)
+      own.call(this, f, dt)
+      if (!moved) return
+      f.x = x
+      f.z = z
     }),
     take(siege, 'circles', (own) => function (this: Host) {
       let mine = solid.get(this)

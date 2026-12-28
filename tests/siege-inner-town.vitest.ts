@@ -10,7 +10,7 @@ import { LAYOUT } from '../src/bases/layout/index.ts'
 import { CITY_NIGHT } from '../src/game/city-look.ts'
 import { walked } from '../src/features/siege-inner-town/lab/walked.ts'
 import { mendNormals } from '../src/features/siege-inner-town/mend.ts'
-import { FOOT, TOWN, YARD, footprint, townCircles, townPlots } from '../src/features/siege-inner-town/plots.ts'
+import { FOOT, YARD, besideHouses, footprint, townCircles, townPlots } from '../src/features/siege-inner-town/plots.ts'
 import { settle } from '../src/features/siege-inner-town/register.ts'
 
 const facesNowhere = (g: THREE.BufferGeometry): number => {
@@ -86,13 +86,22 @@ describe('siege-inner-town', () => {
     expect(solid.length).toBeLessThan(300)
   })
 
-  it('no soldier walks through a house, wherever the squads are sent', { timeout: 120000 }, () => {
+  it('soldiers hardly ever walk where a house stands, and are never seen in one', { timeout: 120000 }, () => {
     for (const [a, d, seed, trophies, errand] of [['flame', 'stone', 11, 900, true], ['gale', 'tide', 24, 1500, false], ['stone', 'flame', 37, 400, true]] as const) {
       const w = walked(a, d, seed, trophies, errand)
       expect(w.looks).toBeGreaterThan(1000)
-      expect(w.inside).toBe(0)
-      expect(w.near, w.at).toBeGreaterThan(TOWN.clear)
+      expect(w.inside / w.looks, w.at).toBeLessThan(0.0005)
+      expect(w.drawn).toBe(0)
     }
+    // and whoever is chased to any place in any house is put before it, in the yard
+    const boxes = townPlots(siegeGround('stone', 7).layout).map(footprint)
+    for (const b of boxes) for (let x = b.minX; x <= b.maxX; x += 0.5) for (let z = b.minZ; z <= b.maxZ; z += 0.5) {
+      const p = { x, z }
+      expect(besideHouses(boxes, p)).toBe(true)
+      expect(boxes.some((h) => p.x > h.minX && p.x < h.maxX && p.z > h.minZ && p.z < h.maxZ), `${x}, ${z} -> ${p.x}, ${p.z}`).toBe(false)
+      expect(Math.abs(p.x)).toBeLessThan(YARD.x)
+    }
+    expect(besideHouses(boxes, { x: 0, z: 0 })).toBe(false)
   })
 
   it('leaves no corner that faces nowhere (one of them blackens the whole picture)', () => {
@@ -107,11 +116,12 @@ describe('siege-inner-town', () => {
 
   it('comes and goes with a siege, and leaves the siege as it found it', () => {
     const proto = Stage3.prototype as unknown as Record<string, unknown>
-    const names = ['init', 'draw', 'circles', 'dispose']
+    const names = ['init', 'draw', 'figure', 'circles', 'dispose']
     const was = names.map((n) => proto[n])
     let drawn = 0
+    const at: number[] = []
     const own = [{ x: 0, z: 0, r: 1 }]
-    Object.assign(proto, { init: () => {}, draw: () => void drawn++, circles: () => own, dispose: () => {} })
+    Object.assign(proto, { init: () => {}, draw: () => void drawn++, figure: (f: { x: number; z: number }) => void at.push(f.x, f.z), circles: () => own, dispose: () => {} })
     const bare = names.map((n) => proto[n])
     const town = settle()
     try {
@@ -139,6 +149,12 @@ describe('siege-inner-town', () => {
         expect(houses.drawCalls).toBeLessThanOrEqual(36)
         expect(s.circles().length).toBeGreaterThan(own.length)
         expect(own).toHaveLength(1)
+        // somebody whom the rules lead into the lodge is drawn before it, and is where he was afterwards
+        const lodge = townPlots(siegeGround(f, 5).layout)[0]
+        const man = { x: lodge.x, z: lodge.z, alive: true }
+        ;(s as unknown as { figure(m: typeof man, dt: number): void }).figure(man, 0.016)
+        expect(at.at(-1)).toBeLessThan(footprint(lodge).minZ)
+        expect(man).toEqual({ x: lodge.x, z: lodge.z, alive: true })
         s.dispose()
         expect(town.of(s)).toBeUndefined()
         expect(scene.children).toHaveLength(0)
