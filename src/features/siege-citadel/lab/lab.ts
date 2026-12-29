@@ -28,7 +28,7 @@ rest.position.set(0, 4.2, 27.3)
 scene.add(ground, core, rest)
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400)
 const VIEWS: Record<string, [THREE.Vector3Tuple, THREE.Vector3Tuple]> = {
-  front: [[0, 2.2, -2], [0, 9, 33]], three: [[-21, 5, 4], [0, 12.5, 33]], gate: [[-3.5, 1.9, 17], [0, 4.6, 28]], back: [[21, 9, 62], [0, 12, 33]], under: [[1.2, 1.7, 23.5], [0, 6, 28]],
+  front: [[0, 2.2, -2], [0, 9, 33]], three: [[-22, 5, 1], [0, 14, 33]], gate: [[-3.5, 1.9, 17], [0, 4.6, 28]], back: [[21, 9, 62], [0, 12, 33]], under: [[1.2, 1.7, 23.5], [0, 6, 28]],
 }
 let c: Citadel | null = null
 const lab = {
