@@ -42,8 +42,16 @@ export function sitterOf(root: THREE.Object3D, body: MotionBody, state: CaptainS
   }
 }
 
-/** Null when there is no such body or it cannot be put on the library (then the soldiers keep their guard). */
-export async function sitterFor(el: ElementId): Promise<Sitter | null> {
+/** The fighter the crowd's soldier of an element was taken from, on the motion library and with nothing under way. */
+export interface Model {
+  readonly holder: THREE.Group
+  readonly body: MotionBody
+  readonly state: CaptainState
+  step(dt: number): void
+}
+
+/** Null when there is no such body or it cannot be put on the library. */
+export async function modelFor(el: ElementId): Promise<Model | null> {
   const cap = await loadCaptain(el)
   if (!cap) return null
   // (whom crowd.ts baked: `MotionStage` asks for the fighter in the same way)
@@ -55,5 +63,11 @@ export async function sitterFor(el: ElementId): Promise<Sitter | null> {
   const holder = new THREE.Group()
   holder.add(cap.root)
   const state = Object.assign(makeCaptainState(), { groundAt: () => 0 })
-  return sitterOf(holder, drive.body, state, (dt) => cap.animator.update(dt, state))
+  return { holder, body: drive.body, state, step: (dt) => cap.animator.update(dt, state) }
+}
+
+/** Null when there is no such body (then the soldiers keep their guard). */
+export async function sitterFor(el: ElementId): Promise<Sitter | null> {
+  const m = await modelFor(el)
+  return m && sitterOf(m.holder, m.body, m.state, m.step)
 }
