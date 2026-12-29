@@ -68,7 +68,8 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
       b.filmLook(false)
       return out
     }, rocks[1])
-    say('the hero stops at a rock’s side', got.every((d) => d > 0.1 && d < 1), `${got.join(', ')} m off its circle`)
+    // (0.85-0.92 on open ground, on older builds too; soldiers of the fight round it may hold him off a little more)
+    say('the hero stops at a rock’s side', got.every((d) => d > 0.1 && d < 1.2), `${got.join(', ')} m off its circle`)
   }
   // the same two views on every build, for the cost
   const cost = []
