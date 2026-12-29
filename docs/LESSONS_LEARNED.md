@@ -29,6 +29,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: `white-space: nowrap` on a line whose words come from elsewhere ran the siege announcer off an upright phone and under the status card sideways -> let such a line wrap, and check its box at both phone sizes with the longest sentence (`tests/phone-play-audit.vitest.ts`).
 - 2026-12-26: a phone's walkable base has no shadow map (its Low), so a fix to the sun's shadow map never shows there and everything went on floating -> its shadows are `src/features/base-sun-grounding`; look at both when a shadow is wrong.
 - 2026-12-28: each element keeps its own `#ebe-touch` on the page, hidden, so `querySelector('#ebe-touch ...')` may find buttons nobody sees, and a check taps at 0,0 -> ask for `#ebe-touch:not([hidden])` (`src/features/siege-compact-hud/`).
+- 2026-12-29: a duel's "Hajime!" and the standoff's hint were each checked alone and came in the same tick in the same place, so the hint that saves a fifth of the health was unreadable -> look at a screen in the moment things begin, by the game's own clock (`advanceSim` in small steps), and measure all its lines against each other (`src/features/duel-standoff-words/lab/check.cjs`).
 
 ## Speed
 
