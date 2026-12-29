@@ -48,6 +48,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-27: adding fractional seconds to a shared shader uniform cost 16 bytes a frame on Node 22 -> accumulate integer ticks and convert to seconds in the shader. Measure the plugin directly because the siege benchmark only runs its own components (`src/features/astra-face-realism/face.test.ts`).
 - 2026-12-27: The graph alone missed repeated arm clearance and leg solves in the skeleton writer -> measure with the player layers mounted and the player position following the matrix, and discard windows where garbage collection shrank the heap (`tests/astra-wave6-alloc-budget-cleanup.vitest.ts`).
 - 2026-12-27: Match braking varied from 4,279 to 7,135 bytes per tick across fresh Node 22 runs. Repeat the budget test with limited CPUs and keep the rotation math on fixed buffers even inside helpers such as `alignHinge` in `motion-legs.ts` (#489).
+- 2026-12-28: pictures painted in slices of a few milliseconds a frame, fine in the open city, were not done when a siege began: behind the loading screen a frame can take a second, and `ready()` is waited for only so long -> behind a loading screen paint in one go (`weave` in `src/features/siege-woven-banners/loom.ts`).
 - 2026-12-28: A jaw alone passed its allocation check, but moving a loaded fighter with gaze and expressions together exceeded 6,000 bytes per tick. Measure both pose and restore after switching attribute formats (`tests/jaw-buffer-writes.vitest.ts`).
 
 ## Sound
@@ -80,6 +81,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-27: A 62° thigh cap and a second pelvis arc erased the sprint drive. Check both skinned boots, hip-height knee drive, rear extension and opposite hand together after all pose layers, then measure the planted ball in world space (`tests/astra-sprint-flight-knee.vitest.ts`).
 - 2026-12-28: Raising the shared sprint speed changed which moves bots used and landed. Keep the live opponent and both simulated sides at `FIGHT.aiSprint` and check the player's faster stop against the bare pose (`bending-ai.test.ts`, `bending-fireair.test.ts`, `momentum.test.ts`).
 - 2026-12-28: a base siege's clock stops as it is decided, but its soldiers are still drawn: `pace`, `swing` and `hitT` keep their last value, and whoever was walking walked on the spot behind the end card -> once `match.result` is there, draw nobody by those (`src/features/siege-ranks-at-ease/register.ts`).
+- 2026-12-28: the step in to a blow carried both boots flat over the floor at 14 to 17 m/s, over a metre a blow, and no check saw it: they all measured a stride -> measure the slide of the boots in blows and shoves too, on the drawn bones and in the built game (`tests/strike-step-in.vitest.ts`).
 - 2026-12-28: the hips' height in a sprint was tested by its rise and its top only, while where the flight's arc met the stand the whole body dropped 5-7 cm in one frame -> also look at the change from frame to frame, and the change of that (`measure` in `tests/sprint-smooth-bounce.vitest.ts`).
 
 ## Spending
