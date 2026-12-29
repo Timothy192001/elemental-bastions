@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { followersOf } from '../src/bases/integration/stage3/followers.ts'
 import { SiegeMatch } from '../src/bases/integration/stage3/match.ts'
 import { starterBaseLayout } from '../src/bases/layout/index.ts'
-import { INNER, createInner, orderUnit, stepInner, zoneState } from '../src/bases/siege/inner/index.ts'
+import { INNER, createInner, orderUnit, stepInner, strike, zoneState } from '../src/bases/siege/inner/index.ts'
 import flank from '../src/features/siege-inner-flank/register.ts'
 import type { FeatureContext } from '../src/features/types.ts'
 
@@ -64,6 +64,41 @@ it('keeps the larger force on the main route and recalls the last surviving squa
   expect(orders()).toEqual(['auto', 'auto'])
   issue()
   expect(orders()).toEqual(['auto', 'auto'])
+})
+
+it.each(['forge', 'barracks'] as const)('recalls a wing bound for %s only once it outnumbers the main force', target => {
+  const { s, army, orders, issue, tick } = breach([6, 4])
+  if (target === 'barracks') s.turretFire = false
+  issue()
+  // Partial progress from an earlier push is no reason to keep marching.
+  zoneState(s, target).progress = 0.5
+  const main = { kind: 'unit', id: army[0].id } as const
+  strike(s, main, 2 * army[0].each)
+  tick()
+  expect(orders()).toEqual(['auto', target])
+  strike(s, main, army[0].each)
+  tick()
+  expect(orders()).toEqual(['auto', 'auto'])
+  // A fresh Flank can send the smaller squad instead.
+  issue()
+  expect(orders()).toEqual([target, 'auto'])
+})
+
+it.each(['contested', 'alone'])('continues an active capture until the wing is %s', reason => {
+  const { s, army, issue, tick } = breach([6, 4])
+  issue()
+  const zone = zoneState(s, 'forge')
+  const wing = army[1]
+  wing.x = zone.x
+  wing.z = zone.z
+  zone.progress = 0.9
+  strike(s, { kind: 'unit', id: army[0].id }, 5 * army[0].each)
+  tick()
+  expect(wing.order).toBe('forge')
+  if (reason === 'contested') zone.contested = true
+  else strike(s, { kind: 'unit', id: army[0].id }, army[0].each)
+  tick()
+  expect(wing.order).toBe('auto')
 })
 
 it('honours later orders, including one that names the same destination', () => {
