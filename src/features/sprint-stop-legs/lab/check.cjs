@@ -64,6 +64,9 @@ const ok = (what, good, more = '') => { if (!good) bad++; console.log(good ? 'PA
     }
   })
   const B = (f, a) => page.evaluate(f, a)
+  // (the page's size alone: headless Chromium at times refuses to change its window's, as `setViewportSize` does)
+  const cdp = await page.context().newCDPSession(page)
+  const size = (width, height) => cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true })
   await page.goto(`http://127.0.0.1:${server.address().port}/`)
   await page.waitForFunction(() => window.__bastions && !window.__bastions.loadInfo().up, null, { polling: 200 })
   await B(([el, foe]) => void window.__bastions.startMode(el, { mode: 'duel', map: 'sanctuary', teams: 'duo', difficulty: 'samurai', fighterClass: 'samurai', weather: 'clear', army: 'standard', endless: false, duel: { foe, rounds: 3, standoff: false } }), [OWN, FOE])
@@ -129,7 +132,7 @@ const ok = (what, good, more = '') => { if (!good) bad++; console.log(good ? 'PA
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })
     const k = WHICH === undefined ? worst.k : +WHICH
-    await page.setViewportSize({ width: 250, height: 300 })
+    await size(250, 300)
     await B(async () => { window.__shut(false); await window.__frames(3); window.__shut(true) })
     const urls = await B((k) => {
       const H = window.__bastions
@@ -147,10 +150,10 @@ const ok = (what, good, more = '') => { if (!good) bad++; console.log(good ? 'PA
       return all
     }, k)
     urls.forEach((u, i) => fs.writeFileSync(path.join(OUT, `side-${i}.jpg`), Buffer.from(u.split(',')[1], 'base64')))
-    // ... and the page as it is played, in the middle of it, both ways round (a turned page has an empty picture until the
-    // game has drawn again)
+    // ... and the page as it is played, in the middle of it, both ways round (while it is filmed the
+    // game draws no picture of its own)
     for (const [w, h] of [[844, 390], [390, 844]]) {
-      await page.setViewportSize({ width: w, height: h })
+      await size(w, h)
       await B(async (k) => {
         window.__shut(false)
         await window.__frames(4)
@@ -158,11 +161,13 @@ const ok = (what, good, more = '') => { if (!good) bad++; console.log(good ? 'PA
         window.__run(k)
         for (let i = 0; i < 7; i++) window.__tick()
         window.__bastions.freezeSim(true)
+        window.__bastions.filmLook(false)
         window.__shut(false)
         await window.__frames(4)
       }, k)
-      await page.screenshot({ path: path.join(OUT, `page-${w}x${h}.jpg`), type: 'jpeg', quality: 88 })
-      await B(() => { window.__bastions.freezeSim(false); window.__shut(true) })
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 88 })
+      fs.writeFileSync(path.join(OUT, `page-${w}x${h}.jpg`), Buffer.from(data, 'base64'))
+      await B(() => { window.__bastions.freezeSim(false); window.__bastions.filmLook(true); window.__shut(true) })
     }
   }
   ok('no errors', !errors.length, [...new Set(errors)].slice(0, 4).join(' | '))
