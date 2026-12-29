@@ -32,21 +32,33 @@ const ARENA_MAPS = ['drowned-field', 'tide-meadow'] as const
 const first = currentMap().id
 afterAll(() => void useMap(first))
 
-/** Every vertex finite, every index in range, every normal of unit length. */
-function sound(g: THREE.BufferGeometry): void {
+/** Check every vertex and index, returning the distance of the nearest stone to the arena centre. */
+function checkGeometry(g: THREE.BufferGeometry): number {
   const pos = g.getAttribute('position')
   const nor = g.getAttribute('normal')
   const idx = g.getIndex()!
   expect(pos.count).toBeGreaterThan(0)
+  expect(nor.count).toBe(pos.count)
+  // A high-tier arcade has hundreds of thousands of scalar checks. Only invoke Vitest on a failure inside these loops.
+  let nearestSq = Infinity
   for (let i = 0; i < pos.count; i++) {
-    for (const v of [pos.getX(i), pos.getY(i), pos.getZ(i)]) expect(Number.isFinite(v)).toBe(true)
-    const l = Math.sqrt(nor.getX(i) ** 2 + nor.getY(i) ** 2 + nor.getZ(i) ** 2)
-    expect(Math.abs(l - 1)).toBeLessThan(1e-3)
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i)
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+      expect.fail(`Non-finite vertex ${i}: (${x}, ${y}, ${z})`)
+    }
+    nearestSq = Math.min(nearestSq, x * x + z * z)
+    const nx = nor.getX(i), ny = nor.getY(i), nz = nor.getZ(i)
+    const length = Math.sqrt(nx * nx + ny * ny + nz * nz)
+    if (!(Math.abs(length - 1) < 1e-3)) expect.fail(`Normal ${i} has length ${length}`)
   }
   expect(idx.count % 3).toBe(0)
-  for (let i = 0; i < idx.count; i++) expect(idx.getX(i)).toBeLessThan(pos.count)
+  for (let i = 0; i < idx.count; i++) {
+    const v = idx.getX(i)
+    if (!Number.isInteger(v) || v < 0 || v >= pos.count) expect.fail(`Index ${i} refers to vertex ${v} of ${pos.count}`)
+  }
   expect(g.getAttribute('aCarve').count).toBe(pos.count)
   expect(g.boundingSphere).not.toBeNull()
+  return Math.sqrt(nearestSq)
 }
 
 /** A match's scene with the sky and the field day's hills, and the few hooks the plugin asks. */
@@ -107,18 +119,26 @@ describe('the plugin', () => {
 })
 
 describe('the arcade', () => {
+  // Share only the triangle counts with the tier test so the sector buffers can be collected.
+  const fieldCounts: Partial<Record<Tier, number>> = {}
+  function build(map: typeof ARENA_MAPS[number], tier: Tier) {
+    useMap(map)
+    const def = currentMap()
+    const ring = RINGS[map]
+    const open = openings(def, ring.r)
+    const taken = takenOf(def)
+    const built = buildArcade(ring, open, taken, { heightAt }, tier)
+    if (map === 'drowned-field') fieldCounts[tier] = built.triangles
+    return { def, ring, open, taken, built }
+  }
+
   for (const map of ARENA_MAPS) {
     it(`stands past the fight round the ${map}, and leaves the gates, the torii and what stands there open`, () => {
-      useMap(map)
-      const def = currentMap()
-      const ring = RINGS[map]
-      const open = openings(def, ring.r)
-      const taken = takenOf(def)
+      const { def, ring, open, taken, built } = build(map, 'high')
       // four gates, and on the drowned shrine its two torii too
       expect(open.length).toBe(map === 'drowned-field' ? 6 : 4)
       const runs = layRuns(ring, open, taken)
       expect(runs.length).toBeGreaterThan(3)
-      const built = buildArcade(ring, open, taken, { heightAt }, 'high')
       // most of the way round
       const bays = runs.reduce((n, r) => n + r.bays, 0)
       expect(bays / Math.floor((Math.PI * 2 * ring.r) / (5.4 * ring.scale))).toBeGreaterThan(0.45)
@@ -128,17 +148,18 @@ describe('the arcade', () => {
         if (!pillar) expect(inOpening(a, open)).toBe(false)
         else for (const o of open) expect(Math.abs(Math.atan2(Math.sin(a - o.a), Math.cos(a - o.a)))).toBeGreaterThan(o.half * 0.5)
       }
-      // a bay's ends are clear of every pool, prop and outcrop
-      for (const s of built.spots) if (s.r >= 2) for (const c of taken) expect(Math.sqrt((s.x - c.x) ** 2 + (s.z - c.z) ** 2)).toBeGreaterThan(c.r)
+      // Check every bay end against every pool, prop and outcrop without a matcher per pair.
+      for (const s of built.spots) if (s.r >= 2) for (const c of taken) {
+        const dx = s.x - c.x, dz = s.z - c.z
+        const distance = Math.sqrt(dx * dx + dz * dz)
+        if (!(distance > c.r)) {
+          expect.fail(`Bay end (${s.x}, ${s.z}) is ${distance} from (${c.x}, ${c.z}), needs more than ${c.r}`)
+        }
+      }
       // a gate's arch looks out on sky: nothing of ours in the line behind it
       for (const g of gateSites(def)) expect(inOpening(g.a, open)).toBe(true)
       let near = Infinity
-      for (const g of built.sectors) {
-        if (!g) continue
-        sound(g)
-        const p = g.getAttribute('position')
-        for (let i = 0; i < p.count; i++) near = Math.min(near, Math.sqrt(p.getX(i) ** 2 + p.getZ(i) ** 2))
-      }
+      for (const g of built.sectors) if (g) near = Math.min(near, checkGeometry(g))
       expect(near).toBeGreaterThan(KEEP_CLEAR)
       expect(built.sectors.filter(Boolean).length).toBeGreaterThanOrEqual(5)
     })
@@ -146,10 +167,7 @@ describe('the arcade', () => {
 
   it('stands on its ground, never over a hollow', () => {
     for (const map of ARENA_MAPS) {
-      useMap(map)
-      const def = currentMap()
-      const ring = RINGS[map]
-      const built = buildArcade(ring, openings(def, ring.r), takenOf(def), { heightAt }, 'medium')
+      const { built } = build(map, 'medium')
       for (const g of built.sectors) {
         if (!g) continue
         const p = g.getAttribute('position')
@@ -163,16 +181,14 @@ describe('the arcade', () => {
   })
 
   it('builds finer on a better tier, and is the same every time', () => {
-    useMap('drowned-field')
-    const def = currentMap()
-    const ring = RINGS['drowned-field']
-    const tri = TIERS.map((t) => buildArcade(ring, openings(def, ring.r), takenOf(def), { heightAt }, t).triangles)
+    // Build missing tiers when this test runs alone, and always make a fresh second medium arcade.
+    const tri = TIERS.map((t) => fieldCounts[t] ?? build('drowned-field', t).built.triangles)
     console.info(`arcade triangles low / medium / high: ${tri.join(' / ')}`)
     expect(tri[0]).toBeLessThan(tri[1])
     expect(tri[1]).toBeLessThan(tri[2])
     expect(tri[0]).toBeLessThan(90000)
     expect(tri[2]).toBeLessThan(260000)
-    expect(buildArcade(ring, openings(def, ring.r), takenOf(def), { heightAt }, 'medium').triangles).toBe(tri[1])
+    expect(build('drowned-field', 'medium').built.triangles).toBe(tri[1])
     expect(DETAIL.low.flutes).toBe(0)
   })
 })
@@ -183,7 +199,7 @@ describe('the crown', () => {
     const floor = { surfaceAt, ruined: (x: number, z: number, r: number) => ruinAt(x, z, r) !== null }
     const made = TIERS.map((t) => buildCrown(floor, t))
     for (const c of made) {
-      sound(c.geometry)
+      checkGeometry(c.geometry)
       expect(c.merlons).toBeGreaterThan(80)
       c.geometry.computeBoundingBox()
       expect(c.geometry.boundingBox!.max.y).toBeGreaterThan(c.top + 1)
