@@ -27,8 +27,8 @@ page; how an engine rolls, strikes, throws and breaks is `siege-ram-catapult`'s 
 
 ## Cost
 
-A ram is about 7,000 triangles and a trebuchet 6,600 (it was 1,000), under 60% of that on Low. Fifteen draw calls more
-with both kinds on the field (7%; Medium, attacking Flame, shadows included), and 3% more triangles. No picture, light or shader of its own: the kit's surfaces are made behind the loading screen for the Citadel.
+A ram is about 7,000 triangles and a trebuchet 6,600 (it was 1,000), under 60% of that on Low. 15 to 18 draw calls more
+with both kinds on the field (about 8%; Medium, attacking Flame, shadows included), and 3 to 5% more triangles. No picture, light or shader of its own: the kit's surfaces are made behind the loading screen for the Citadel.
 
 ## Checks
 
