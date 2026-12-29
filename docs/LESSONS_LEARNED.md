@@ -48,6 +48,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-27: adding fractional seconds to a shared shader uniform cost 16 bytes a frame on Node 22 -> accumulate integer ticks and convert to seconds in the shader. Measure the plugin directly because the siege benchmark only runs its own components (`src/features/astra-face-realism/face.test.ts`).
 - 2026-12-27: The graph alone missed repeated arm clearance and leg solves in the skeleton writer -> measure with the player layers mounted and the player position following the matrix, and discard windows where garbage collection shrank the heap (`tests/astra-wave6-alloc-budget-cleanup.vitest.ts`).
 - 2026-12-27: Match braking varied from 4,279 to 7,135 bytes per tick across fresh Node 22 runs. Repeat the budget test with limited CPUs and keep the rotation math on fixed buffers even inside helpers such as `alignHinge` in `motion-legs.ts` (#489).
+- 2026-12-28: a second mesh hung on a fighter gets every patch twice when its material borrows the first one's `onBeforeCompile`, for features like the base's night rim walk over a body and patch each material they find: the shader does not compile, and only in the base -> let such a twin always take the original's shader and ignore what is written on it (`fringeOf` in `src/features/hero-hair-edges/fringe.ts`, `tests/hero-hair-edges.vitest.ts`), and look at a new layer in the base as well as in a match.
 
 ## Sound
 
