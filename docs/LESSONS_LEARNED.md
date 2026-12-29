@@ -52,6 +52,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-28: pictures painted in slices of a few milliseconds a frame, fine in the open city, were not done when a siege began: behind the loading screen a frame can take a second, and `ready()` is waited for only so long -> behind a loading screen paint in one go (`weave` in `src/features/siege-woven-banners/loom.ts`).
 - 2026-12-28: A jaw alone passed its allocation check, but moving a loaded fighter with gaze and expressions together exceeded 6,000 bytes per tick. Measure both pose and restore after switching attribute formats (`tests/jaw-buffer-writes.vitest.ts`).
 - 2026-12-29: a roof of the city's building kit that runs out into a point (`roof(..., 'spire')`, `'hip'`) has corners whose normal is zero; lit, one such pixel is no number and the bloom turns the whole page black -> check every corner's normal of what is built from the kit, on all detail levels, and turn those up (`facing` in `src/features/siege-citadel/keep.ts`, `tests/siege-citadel.vitest.ts`).
+- 2026-12-29: solving a skeleton (`RigSolver`) for each of 32 turret crew leaves 40 kB of garbage a frame, for every number handed to a function is boxed, and `Array.sort` leaves two lists more -> what goes round (a reload, a stance, a fall) is recorded once behind the loading screen and only blended in the fight, and a short list is sorted in place (`src/features/siege-gun-crews/tracks.ts`).
 
 ## Sound
 
