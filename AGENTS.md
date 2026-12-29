@@ -1,143 +1,167 @@
-# Rules for agents working in this repository
+# Elemental Bastions — agent instructions
 
-Read `CLAUDE.md` first (stack, commands, file map, conventions), then `docs/LESSONS_LEARNED.md` (what went wrong before).
-This file holds the playbook every session keeps to, Claude's and Astra's alike, and the rule for adding a feature, made
-so that several sessions can work at the same time without a merge conflict.
+Elemental Bastions is a phone-first, single-player browser game. It is a static site and PWA built with Vite 6, strict TypeScript 5.7 and Three.js 0.170. It has no backend. The person you work for is Timothy. This one file is the shared playbook for every agent: Claude, Astra/Codex and others. The full old notes are archived in docs/agent-history.md for reference only; do not load them routinely.
 
-## The playbook
+## Hard rules
 
-1. **Features are plugins.** A new feature is `src/features/<name>/register.ts` and what lies beside it. Do not touch
-   `src/game/game.ts` unless Timothy explicitly asks for it in this task.
-2. **Measure both phone screens.** For every screen you change, check the boxes of its buttons and bars at **844x390 and
-   390x844**: nothing overlaps, sticks out or lies under the notch. On the built game (setup: `tools/visual-critic/README.md`):
-
+1. **Zero new permanent HUD buttons.** New controls go in existing drawers, menus, the pause screen or Settings, or appear only while needed.
+2. **Original names only.** The factions are Flame, Tide, Stone and Gale (Earth/Water/Fire/Air in code). Never use the words avatar, bend or bender, or any other franchise's names, moves, places or wording. This applies on screen and in ids, file names, comments, commits and PRs. Older code is not a precedent. The banned list and alternatives are in `docs/elemental-bases/ip-audit/safe.mjs`.
+3. **Allocation budgets per tick, on Node 22 (CI's version):**
+   - Motion graphs stay under 6,000 bytes.
+   - `tests/ref-vibrant-arena-atmosphere.vitest.ts` stays under 2,000 bytes per tick.
+   - Never loosen a test limit to make it pass.
+   - In hot code, write vector and quaternion maths inline into fixed arrays. Do not use `Math.hypot`, `**` or array destructuring there.
+4. **Keep the loading screen `./art/loading-battle-realistic.jpg`** in `index.html`. Never revert or replace it.
+5. **Keep Last Stand, 1v1/Duel, Fortress and every older mode on the main menu.** Never drop a mode tile.
+6. **Features are plugins.** A feature lives in `src/features/<name>/register.ts` (details below).
+   - Do not edit the shared glue files unless Timothy explicitly asks in this task: `src/game/game.ts`, `index.html`, `public/sw.js`, `src/features/registry.ts`, `src/features/types.ts`, `package.json`.
+   - One rolling integrator owns those files. In your PR, state what they need (test command, CSS prefix, sw `VERSION` bump) and let the integrator add it.
+7. **Movement:** the Base walk stays **1.60 m/s**. Sprint must look athletic. The last good movement reference is commit **`b00c9e1d`**. Trial 2's locomotion (`src/game/motion-gait.ts`, `src/game/motion-graph.ts`) is settled; do not revert it.
+8. **Reuse before you invent.**
+   - Look in this repo first, then for proven open-source code with an MIT or similarly free license. Check the licence, keep its notice and add it to `docs/LICENSES.md`. No copyleft code and nothing of unknown source.
+   - For many of one thing, use `THREE.InstancedMesh` (`src/game/ground-decals.ts`).
+   - For things that come and go in a fight, use pools made up front (`src/game/fx.ts`).
+   - For surfaces, use procedural PBR maps (`src/art/surface-textures.ts`).
+   - For random placement, use a seeded RNG (`makeRng(seed)` in `src/bases/core/`), never `Math.random()`.
+9. **Gate before merging.** All of these must pass:
    ```bash
-   node tools/visual-critic/capture.mjs --sizes phone-landscape,phone-portrait --strict
+   npx tsc --noEmit && npm run build && npm test
    ```
+   The GitHub **"PR gate"** workflow (`.github/workflows/pr-gate.yml`) must also be green. If a merge would break the game and the fix isn't simple, stop and say so.
+10. **Do not deploy.** A push to `main` publishes to GitHub Pages through `.github/workflows/pages.yml`. Never run `netlify deploy` or any production publish.
 
-   It opens the menu, mode menu, walkable base, City Defense and Duel. Measure any other screen yourself;
-   `tools/shots/phone-layout.cjs` does the match HUD held sideways, with notches.
-3. **Original names only.** The four factions are **Flame, Tide, Stone and Gale**. No name, move, place or wording of
-   somebody else's franchise, on screen or in ids, file names, comments, commits and PRs. What is out, and what to write
-   instead: `docs/elemental-bases/ip-audit/safe.mjs`. Older code still has some of it; do not copy it into anything new.
-4. **Reuse before you invent.** Look in this repository first, then for a proven pattern with an MIT or similarly free
-   licence:
-
-   | For | Take |
-   | --- | --- |
-   | Many of one thing | one `THREE.InstancedMesh`: `src/game/ground-decals.ts` |
-   | Things that come and go in a fight | a pool made up front, nothing allocated in a frame: `src/vfx/astra-shaders/pool.ts`, `src/game/fx.ts` |
-   | Surfaces | procedural PBR maps: `src/art/surface-textures.ts` |
-   | Random placement | a seeded source, never `Math.random()`: `makeRng(seed)` in `src/bases/core/` |
-
-   Code or assets from outside: check the licence, keep its notice and add it to `docs/LICENSES.md`. No copyleft, and
-   nothing whose source is unknown.
-5. **Write the lesson down.** Whenever you fix a recurring bug or bottleneck, add one line to `docs/LESSONS_LEARNED.md` in
-   the same PR.
-
-## Guardrails
-
-Each has been broken before; the story and the test that holds it are in `docs/LESSONS_LEARNED.md`.
-
-- **Footsteps** sound when a boot touches the ground, never per print or per metre.
-- **Sound** goes through the game's one `AudioContext` and one limiter. A feature opens no context of its own.
-- **Per-frame code** stays under 6,000 bytes of garbage a tick, motion graph included, on **Node 22** (CI's; Node 24
-  hides some). Write hot vector and quaternion maths out inline into fixed arrays: no `Math.hypot`, `**` or array
-  destructuring.
-- **A button that spends** takes no second press for about 0.45 s after it has paid.
-- **Settled, never to be reverted or replaced:** the loading picture `./art/loading-battle-realistic.jpg` in `index.html`,
-  and Trial 2's locomotion (`src/game/motion-gait.ts`, `src/game/motion-graph.ts`).
-- **A fix counts once seen in the built game** (`npm run build`, not the dev server) at 390x844 and 844x390.
-
-### Locomotion
-
-For any change that touches how a body walks, jogs or sprints. The settled gait above stays settled; these hold when a task
-does ask for a change.
-
-- **Never raise cadence to hide unrealism.** Cadence and stride length are tied: ground per stride = speed / cycles per
-  second. Faster turnover with shorter steps looks like running in place.
-- **Planted feet stay still in world space.** Fix slip by timing or reach, never by shrinking the stride below its natural
-  length.
-- **Report the numbers, before and after**, for walk, jog and sprint, in Base and in a match: ground covered per stride, toe
-  reach ahead of the pelvis, toe lift, mid-stance foot slip.
-- **Compare side-view strips over a ground grid** with the last version Timothy said looked good (for the short strides of
-  #440 and #441: `b00c9e1d`), not only with the commit before yours. Passing tests or a merged PR is not proof.
-- **Sprint target: an Olympic sprinter's mechanics.** Torso lean about 15-22 degrees, high knee drive, full hip extension and
-  push-off, arms bent about 90 degrees swinging front to back past the hip, a steady head.
-- **Base moves at a relaxed human walk by default**; it sprints only on deliberate sprint input. Duel, Attack and Defend
-  move looser and more athletically.
-- **When realism stalls, take real movement, not more sine tweaks.** The library's locomotion clips are keyed by hand
-  (`public/models/forge/CREDITS.txt`: no motion capture). Prefer the shapes of free real sources: Quaternius UAL (CC0, in
-  `public/models/rigged/captain_anims.glb`) or CMU motion capture through `tools/rigging/mocap.py` (free to use; keep its
-  credit).
-
-## A feature is a plugin folder
-
-1. Everything a feature needs lives in `src/features/<name>/`. Its door is `src/features/<name>/register.ts`, and its
-   default export is a `FeaturePlugin`. The registry finds it by its path: there is no list to add it to.
-2. **Never edit `src/game/game.ts` in a feature PR** (unless Timothy explicitly asked for it). Nor
-   `src/features/registry.ts`, `src/features/types.ts` or another feature's folder.
-3. If the context lacks something, use `ctx.hook(name, ...)`: it reaches every `window.__bastions` hook. If there is no
-   hook either, stop and say so; a new one is a PR of its own that adds no feature.
-4. Do not import from `game.ts` (it imports the registry, so that is a cycle). Types (`import type`) are fine, and so are
-   the other modules of `src/game` and the `index.ts` of a folder in `src/bases`.
-
-```ts
-// src/features/rain-bell/register.ts
-import type { FeaturePlugin } from '../types.ts'
-
-let bell: HTMLElement | null = null
-
-const plugin: FeaturePlugin = {
-  id: 'rain-bell', // the folder's name
-  label: 'Rain bell',
-  mount() {
-    bell = document.createElement('div')
-    bell.className = 'ebrb'
-    document.body.append(bell)
-    return () => bell?.remove()
-  },
-  onModeChange(_ctx, mode) {
-    if (bell) bell.hidden = mode !== 'city'
-  },
-}
-
-export default plugin
-```
-
-## What the registry does
-
-| | |
-| --- | --- |
-| `mount(ctx)` | once, when the game has been built, still behind the loading screen; return a function that takes everything away |
-| `update(ctx, dt)` | every frame on every screen, paused or not; `dt` is real seconds, at most 0.1 |
-| `onModeChange(ctx, mode)` | once after `mount`, then at each change: `'menu'`, `'city'`, `'visit'`, `'base'` or a match's mode (`'duel'`, `'stand'`, ...). A rematch in the same mode is no change: watch `ctx.phase` |
-
-- Features run in the order of their folders' names. Do not rely on another one being there.
-- A feature that throws is switched off for the rest of the visit, its cleanup is called and the console names it.
-- The context reads the game anew each time: keep `ctx`, not what it returned. In `'city'` and `'visit'` the picture is
-  another renderer's: `ctx.scene` is the match field and is not drawn there.
-
-## Manners
-
-- Every feature is in the first download. Load anything large with `import()` when it is first needed.
-- Own CSS prefix (`eb??-`, not one in `CLAUDE.md`'s list), injected by the feature; phones come first, held
-  sideways (844x390, with a notch) and upright (390x844); buttons at least 44 px.
-- `update` runs in the frame: allocate nothing there, and touch the page only when something has changed.
-- Lights, and materials that make other shaders recompile, freeze phones in a match (`CLAUDE.md`, "Phone speed").
-- Rules that can be pure go in a file of their own, with a `*.test.ts` beside `register.ts`.
-- `package.json`, `CLAUDE.md` and `public/sw.js` are touched by everyone: say in the PR what they need (the test's command,
-  the CSS prefix, a new `VERSION`) and let whoever merges the wave add it.
-
-## Before a PR
+## Commands
 
 ```bash
-npx tsc --noEmit && npm run build && npm test
+npm install
+npm run dev          # http://127.0.0.1:47321
+npx tsc --noEmit     # strict typecheck
+npm run build        # static site in dist/
+npm test             # full list of tests is in package.json
+npm run test:features
+node --experimental-strip-types --disable-warning=ExperimentalWarning src/game/<file>.ts
 ```
 
-`npm test` begins with `npm run test:features` (`tests/feature-plugins.vitest.ts`), which finds your folder by itself: `id`
-is the folder's name, `label` is not empty, and there is at least one of `mount`, `update` and `onModeChange`. A feature's
-own `*.test.ts` runs only once its command is in `package.json` (last point above).
+## Feature plugin contract
 
-Try it in the built game: `?qa=1` in the address puts a bar on the page that jumps to the walkable base, the upper wall, a
-boss wave, the wardrobe and a duel, with frames and draw calls beside it. Do not deploy; a push to `main` publishes.
+- The default export of `src/features/<name>/register.ts` is a `FeaturePlugin` (`src/features/types.ts`) with these fields:
+  - `id`: the folder name.
+  - `label`: must not be empty.
+  - At least one of `mount`, `update` or `onModeChange`.
+- `registry.ts` finds the plugin by `import.meta.glob`; there is no list to edit.
+- `tests/feature-plugins.vitest.ts`, run by `npm test`, checks this metadata.
+- **`mount(ctx)`** runs once, behind the loading screen. It returns a cleanup function.
+- **`update(ctx, dt)`** runs every frame on every screen, paused or not. `dt` is in real seconds, at most 0.1.
+  - Allocate nothing in `update`.
+  - Touch the DOM only when something has changed.
+- **`onModeChange(ctx, mode)`** receives `'menu' | 'city' | 'visit' | 'base'` or a match `ModeId`. A rematch in the same mode is not a change; watch `ctx.phase`.
+- **Context and hooks:**
+  - The context is read fresh each time, so keep `ctx`, not the values it returned.
+  - In `'city'` and `'visit'` another renderer draws the picture, so `ctx.scene` is not shown there.
+  - If the context lacks something, call `ctx.hook(name, ...)`, which reaches the `window.__bastions` hooks. If no hook exists, stop and say so; a new hook is its own PR.
+- **What a plugin must not do:**
+  - Do not import values from `game.ts`; that creates a cycle. `import type` is fine.
+  - Do not rely on other features being present. Plugins run in folder-name order, and one that throws is switched off.
+- **Code organisation:**
+  - Give each feature its own CSS prefix (`eb??-`), unused elsewhere and injected by the feature. Check existing CSS to avoid collisions.
+  - Load large assets with `import()` on first use.
+  - Put pure rules in their own file with a `*.test.ts` beside it.
+
+## Directory overview
+
+| Path | Contents |
+| --- | --- |
+| `src/game/` | Match loop and systems. |
+| `src/game/game.ts` | Glue file. Owns runtime state, the frame loop, camera and `window.__bastions` test hooks. |
+| `src/game/sim.ts`, `move.ts`, `modes.ts`, `combo.ts`, `guard.ts` | Pure rule modules. Keep `sim.ts` pure, with no DOM, Three.js or I/O. |
+| `src/features/` | Plugins. |
+| `src/bases/` | Elemental Bases (walkable city, sieges, social). One folder per step; import a folder only through its `index.ts`; shared types live only in `core/`. Rules are pure, DOM code goes in a separate file. |
+| `src/audio/`, `src/character/`, `src/progression/`, `src/combat/` | Sound pack, stances and secondary motion, retention loop, hit reactions. |
+| `public/` | Models, sfx, the PWA files and `sw.js`. |
+| `tools/shots/` | Dev-only Playwright checks and pictures. |
+| `tools/*-lab/` | Dev-only viewers. |
+| `docs/` | Plans and pictures. |
+
+Each module or folder usually has a README or a header comment; read that instead of guessing.
+
+## Gameplay conventions
+
+- **HUD layout:** kill feed top-left, radar top-right, tickets top-center is the target; check the current layout for collisions.
+- **Modes:** anything mode-specific is read from `this.mode` (`modes.ts`).
+  - To add a mode, add a `ModeId`, a `MODES` entry and a branch in every switch; TypeScript flags any missing branch.
+  - Never use `a.faction === b.faction` to mean "same side"; use the team-aware `foe(a, b)`.
+- **Combat Depth systems** (heavies, Surge, Balance and the rest) run only in `usesDepth` modes. Classic modes hide that HUD.
+
+## Movement and locomotion lessons
+
+These apply to any change to walk, jog or sprint:
+
+- **Never raise cadence to hide unrealism.** Ground per stride = speed / cycles per second.
+- **Planted feet stay still in world space.** Fix slip with timing or reach, never by shrinking the stride.
+- **Report before/after numbers** for walk, jog and sprint, in Base and in a match:
+  - stride ground coverage
+  - toe reach ahead of the pelvis
+  - toe lift
+  - mid-stance foot slip
+- **Compare side-view strips over a ground grid against that earlier good movement reference**, not only against the previous commit. Use `tools/shots/loco-stride.cjs`.
+- **Sprint target: sprinter mechanics.**
+  - torso lean of about 15–22°
+  - high knee drive
+  - full hip extension
+  - arms bent about 90° and swinging past the hip
+  - a steady head
+- **Base walks relaxed by default** and sprints only on deliberate sprint input (Shift or the stick at its rim). Duel, Attack and Defend move more athletically.
+- **When realism stalls, use real motion sources** rather than more sine tweaks: Quaternius UAL (CC0) or CMU mocap through `tools/rigging/mocap.py`, keeping its credit.
+
+## Phone and UI checks
+
+- **Check every changed screen at 844×390 and 390×844 in the built game** (`npm run build`, not the dev server). Look for overlaps, controls sticking out, and anything under the notch or outside the safe areas.
+  - `node tools/visual-critic/capture.mjs --sizes phone-landscape,phone-portrait --strict` covers the menu, mode menu, base, City Defense and Duel.
+  - `tools/shots/phone-layout.cjs` covers the match HUD.
+- **Touch targets** are at least 44 px.
+- **Overlays:**
+  - Stop pointer events from reaching the game.
+  - Use a capture-phase key listener with `stopImmediatePropagation`, and remove it on close (a leftover listener once blocked WASD).
+  - Exit pointer lock when a modal opens.
+  - Restore input after close; WASD and look must work again (regression check).
+- **z-index:** HUD 4, pause 18, settings 21, full overlays 40, toasts 60, QA bar 70, loading screen 80. Don't invent higher values without a reason.
+- **QA bar:** `?qa=1` adds a bar that jumps to the base, wall defense, a boss wave, the wardrobe and a duel, and shows FPS and draw calls.
+
+## Performance lessons
+
+- **On phones, any shader recompile mid-match is a freeze.**
+  - Never change the number of lights; keep idle lights at intensity 0.
+  - Never add materials that force recompiles mid-match.
+  - Frame-budget steps change only uniforms, sizes and counts.
+  - Compile new looks in the menu warm-up (`renderer.compileAsync`).
+- **`perf.ts` owns pixel ratio and shadows.** `Game.resize()` must not set the pixel ratio. Auto quality must not oscillate.
+- **Shared shader text:** custom materials that share `onBeforeCompile` text need their own `customProgramCacheKey`.
+- **Headless Chrome may not run requestAnimationFrame** during `waitForTimeout`. Use `__bastions.advanceSim(seconds)` instead; a frozen clock is not a sim bug.
+- **No debug globals:** never ship a temporary `window.__ebGame`-style global.
+
+## Sound
+
+- All sound goes through the game's single `AudioContext` and single limiter (the mixer). A feature opens no context of its own.
+- Mute overrides every slider.
+- Footsteps fire on boot contact, never per print or per metre.
+
+## Tests
+
+- Tests are Node scripts run with `--experimental-strip-types` and imports that use `.ts` extensions. Add new `*.test.ts` files to `package.json` through the integrator.
+- `package.json` may hold each script name only once; a duplicate key silently wins.
+- Vitest is only for `tests/*.vitest.ts`. Never import it in `src`.
+- `tsconfig` has `"types": []`. Extend `src/game/node-assert.d.ts` if a test needs more assert methods.
+- Wrap all `localStorage` access in try/catch.
+
+## Other short lessons
+
+- A button that spends a resource ignores a second press for about 0.45 s after it pays.
+- Passing tests or a merged PR are not proof that a visual or movement bug is fixed. A fix counts only once it has been seen in the built game at both phone sizes.
+- When you fix a recurring bug or bottleneck, add one line to `docs/LESSONS_LEARNED.md` in the same PR.
+- AI-team drafts in `ai-team/` were written against code excerpts. Verify every name they use against the real code before using them.
+
+## Secrets and deploy
+
+- Never commit `.env`, `.netlify`, tokens, credentials or API keys.
+- The live site is GitHub Pages (Source: GitHub Actions, `PAGES_BASE=/elemental-bastions`).
+- When phones should drop their offline cache, the integrator bumps `VERSION` in `public/sw.js`.
