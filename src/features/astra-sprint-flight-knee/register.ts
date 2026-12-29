@@ -1,3 +1,4 @@
+import { CaptainAnimator } from '../../game/captain.ts'
 import { MotionDrive } from '../../game/motion-drive.ts'
 import { ramp } from '../../game/motion-math.ts'
 import { getSettings, onSettingsChange } from '../../game/settings.ts'
@@ -14,6 +15,7 @@ const plugin: FeaturePlugin = {
     const flight = new Flight()
     let hero: MotionDrive | null = null
     let weight = 0
+    let locked = false
     let live = true
     let reduced = getSettings().reduceMotion
     const unsubscribe = onSettingsChange(s => {
@@ -23,6 +25,7 @@ const plugin: FeaturePlugin = {
     const forget = () => {
       flight.bind(null)
       hero = null
+      locked = false
       weight = 0
     }
 
@@ -42,6 +45,7 @@ const plugin: FeaturePlugin = {
     const proto = MotionDrive.prototype
     let update: MotionDrive['update'], reset: MotionDrive['reset']
     const moved: MotionDrive['update'] = function (this: MotionDrive, dt, s) {
+      if (this === hero) locked = false
       update.call(this, dt, s)
       if (!live || reduced || !(dt > 0)) return
       const { body, place } = this
@@ -68,9 +72,27 @@ const plugin: FeaturePlugin = {
       weight = steady ? Math.min(1, weight + dt / 0.2) : Math.max(0, weight - dt / 0.08)
       if (weight > 0 && speed > 4.2) {
         const amount = ramp(weight, 0, 1) * ramp(speed, 4.2, 5.1) * ramp(forward / speed, 0.85, 0.98)
-        if (amount > 0) flight.apply(body, place, amount)
+        if (amount > 0) flight.apply(body, place, amount, forward * dt)
+        locked = amount === 1
       }
     }
+    // A late transition blend can carry a little swing into the first
+    // loaded frames. Restore only the support leg before sole sampling.
+    const boots = CaptainAnimator.prototype
+    const { groundBoots } = boots
+    const grounded: CaptainAnimator['groundBoots'] = function (this: CaptainAnimator, dt, s) {
+      if (!live || !locked || !hero || this.motion !== hero) return groundBoots.call(this, dt, s)
+      const landing = flight.hold(hero.body)
+      const root = hero.body.root
+      const y = root.position.y
+      groundBoots.call(this, dt, s)
+      // Never pull an approaching sole onto the ground a frame early.
+      if (landing && s.speed * dt > 0.3 * hero.body.rest.leg && root.position.y < y) {
+        root.position.y = y
+        root.updateMatrixWorld(true)
+      }
+    }
+    boots.groundBoots = grounded
     const restarted = function (this: MotionDrive) {
       if (this === hero) forget()
       reset.call(this)
@@ -93,6 +115,7 @@ const plugin: FeaturePlugin = {
       unsubscribe()
       forget()
       if (change === join) change = undefined
+      if (boots.groundBoots === grounded) boots.groundBoots = groundBoots
       if (proto.update === moved) proto.update = update
       if (proto.reset === restarted) proto.reset = reset
     }

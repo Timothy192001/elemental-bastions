@@ -16,7 +16,7 @@ export const SIM = {
   ring: 22,
   round: 99,
   walk: FIGHT.walk,
-  sprint: FIGHT.sprint,
+  sprint: FIGHT.aiSprint,
   /** how fast the legs reach a new speed (share a second) */
   grip: 11,
   jump: 6.4,

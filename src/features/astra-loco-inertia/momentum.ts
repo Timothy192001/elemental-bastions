@@ -42,7 +42,9 @@ export class Momentum {
 
     // Average the impulse across the first step. A short walk input can have
     // the same initial acceleration as a sprint, so scale by speed as well.
-    const k = 1 - Math.exp(-dt / (relaxed ? 0.095 : 0.075))
+    // Keep the last braking impulse. After a full tick at rest, let the
+    // springs settle without feeding them the previous step's acceleration.
+    const k = v === 0 && last === 0 ? 1 : 1 - Math.exp(-dt / (relaxed ? 0.095 : 0.075))
     const weight = ramp(Math.max(v, last), 0.4, 5)
     const effort = relaxed ? 0.18 + 0.82 * weight : 0.36 + 0.64 * weight
     this.push += ((v - last) * effort / dt - this.push) * k

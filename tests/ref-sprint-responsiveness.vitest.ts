@@ -260,10 +260,16 @@ describe('on the hero', () => {
   })
 
   it.each(['Base', 'Match'] as const)('%s: banks further into a cut, alike on both sides, in one flow', (place) => {
-    const was = throwOver(place, false, -1, 0)
+    // The faster stride changes which foot is down at the cut. Compare
+    // both directions so the starting lean cancels out.
+    const bareLeft = throwOver(place, false, -1, 0)
+    const bareRight = throwOver(place, false, 1, 0)
     const left = throwOver(place, true, -1, 0)
     const right = throwOver(place, true, 1, 0)
-    expect(left.bank).toBeGreaterThan(was.bank + 2)
+    expect(left.bank).toBeGreaterThan(bareLeft.bank)
+    expect(right.bank).toBeLessThan(bareRight.bank)
+    expect((left.bank - right.bank) / 2).toBeGreaterThan((bareLeft.bank - bareRight.bank) / 2 + 2)
+    expect(right.bank).toBeGreaterThan(-26)
     expect(left.bank).toBeLessThan(26)
     expect(right.bank).toBeLessThan(-15)
     // (degrees in a sixtieth of a second)

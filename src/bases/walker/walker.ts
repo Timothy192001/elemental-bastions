@@ -23,8 +23,8 @@ export const WALKER = {
   /** a fighter's run (m/s): the pace on the walls in Defend, and what a footstep's weight is measured by */
   run: RUN,
   /** how fast the pace asked for grows from the walk to the sprint, and falls back (m/s each second) */
-  hurry: 4.5,
-  ease: 6,
+  hurry: 7,
+  ease: 9.5,
   /** the longest step of the rules, and the longest frame they make up for (s) */
   step: 1 / 60,
   frameMost: 0.1,
@@ -100,7 +100,8 @@ function tick(w: WalkerState, shapes: readonly Shape[], wantX: number, wantZ: nu
 export function stepWalker(w: WalkerState, input: WalkerInput, camYaw: number, shapes: readonly Shape[], dt: number): void {
   // (a sprint is worked up to from the walk, never carried over from before a stop)
   const goal = input.sprint && (input.moveX !== 0 || input.moveY !== 0) ? WALKER.speed * WALKER.sprint : WALKER.speed
-  walkAt(w, input, camYaw, shapes, goal, dt, WALKER.hurry, WALKER.ease)
+  // Keep the first push from a walk gentle until the loaded toe lifts.
+  walkAt(w, input, camYaw, shapes, goal, dt, w.pace < 2.1 ? 4.5 : WALKER.hurry, WALKER.ease)
 }
 
 /** The same at a pace of `goal` m/s for a full stick, reached by `hurry` and `ease` m/s each second (left out: at once). */

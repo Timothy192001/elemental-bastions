@@ -28,6 +28,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a feature that puts its own `<style>` in the page comes after `src/style.css`, so at equal weight it takes only the properties it names: the base menu's chosen tab kept dark letters on its dark background -> outweigh it (`body ...`) and set letters and background in one rule (`tests/phone-play-audit.vitest.ts`).
 - 2026-12-26: `white-space: nowrap` on a line whose words come from elsewhere ran the siege announcer off an upright phone and under the status card sideways -> let such a line wrap, and check its box at both phone sizes with the longest sentence (`tests/phone-play-audit.vitest.ts`).
 - 2026-12-26: a phone's walkable base has no shadow map (its Low), so a fix to the sun's shadow map never shows there and everything went on floating -> its shadows are `src/features/base-sun-grounding`; look at both when a shadow is wrong.
+- 2026-12-28: each element keeps its own `#ebe-touch` on the page, hidden, so `querySelector('#ebe-touch ...')` may find buttons nobody sees, and a check taps at 0,0 -> ask for `#ebe-touch:not([hidden])` (`src/features/siege-compact-hud/`).
 
 ## Speed
 
@@ -47,6 +48,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-27: adding fractional seconds to a shared shader uniform cost 16 bytes a frame on Node 22 -> accumulate integer ticks and convert to seconds in the shader. Measure the plugin directly because the siege benchmark only runs its own components (`src/features/astra-face-realism/face.test.ts`).
 - 2026-12-27: The graph alone missed repeated arm clearance and leg solves in the skeleton writer -> measure with the player layers mounted and the player position following the matrix, and discard windows where garbage collection shrank the heap (`tests/astra-wave6-alloc-budget-cleanup.vitest.ts`).
 - 2026-12-27: Match braking varied from 4,279 to 7,135 bytes per tick across fresh Node 22 runs. Repeat the budget test with limited CPUs and keep the rotation math on fixed buffers even inside helpers such as `alignHinge` in `motion-legs.ts` (#489).
+- 2026-12-28: A jaw alone passed its allocation check, but moving a loaded fighter with gaze and expressions together exceeded 6,000 bytes per tick. Measure both pose and restore after switching attribute formats (`tests/jaw-buffer-writes.vitest.ts`).
 
 ## Sound
 
@@ -54,6 +56,9 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a feature with an `AudioContext` of its own misses the game's limiter, mute and sliders, and is one more thing for iOS to put to sleep -> use the game's (`audio.getContext()`, `getMixer()`), ahead of its one limiter (`src/features/soundscape-wardrums/engine.ts`).
 
 ## Bodies in motion
+- 2026-12-28: every check of the stride went straight ahead, so nobody saw that a sidestepping foot skated a centimetre over the floor for up to half the time: a planted foot's slip does not show it -> count low, quick feet as well, sideways and backwards (`tests/duel-sidestep-footwork.vitest.ts`), and in a live fight, where the way is never quite sideways and the gaits' landings are uneven.
+- 2026-12-28: feet lifted over the graph's pose passed every check on the skeleton and still slid in the game: `groundBoots` runs last and pulls the body down until the lower boot is on the floor -> check anything that raises both feet on the bones after `groundBoots`, hips included (the last test in `tests/duel-sidestep-footwork.vitest.ts`).
+- 2026-12-27: At higher sprint speeds, a late transition blend carried swing into the first loaded frames. Include that blend in the skinned boot test and check the support leg immediately before grounding.
 - 2026-12-27: a stride, arm or lean laid over the graph's pose that switches on and off with the graph's state is unseen by its blending: limbs jumped up to 130 degrees and the hips 19 cm in the one frame between a run and a cast -> let a layer come and go over time, and compare the final bones frame by frame across the change (`tests/claude-run-cast-blend.vitest.ts`, `src/features/claude-run-cast-blend/lab/check.cjs`).
 - 2026-12-26: #440 and #441 made the strides quicker and shorter at the same speed (Base jog 2.47 to 2.10 m, sprint 3.35 to 2.57 m), and the hero seemed to run in place though every test passed -> measure ground a stride, and look at the side view beside the last good build (`tools/shots/loco-stride.cjs`, `tests/loco-ground-per-stride.vitest.ts`).
 - 2026-12-26: a foot found to stand by its height alone takes in a swinging one that skims the floor, and its slide reads ten times too high -> it also has to go ahead slower than the body (`gauge` in `tools/shots/loco-stride.cjs`).
@@ -73,6 +78,8 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: `groundBoots` pulled a sprinting hero back to the floor while both boots were in flight. Keep penetration correction and check both skinned soles after grounding at each eighth of the stride, alongside the lead thigh and opposite wrist. Separate peaks can miss the pose (`tests/astra-ref-sprinter-airborne.vitest.ts`).
 - 2026-12-27: A right angle at the elbow still let the rear elbow rise above its shoulder. Check both elbow heights through the full stride after clothing clearance, including the frame with a high knee and long trailing leg (`tests/astra-sprint-realism-v2.vitest.ts`).
 - 2026-12-27: A 62° thigh cap and a second pelvis arc erased the sprint drive. Check both skinned boots, hip-height knee drive, rear extension and opposite hand together after all pose layers, then measure the planted ball in world space (`tests/astra-sprint-flight-knee.vitest.ts`).
+- 2026-12-28: Raising the shared sprint speed changed which moves bots used and landed. Keep the live opponent and both simulated sides at `FIGHT.aiSprint` and check the player's faster stop against the bare pose (`bending-ai.test.ts`, `bending-fireair.test.ts`, `momentum.test.ts`).
+- 2026-12-28: the hips' height in a sprint was tested by its rise and its top only, while where the flight's arc met the stand the whole body dropped 5-7 cm in one frame -> also look at the change from frame to frame, and the change of that (`measure` in `tests/sprint-smooth-bounce.vitest.ts`).
 
 ## Spending
 
@@ -111,3 +118,4 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-27: a team fight gives everybody two to three times a duellist's health, and `hurt.ts` `hitWeight` goes by the share lost: the hardest blows there weighed as light, and nothing that waits for a heavy one ever came -> weigh against `DUEL_ELEMENT[element].health` too (`claude-ref-arena-combat-feel` `isHeavy`).
 - 2026-12-26: `surfaceAt` leaves about 300 bytes behind for each call, so nine calls a frame cost half of the 6,000 bytes a tick -> for what asks in every frame keep the grid's corners (`Ground` in `src/features/combat-trails-sparks/ground.ts`: the same height, nearly free).
 - 2026-12-27: an effect mesh hidden until its first use is compiled behind the loading screen, but for a number of lights that is not yet the match's, so its program was made again at the first throw -> leave it visible and empty for the whole match (`instanceCount` 0, `drawRange` count -1: a program, but no draw; `src/features/daylight-cast-clarity/draw.ts` `stay`).
+- 2026-12-28: soldiers had blown-out white and black patches that no texture or light explained: `clusterSimplify` turns triangles over where cloth folds (a quarter of those of a crowd soldier), and a two-sided material then lights them from behind -> after simplifying a shape, compare each triangle with its corners' normals, and look at a soldier from 3 m on the side the sun is on (`src/features/soldier-surface-repair`).

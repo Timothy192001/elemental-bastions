@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { beforeAll, expect, it, vi } from 'vitest'
+import { MOVE_FEEL } from '../src/game/move-feel.ts'
 import { BaseWalker, WALKER, noInput } from '../src/bases/walker/index.ts'
 import inertia from '../src/features/astra-loco-inertia/register.ts'
 import transfer from '../src/features/astra-ref-run-biomechanics-polish/register.ts'
@@ -14,6 +15,7 @@ import realism from '../src/features/astra-sprint-realism-v2/register.ts'
 import launch from '../src/features/astra-sprint-start-launch/register.ts'
 import footwork from '../src/features/astra-wave5-base-walk-foot-lock/register.ts'
 import posture from '../src/features/astra-wave5-sprint-ref-strip-verify/register.ts'
+import blend from '../src/features/claude-run-cast-blend/register.ts'
 import response from '../src/features/ref-sprint-responsiveness/register.ts'
 import * as settings from '../src/game/settings.ts'
 import polish from '../src/features/hero-locomotion-polish/register.ts'
@@ -75,6 +77,7 @@ function sample(home: boolean, hz: number, enabled: boolean, speed = home ? 5.14
   const state = Object.assign(makeCaptainState(), { alive: true, grounded: true, calm: home, speed, groundAt: () => 0 })
   const joint = (name: string) => new THREE.Vector3().setFromMatrixPosition(root.getObjectByName(name)!.matrixWorld)
   let low = Infinity, high = -Infinity, air = 0, clearance = 0, swing = 0
+  let approach = Infinity
   let peak = 0, fold = 0, slide = 0, travel = 0, heldGap = 0, jump = 0
   let cycles = 0, lastPhase = 0, lastHeight = 0
   const held: (THREE.Vector3 | null)[] = [null, null]
@@ -84,10 +87,14 @@ function sample(home: boolean, hz: number, enabled: boolean, speed = home ? 5.14
   const off = layers.filter(layer => enabled || layer !== plugin).map(layer => layer.mount!(ctx))
   if (enabled) plugin.onModeChange!(ctx, ctx.mode)
   footwork.onModeChange!(ctx, ctx.mode)
+  off.push(blend.mount!(ctx))
+  blend.update!(ctx, dt)
   let kneeHeight = -Infinity, minLean = Infinity, maxLean = -Infinity
   const push = [false, false]
   try {
-    for (let i = 0; i < 5 * hz; i++) {
+    // At field speeds fewer ticks land inside a hold. Observe more cycles.
+    const ticks = (speed > 12 ? 9 : 3) * hz
+    for (let i = 0; i < 2 * hz + ticks; i++) {
       if (home) {
         walker.update(dt, input)
         holder.position.set(walker.state.x, 0, walker.state.z)
@@ -117,6 +124,7 @@ function sample(home: boolean, hz: number, enabled: boolean, speed = home ? 5.14
       low = Math.min(low, y)
       const left = lowest(soles[0]), right = lowest(soles[1])
       const gap = Math.min(left, right)
+      if (!graph.legs.stands(0) && !graph.legs.stands(1) && graph.phase % 0.5 < 0.05) approach = Math.min(approach, gap)
       if (gap > 0.01) air++
       clearance = Math.max(clearance, gap)
       swing = Math.max(swing, left, right)
@@ -148,17 +156,20 @@ function sample(home: boolean, hz: number, enabled: boolean, speed = home ? 5.14
       }
     }
     return {
-      kneeHeight, minLean, maxLean, push, cadence: cycles * hz / (3 * hz - 1),
+      approach, kneeHeight, minLean, maxLean, push, cadence: cycles * hz / (ticks - 1),
       peak, fold, swing, clearance, bob: high - low,
-      air: air / (3 * hz), jump, travel, slip: slide / travel, heldGap,
+      air: air / ticks, jump, travel, slip: slide / travel, heldGap,
     }
   } finally {
     for (const undo of off.reverse()) undo?.()
   }
 }
 
-// Include the speed reached in Duel as well as the fastest flat sprint.
-for (const [home, speed, cadence] of [[true, 5.148, 1.539], [false, 6.96, 1.671], [false, 8.58, 1.858]] as const) {
+// Keep the original samples and exercise the new Base and Duel top speeds.
+for (const [home, speed, cadence] of [
+  [true, 5.148, 1.539], [false, 6.96, 1.671], [false, 8.58, 1.858],
+  [true, WALKER.speed * WALKER.sprint, 1.802], [false, 9.74, 1.986],
+] as const) {
   const mode = home ? 'Base' : 'Match'
   it.each([30, 60])(`drives each knee and holds each ${mode} plant at ${speed} m/s and %i Hz`, hz => {
     const before = sample(home, hz, false, speed)
@@ -168,6 +179,11 @@ for (const [home, speed, cadence] of [[true, 5.148, 1.539], [false, 6.96, 1.671]
     expect(run.travel).toBeGreaterThan(2)
     expect(run.slip).toBeLessThan(0.0001)
     expect(run.heldGap).toBeLessThan(0.015)
+    // At Duel pace a long frame must not put the boot down before the solver locks it.
+    if (speed === 9.74 && hz === 30) {
+      expect(Number.isFinite(run.approach)).toBe(true)
+      expect(run.approach).toBeGreaterThan(0.02)
+    }
     // Preserve the airborne layer's arc and check the lower skinned boot.
     expect(run.bob).toBeCloseTo(before.bob, 2)
     expect(run.jump).toBeLessThan(before.jump + 0.015)
@@ -176,7 +192,7 @@ for (const [home, speed, cadence] of [[true, 5.148, 1.539], [false, 6.96, 1.671]
     expect(run.swing).toBeGreaterThan(0.40)
     expect(run.swing).toBeLessThan(0.55)
     expect(run.air).toBeGreaterThan(0.25)
-    expect(run.air).toBeLessThan(home ? 0.45 : 0.65)
+    expect(run.air).toBeLessThan(speed < 6 ? 0.45 : 0.65)
     expect(run.peak).toBeGreaterThan(91)
     expect(run.peak).toBeLessThan(95)
     expect(run.kneeHeight).toBeGreaterThan(0.01)
@@ -186,6 +202,18 @@ for (const [home, speed, cadence] of [[true, 5.148, 1.539], [false, 6.96, 1.671]
     expect(run.push).toEqual([true, true])
   })
 }
+
+it.each([30, 60])('keeps the faster field and road sprints planted at %i Hz', hz => {
+  for (const speed of [6.5 * MOVE_FEEL.sprint, 7.3 * MOVE_FEEL.sprint, 7.5 * MOVE_FEEL.sprint, 8.6 * MOVE_FEEL.sprint, 12.88]) {
+    const run = sample(false, hz, true, speed)
+    expect(run.travel).toBeGreaterThan(2)
+    expect(run.slip).toBeLessThan(0.0001)
+    expect(run.heldGap).toBeLessThan(0.015)
+    expect(run.clearance).toBeGreaterThan(0.18)
+    expect(run.kneeHeight).toBeGreaterThan(0.01)
+    expect(run.push).toEqual([true, true])
+  }
+})
 
 it('leaves the relaxed walk, other fighters and reduced motion alone and removes the hooks', () => {
   const { update, reset } = MotionDrive.prototype

@@ -37,7 +37,7 @@ const base = (colliders: BaseCollider[], spawn = { x: 0, z: 0, yaw: 0 }): BaseWa
   near(w.state.speed, WALKER.speed * 0.4, 0.02, 'a small push walks slower')
   // a sprint grows out of the walk and falls back to it: no jump in the speed either way, at any frame rate
   const top = WALKER.speed * WALKER.sprint
-  near(top, 5.148, 1e-9, 'the sprint is what it was')
+  near(top, 7.2072, 1e-9, 'full sprint')
   play(w, push(0, 1), 1)
   for (const dt of [1 / 60, 1 / 30]) {
     let was = w.state.speed

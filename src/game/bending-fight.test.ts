@@ -161,6 +161,14 @@ function run(w: BendWorld, f: BendFighter, sec: number, o: { wish?: [number, num
 
 // ---- a whole duel -----------------------------------------------------------------------------------------------
 {
+  // Balance runs swap sides between rounds. Neither slot gets the player's sprint boost.
+  const sim = newSim(1)
+  const sprint = { ...newWish(), sprint: true, z: 1 }
+  for (let i = 0; i < 60; i++) stepSim(sim, DT, [sprint, sprint])
+  for (const f of sim.fighters) assert.ok(Math.abs(f.vz - 6.9) < 0.001)
+}
+
+{
   // two who only throw: the same seed gives the same fight, and somebody wins
   const fight = (seed: number): string => {
     const sim = newSim(seed)

@@ -338,7 +338,7 @@ for (const first of ['touch', 'pointer'] as const) {
   key('keydown', 'ShiftLeft')
   h.play(1.2)
   const ran = h.went()
-  assert.ok(ran > 5 && ran < 5.2, `with Shift held it sprints: ${ran} m in a second`)
+  assert.ok(Math.abs(ran - 7.2072) < 0.001, `with Shift held it sprints: ${ran} m in a second`)
   key('keyup', 'ShiftLeft')
   h.play(1.2)
   assert.ok(h.went() < 1.7, 'and walks again as Shift is let go')
