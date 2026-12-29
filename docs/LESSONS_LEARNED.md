@@ -52,6 +52,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-28: pictures painted in slices of a few milliseconds a frame, fine in the open city, were not done when a siege began: behind the loading screen a frame can take a second, and `ready()` is waited for only so long -> behind a loading screen paint in one go (`weave` in `src/features/siege-woven-banners/loom.ts`).
 - 2026-12-28: A jaw alone passed its allocation check, but moving a loaded fighter with gaze and expressions together exceeded 6,000 bytes per tick. Measure both pose and restore after switching attribute formats (`tests/jaw-buffer-writes.vitest.ts`).
 - 2026-12-29: a roof of the city's building kit that runs out into a point (`roof(..., 'spire')`, `'hip'`) has corners whose normal is zero; lit, one such pixel is no number and the bloom turns the whole page black -> check every corner's normal of what is built from the kit, on all detail levels, and turn those up (`facing` in `src/features/siege-citadel/keep.ts`, `tests/siege-citadel.vitest.ts`).
+- 2026-12-29: a glow set as a material's `emissive` is one even light over the whole mesh: a burning coat was a flat neon red shape without folds or its own colour -> read that colour in the shader and light only a part of it there (`src/features/burning-cloth/shading.ts`).
 
 ## Sound
 
