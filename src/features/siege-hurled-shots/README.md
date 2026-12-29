@@ -29,7 +29,7 @@ meshes, one material · `register.ts` the plugin · `lab/` the shots by themselv
 
 At most four draw calls (shots and pieces, each with its shadow), only while there are any. One program, made behind the loading
 screen of a siege (in the raid with the first engine, as the old ball's was). No light, no picture of its own: the scanned boulder is
-already in memory. About 0.5 KB a picture with eight shots in the air. The trail is as many cards of the game's pool as before.
+already in memory. About 0.7 KB a picture with eight shots in the air. The trail is as many cards of the game's pool as before.
 
 ## Limits
 

@@ -120,9 +120,9 @@ export class HurledShots {
   /** In the sling, while the ground is marked. */
   private sling(e: Engine, puffs: number): void {
     tip(e, this.at)
-    const y = this.at.y + this.ground(e.x, e.z) + HURLED.lies * (1 - e.arm)
+    const y = (this.at.y += this.ground(e.x, e.z) + HURLED.lies * (1 - e.arm))
     this.lay.setFromAxisAngle(this.up, e.yaw)
-    this.put(this.at.x, y, this.at.z)
+    this.put()
     if (puffs && this.faction === 'flame') plumes()?.flame(this.at.x, y + 0.2, this.at.z, 0, 0.6, 0, 0.45, 0.8, y - 5)
   }
 
@@ -142,7 +142,7 @@ export class HurledShots {
     this.lay.setFromAxisAngle(this.up, Math.atan2(wx, wz))
     this.q.setFromAxisAngle(this.axis.set(wz, 0, -wx), s.t * LOOKS[this.faction].spin * Math.PI * 2)
     this.lay.premultiply(this.q)
-    this.put(at.x, at.y, at.z)
+    this.put()
     if (puffs) this.trail(at.x, at.y, at.z, dx / TREBUCHET.flight, dz / TREBUCHET.flight)
   }
 
@@ -177,10 +177,11 @@ export class HurledShots {
     }
   }
 
-  private put(x: number, y: number, z: number): void {
+  /** One at `at`, turned as `lay` (not handed about: that would leave numbers behind in every picture). */
+  private put(): void {
     const o = this.shots
     if (o.count >= SHOTS) return
-    o.setMatrixAt(o.count, this.m.compose(this.p.set(x, y, z), this.lay, this.s.setScalar(HURLED.size)))
+    o.setMatrixAt(o.count, this.m.compose(this.p.copy(this.at as THREE.Vector3), this.lay, this.s.setScalar(HURLED.size)))
     o.count++
   }
 
