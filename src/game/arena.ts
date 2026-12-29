@@ -231,3 +231,6 @@ export function arenaParts(a: ArenaDef, rand: () => number): ArenaPart[] {
 
 /** What a core says of itself over its stone (its name and its shaft of light): what they are called in the scene. */
 export const CORE_SIGN = 'core-sign'
+
+/** What a core is called in the scene, stone and sign together; its `userData.solid` is the circle fighters bump into. */
+export const CORE_BODY = 'core-body'

@@ -2,7 +2,7 @@ import { lookFor } from './map-look.ts'
 import { splitInstances } from './instance-cells.ts'
 import { ridgeRockColliders, ridgeRocks } from './ridge-rocks.ts'
 import * as THREE from 'three'
-import { CORE_SIGN } from './arena.ts'
+import { CORE_BODY, CORE_SIGN } from './arena.ts'
 import { seeThroughWorld } from './see-through.ts'
 import {
   ELEMENTS,
@@ -1211,6 +1211,8 @@ export function buildWorld(scene: THREE.Scene): World {
     const cc = { x: lay.x, z: lay.z, r: 1.55 }
     colliders.push(cc)
     coreCircles[id] = cc
+    root.name = CORE_BODY
+    root.userData.solid = cc
     const pedestal = new THREE.Mesh(
       new THREE.CylinderGeometry(1.15, 1.55, 0.7, 8),
       new THREE.MeshStandardMaterial({ color: 0x4e4942, roughness: 0.7 }),
