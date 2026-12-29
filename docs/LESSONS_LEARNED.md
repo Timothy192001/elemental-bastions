@@ -86,6 +86,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-28: a base siege's clock stops as it is decided, but its soldiers are still drawn: `pace`, `swing` and `hitT` keep their last value, and whoever was walking walked on the spot behind the end card -> once `match.result` is there, draw nobody by those (`src/features/siege-ranks-at-ease/register.ts`).
 - 2026-12-28: the step in to a blow carried both boots flat over the floor at 14 to 17 m/s, over a metre a blow, and no check saw it: they all measured a stride -> measure the slide of the boots in blows and shoves too, on the drawn bones and in the built game (`tests/strike-step-in.vitest.ts`).
 - 2026-12-28: the hips' height in a sprint was tested by its rise and its top only, while where the flight's arc met the stand the whole body dropped 5-7 cm in one frame -> also look at the change from frame to frame, and the change of that (`measure` in `tests/sprint-smooth-bounce.vitest.ts`).
+- 2026-12-29: the hero was missing from the picture for 0.12 s at a time, up to eight times after each fall in a siege: `updateVisuals` shows "cannot be hit" by switching the whole body off and on (`guard`), and no check looked at the frames after a respawn or a stun -> keep a body drawn and tell such a state by its light, and compare a still camera's picture frame by frame through it (`src/features/untouchable-light/lab/check.cjs`).
 
 ## Spending
 
