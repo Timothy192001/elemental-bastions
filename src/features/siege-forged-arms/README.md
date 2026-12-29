@@ -27,7 +27,7 @@ soldiers held two shields, two spears, two hammers or two bows each.
 
 ## What it costs
 
-Less than before. Attacking Stone on Medium, nine fixed views: 6 draw calls and 3,000 to 21,000 triangles fewer in each. One program,
+Less than before. Attacking Stone on Medium, nine fixed views: 6 draw calls and 3,000 to 15,000 triangles fewer in each. One program,
 made behind the loading screen; two small pictures (256 px, and 512x128); no light. Next to no garbage a picture for 120 soldiers.
 
 ## Limits
