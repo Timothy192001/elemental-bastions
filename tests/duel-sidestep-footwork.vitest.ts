@@ -23,7 +23,7 @@ interface Walk { skim: number; planted: number; slip: number; worst: number; sin
 const put = (on: boolean): (() => void) => (on ? (plugin.mount!({} as FeatureContext) as () => void) : () => {})
 
 /** Six seconds along `way` (degrees to the left of where it faces, m/s); the first two are not counted. */
-function walk(body: (typeof BODIES)[number], on: boolean, way: Way, { hz = 60, slope = 0, calm = false } = {}): Walk {
+function walk(body: (typeof BODIES)[number], on: boolean, way: Way, { hz = 60, slope = 0, calm = false, guard = false as boolean | ((t: number) => boolean) } = {}): Walk {
   const off = put(on)
   try {
     const lib = libs.get(body)!
@@ -43,6 +43,7 @@ function walk(body: (typeof BODIES)[number], on: boolean, way: Way, { hz = 60, s
       p.z += Math.cos(a) * v * dt
       p.y = ground(p.x)
       h.state.speed = v
+      h.state.blocking = typeof guard === 'function' ? guard(i * dt) : guard
       h.drive.wish(v > 0 ? Math.sin(a) : 0, v > 0 ? Math.cos(a) : 0)
       h.holder.updateMatrixWorld(true)
       h.drive.follow(h.holder.matrixWorld.elements, dt)
@@ -109,6 +110,43 @@ for (const body of BODIES)
         expect(aside, `${at}: a foot goes elsewhere (m)`).toBeLessThan(0.02)
       }
   }, 60_000)
+
+for (const body of BODIES)
+  it(`${body}: with the guard up they step as well, and do not skate`, () => {
+    // (a guard slows a fighter down to 1.6 to 2.3 m/s)
+    for (const v of [1.6, 2.25])
+      for (const deg of [-90, 90, 135, -135, 180]) {
+        const was = walk(body, false, steady(deg, v), { guard: true })
+        const now = walk(body, true, steady(deg, v), { guard: true })
+        const at = `${body} on guard, ${deg} degrees at ${v} m/s`
+        const aside = Math.abs(deg) === 90
+        expect(now.skim, `${at}: feet gliding over the floor`).toBeLessThan(aside ? was.skim * 0.5 : was.skim)
+        expect(now.skim, at).toBeLessThan(aside ? 0.21 : 0.1)
+        expect(now.slip, `${at}: a planted foot`).toBeLessThan(was.slip + 0.005)
+        expect(now.sink, `${at}: into the floor`).toBeLessThan(0.004)
+        expect(now.jolt, `${at}: a knee's jolt`).toBeLessThan(300)
+        const off = now.path.reduce((most, x, i) => Math.max(most, Math.abs(x - was.path[i])), 0)
+        expect(off, `${at}: a foot goes elsewhere (m)`).toBeLessThan(0.02)
+      }
+  }, 60_000)
+
+it('goes on when the guard comes up or down in the middle of a step', () => {
+  const guard = (t: number): boolean => t % 0.9 < 0.45
+  for (const deg of [90, -90, 180])
+    for (const hz of [30, 60, 120]) {
+      const was = walk('fire', false, steady(deg, 2.25), { guard, hz })
+      const now = walk('fire', true, steady(deg, 2.25), { guard, hz })
+      const at = `${deg} degrees, ${hz} frames a second`
+      expect(now.skim, `${at}: gliding`).toBeLessThan(was.skim * (deg === 180 ? 1.01 : 0.6))
+      expect(now.slip, `${at}: slip`).toBeLessThan(was.slip + 0.01)
+      expect(now.jolt, `${at}: a knee's jolt`).toBeLessThan(Math.max(was.jolt * 1.35, 650))
+    }
+}, 60_000)
+
+it('leaves a guard that goes ahead or stands exactly as it was', () => {
+  for (const [deg, v] of [[0, 1.6], [0, 2.25], [45, 2.25], [90, 0]] as const)
+    expect(walk('fire', true, steady(deg, v), { guard: true }).turns, `${deg} degrees at ${v} m/s`).toEqual(walk('fire', false, steady(deg, v), { guard: true }).turns)
+})
 
 it('leaves a run ahead, a slantwise one, a stand and a hero at home exactly as they were', () => {
   for (const [deg, v, calm] of [[0, 1.6, false], [0, 3.9, false], [0, 8.58, false], [45, 5, false], [90, 0, false], [0, 1.6, true], [0, 5.148, true]] as const)

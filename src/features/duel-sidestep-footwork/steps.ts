@@ -44,6 +44,9 @@ export type Stride = FullGraph & {
   readonly w: ArrayLike<number>
 }
 
+/** Whether the legs are striding: with the guard up they go on under it, and the graph has another name for that. */
+export const striding = (state: string): boolean => state === 'loco' || state === 'guard:loco'
+
 /** How surely the gaits have a foot on the ground at `phase` (0..1). */
 function stands({ gaits, w, duty }: Stride, foot: number, phase: number): number {
   let sure = 0
@@ -94,7 +97,7 @@ export class Footwork {
       return
     }
     const v = Math.sqrt(input.vx * input.vx + input.vz * input.vz)
-    const on = graph.state === 'loco' && input.grounded && !input.calm && v > STEP.speed[0]
+    const on = striding(graph.state) && input.grounded && !input.calm && v > STEP.speed[0]
     const want = on ? ramp(v, STEP.speed[0], STEP.speed[1]) * (1 - ramp(input.vz / v, STEP.ahead[0], STEP.ahead[1])) : 0
     const by = dt / STEP.ease
     this.weight += Math.max(-by, Math.min(by, want - this.weight))
