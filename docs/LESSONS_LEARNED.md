@@ -88,6 +88,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-28: the step in to a blow carried both boots flat over the floor at 14 to 17 m/s, over a metre a blow, and no check saw it: they all measured a stride -> measure the slide of the boots in blows and shoves too, on the drawn bones and in the built game (`tests/strike-step-in.vitest.ts`).
 - 2026-12-28: the hips' height in a sprint was tested by its rise and its top only, while where the flight's arc met the stand the whole body dropped 5-7 cm in one frame -> also look at the change from frame to frame, and the change of that (`measure` in `tests/sprint-smooth-bounce.vitest.ts`).
 - 2026-12-29: a hand brought to the ribs by the skeleton alone lay 12 cm inside the robe, which no check of the bones saw -> measure a hand near the body with `armDepth` (`src/features/hero-locomotion-polish/clearance.ts`, `tests/wounded-bearing.vitest.ts`).
+- 2026-12-30: every layer of the sprint looked for the player's body, so for days the opponent, who is on the screen all the time, ran on bare clips and skidded -> measure another fighter beside the player's (`tests/foe-sprint.vitest.ts`), in the built game at the phone's real size: in a small lab window a body counts as crowd (`animator.lite`), and `groundBoots` neither moves it nor brings its `matrixWorld` up to date.
 
 ## Spending
 
