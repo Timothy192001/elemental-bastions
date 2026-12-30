@@ -21,6 +21,22 @@ every foot is low and quick for a moment as it leaves the floor and as it comes 
   everything that is no stride: blows, element moves, dodges, jumps.
 - It holds for every fighter the motion library moves, foes too, in every mode.
 
+## With the guard up
+
+Until 30 December none of this reached a fighter who held their guard up, for the graph then calls the stride `guard:loco` and
+not `loco`. A guard slows its fighter to 1.6 to 2.3 m/s, where the library's sidestep is at its flattest, so whoever circled
+behind a guard skated the most of all. `striding` in `steps.ts` now knows both names.
+
+| Guard up, share of the time a foot glides (five skeletons) | before | now |
+| --- | --- | --- |
+| sidestep at 1.6 m/s | 0.37-0.50 | 0.15-0.20 |
+| sidestep at 2.25 m/s | 0.36-0.48 | 0.13-0.20 |
+| backwards at 2.25 m/s | 0.07-0.10 | 0.05-0.07 |
+
+A guard that stands or goes ahead is as it was, bone for bone.
+
+![Behind a guard, stepping sideways, from behind, every fourth frame: before (top) and now](guard.jpg)
+
 ## How
 
 - `steps.ts` (pure): every number (`STEP`), and `Footwork`, the feet of one body. When the library lets go of a foot, it looks
@@ -40,5 +56,5 @@ About 40 bytes of garbage a tick.
 
 ```bash
 npx vitest run tests/duel-sidestep-footwork.vitest.ts   # in `npm test`
-npm run build && OUT=<folder> node src/features/duel-sidestep-footwork/lab/check.cjs   # VIEW=390x844, SIDE=fire
+npm run build && OUT=<folder> node src/features/duel-sidestep-footwork/lab/check.cjs   # VIEW=390x844, SIDE=fire; also with the guard up
 ```

@@ -115,6 +115,8 @@ const say = (what, ok, more = '') => {
   await B(() => { const H = window.__bastions; H.stillFoes(999, true); H.warp(0, 9); H.warpFoe(0, 16); H.hold({ yaw: 0 }); H.playOut(1, 1 / 60); window.__ball = window.__rest() })
   // round a foe who stands: to the left, to the right, and back from them
   const ways = [['to the right', { strafe: 1 }], ['to the left', { strafe: -1 }], ['back', { forward: -1 }]]
+  // (and the same behind a guard, slower)
+  for (const [what, hold] of [...ways]) ways.push([`${what}, guard up`, { ...hold, block: true }])
   for (const [what, hold] of ways) {
     const got = await B(([hold]) => {
       const H = window.__bastions
@@ -127,7 +129,7 @@ const say = (what, ok, more = '') => {
       H.playOut(0.5, 1 / 60)
       return window.__feet(hold.forward ? 0.9 : 1.6)
     }, [hold])
-    say(`the player ${what}: swinging feet clear the floor`, !!got && got.ticks > 20 && got.glide < (hold.forward ? 0.08 : 0.18), JSON.stringify(got))
+    say(`the player ${what}: swinging feet clear the floor`, !!got && got.ticks > 20 && got.glide < (hold.forward ? 0.08 : hold.block ? 0.24 : 0.18), JSON.stringify(got))
   }
   say('the fight is on', (await B(() => window.__bastions.duelInfo().phase)) === 'fight')
   if (env.OUT) {
