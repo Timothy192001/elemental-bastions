@@ -3,15 +3,19 @@ import { wallPart } from '../../bases/siege/walls/index.ts'
 import { Army } from '../astra-siege-grand-army-tactics/army.ts'
 import type { FeaturePlugin } from '../types.ts'
 
-// The last command may belong to a detachment. Look for a squad still
-// carrying the army's explicit Focus Gate or Focus Target order.
+// A detachment or a Pincer wing can have the last command. Only a squad
+// still carrying the army-wide order can direct the whole volley.
 function focusedWall(m: Army['match']) {
   for (const squad of m.scene.squads) {
     const request = m['told'].get(squad.id)
-    if (request?.command !== 'attack-wall' || !request.target || request.squads) continue
+    if (!request || request.squads || !squad.soldiers) continue
     const order = m.commander.orders.get(squad.id)
-    if (order?.command === 'attack-wall' && order.target?.id === request.target) {
-      return wallPart(m.walls, PART_OF[request.target])
+    if (order?.command !== request.command || order.target?.kind !== 'section') continue
+    // Flank requests name a road. The commander resolves its wall section
+    // on acceptance. A plain Attack Wall still leaves the archers free.
+    if (request.command === 'flank-left' || request.command === 'flank-right'
+      || (request.command === 'attack-wall' && request.target === order.target.id)) {
+      return wallPart(m.walls, PART_OF[order.target.id])
     }
   }
 }
