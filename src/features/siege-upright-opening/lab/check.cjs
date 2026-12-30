@@ -1,4 +1,4 @@
-// The walk-up before a siege in the built game (npm run build first): PASS / FAIL, about a minute, most of it the game loading.
+// The walk-up before a siege in the built game (npm run build first): PASS / FAIL, about a minute and a half, most of it the game loading.
 // How much of the screen the bars leave, whether the commander's face is in the picture, whether the title fits.
 //   SIZE=390x844 SIDE=defender node src/features/siege-upright-opening/lab/check.cjs
 // env: SIZE, SIDE=attacker|defender, OWN=flame FOE=stone, ROOT=dist (a build from before shows what it was), OUT=<folder> for pictures
