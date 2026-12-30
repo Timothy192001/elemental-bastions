@@ -6,6 +6,7 @@ import { keepParts, markParts } from '../src/game/body-parts.ts'
 import { makeCaptainState } from '../src/game/captain.ts'
 import { COMBOS } from '../src/game/combo.ts'
 import { sculptHero } from '../src/game/hero-face.ts'
+import { KIT, jabRadius } from '../src/game/kit.ts'
 import { KitRunner } from '../src/game/kit-run.ts'
 import { MotionBody } from '../src/game/motion-body.ts'
 import { MotionDrive } from '../src/game/motion-drive.ts'
@@ -67,7 +68,15 @@ async function duel() {
   b.z = 3
   b.mv.y = 1.2
   const pair = [a, b]
-  KitRunner.prototype.clear.call({ host: { units: () => pair } } as unknown as KitRunner)
+  const motion = Object.assign(a.mv, { vx: 0, vz: 0 })
+  const jabs: ReturnType<typeof shoot>[] = []
+  KitRunner.prototype.clear.call({ host: { units: () => pair }, jabs } as unknown as KitRunner)
+  function shoot(el: keyof typeof KIT.jab, power: number, seconds: number) {
+    const distance = seconds * KIT.jab[el].speed * (1 - power * 0.25) + a.radius + jabRadius(el, power)
+    const shot = { el, c: b, power, x: 0, z: distance, dx: 0, dz: -1, went: 2, lift: 1.3 }
+    jabs.push(shot)
+    return shot
+  }
   expect(reset).toHaveBeenCalledOnce()
   const s = Object.assign(makeCaptainState(), { foeDist: 3, lookYaw: 0.4 })
   function tick(who: typeof a, seconds = dt) {
@@ -76,7 +85,7 @@ async function duel() {
     who.face.update(seconds, s)
     return who.face.clock.weights
   }
-  return { a, b, pair, s, tick }
+  return { a, b, pair, s, tick, shoot, jabs, motion }
 }
 
 it('moves both irises in opposite directions on shared input and preserves full blinks', async () => {
@@ -202,7 +211,8 @@ it('ignores swings outside the sight line, reach, active window or duel', async 
 
 it('respects reduced motion', async () => {
   vi.spyOn(settings, 'getSettings').mockReturnValue({ ...settings.getSettings(), reduceMotion: true })
-  const { a, b, s, tick } = await duel()
+  const { a, b, s, tick, shoot } = await duel()
+  shoot('fire', 0, 0.03)
   s.foeDist = b.z = 1.7
   b.yaw = Math.PI
   b.mv.y = 0.4
@@ -214,7 +224,8 @@ it('respects reduced motion', async () => {
 })
 
 it('keeps motion, skeleton and the layered gaze clock under 6,000 bytes per tick', async () => {
-  const { a, b, s, tick } = await duel()
+  const { a, b, s, tick, shoot } = await duel()
+  shoot('fire', 0, 0.07)
   const lib = fighter('fire')
   const drive = new MotionDrive(new MotionBody(a.face.root, lib.rest, lib))
   const matrix = new Matrix4().elements
@@ -252,3 +263,74 @@ it('keeps motion, skeleton and the layered gaze clock under 6,000 bytes per tick
   console.info('Motion, skeleton and layered gaze clock', Math.round(median), 'bytes/tick')
   expect(median).toBeLessThan(6000)
 }, 60_000)
+
+it.each([24, 60, 120])('braces the receiver for a charged shot at %i Hz and releases on a miss', async hz => {
+  const { a, b, s, tick, shoot, jabs } = await duel()
+  s.foeDist = b.z = 6
+  b.mv.y = 0
+  s.lookYaw = 0
+  for (let i = 0; i < 30; i++) { tick(a); tick(b) }
+  const rest = a.face.info.weights
+  const shot = shoot('water', 1, 0.16)
+  const speed = KIT.jab.water.speed * 0.75
+  for (let i = 1; i <= Math.floor(hz * 0.15); i++) {
+    shot.z -= speed / hz
+    tick(b, 1 / hz)
+    tick(a, 1 / hz)
+  }
+  expect(b.face.info.weights.press).toBeCloseTo(rest.press, 1)
+  const tense = a.face.info.weights
+  expect(tense.lid).toBeGreaterThan(rest.lid + 0.12)
+  expect(tense.inner).toBeLessThan(rest.inner - 0.12)
+  expect(tense.press).toBeGreaterThan(rest.press + 0.2)
+  jabs.length = 0
+  expect(tick(a, 0)).toEqual(tense)
+  expect(tick(a).press).toBeGreaterThan(rest.press + 0.1)
+  for (let i = 0; i < 24; i++) tick(a)
+  expect(a.face.info.weights.press).toBeCloseTo(rest.press, 1)
+})
+
+it('uses the moving target, remaining range and sight line of each shot', async () => {
+  const { a, b, s, tick, shoot, motion } = await duel()
+  s.foeDist = b.z = 7
+  b.mv.y = 0
+  const relaxed = () => expect(tick(a, 1 / 24).press).toBeLessThanOrEqual(0.61)
+  for (let i = 0; i < 24; i++) relaxed()
+  const shot = shoot('air', 0, 0.21)
+  relaxed()
+  shot.z = 3
+  shot.dz = 1
+  relaxed()
+  shot.z = -3
+  relaxed()
+  shot.dz = -1
+  shot.z = 3
+  shot.lift = 4.2
+  relaxed()
+  shot.lift = 1.3
+  shot.went = KIT.jab.air.range - 1
+  relaxed()
+  shot.went = 2
+  shot.x = 1.15
+  relaxed()
+  motion.vx = -8
+  relaxed()
+  motion.vx = 8
+  shoot('fire', 0, 0.4)
+  expect(tick(a, 1 / 24).press).toBeGreaterThan(0.74)
+})
+
+it('reacts to the shot after the caster leaves close range and yields to hit reactions', async () => {
+  const { a, b, s, tick, shoot } = await duel()
+  s.foeDist = b.z = 14
+  const shot = shoot('earth', 0.7, 0.035)
+  shot.went = 11
+  for (let i = 0; i < 4; i++) tick(a)
+  expect(a.face.clock.mood).toBe('calm')
+  expect(a.face.clock.weights.press).toBeGreaterThan(0.6)
+  expect(Math.abs(a.face.clock.weights.pitch)).toBeLessThan(0.04)
+  s.hits++
+  tick(a)
+  expect(a.face.clock.mood).toBe('flinch')
+  expect(a.face.clock.weights.inner).toBeGreaterThan(0)
+})
