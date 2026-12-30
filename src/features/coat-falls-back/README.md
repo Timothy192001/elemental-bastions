@@ -9,6 +9,7 @@ as a hard run came to a stop. Now a hem that is thrown up stops before it goes o
 | --- | --- | --- |
 | Frames with a hem past 95 degrees from where it rests | 31 of 9,000 | 0 of 9,000 |
 | The furthest it was turned | 171 degrees | 91 degrees |
+| Tide, 83 s: frames past 95 degrees | 8 of 5,000 | 0 of 5,000 |
 
 It is a small thing: a flick of one to four frames, about every ten seconds of rough play. Runs, jumps and stops where nothing
 flips look as they did.
