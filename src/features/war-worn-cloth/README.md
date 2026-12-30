@@ -31,7 +31,7 @@ was grey from hood to boots for the rest of the fight. Now both lie on the cloth
 
 ## Cost
 
-No draw call, no triangle, no picture, one varying. Two noises a pixel for damp and three for dust, on clothes that have a mark; none on others.
+No draw call, no triangle, no picture. One varying: the fullest coat now needs 12 of the 15 slots every WebGL 2 phone has. Two noises a pixel for damp and three for dust, on clothes that have a mark; none on others.
 
 ## Limits
 
