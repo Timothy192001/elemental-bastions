@@ -12,10 +12,10 @@ interface Escort {
 
 // Retreat and Focus Target write directly to a unit. Even an order for
 // the very same place must end the escort, so observe the next write.
-function enlist(group: Escort[], unit: InnerUnit): void {
+function enlist(group: Escort[], unit: InnerUnit, goal = unit.order): void {
   const escort: Escort = {
     unit,
-    goal: unit.order,
+    goal,
     release(order) {
       Object.defineProperty(unit, 'order', { configurable: true, enumerable: true, writable: true, value: order })
       const i = group.indexOf(escort)
@@ -50,12 +50,31 @@ const plugin: FeaturePlugin = {
       if (m.o.player !== 'attacker') return null
       const group: Escort[] = []
       current = group
+      // The street simulation appends both armies' reinforcements. Only
+      // an army-wide Rally admits new squads to the current escort.
+      let next = -1
+      const reinforce = () => {
+        const s = m.inner
+        if (next < 0 || !group.length || !s || s.result || m.stage !== 'inner') return
+        while (next < s.units.length) {
+          const u = s.units[next++]
+          if (u.side === 'attacker' && u.soldiers > 0 && u.order === 'auto') {
+            enlist(group, u, group[0].goal)
+          }
+        }
+      }
       const command = m.command
       m.command = request => {
+        // A player can send a new squad straight back to the advance.
+        // Enlist it first so even a write of its default order releases it.
+        if (request.squads) reinforce()
         const result = command.call(m, request)
         const s = m.inner
-        if (current !== group || !result.ok || request.command !== 'follow-hero') return result
+        if (current !== group || !result.ok) return result
+        if (!group.length || !request.squads) next = -1
+        if (request.command !== 'follow-hero') return result
         if (m.stage !== 'inner' || !s || s.result || !m.hero?.up) return result
+        if (!request.squads) next = s.units.length
         for (const u of s.units) {
           if (u.side === 'attacker' && u.soldiers > 0 && result.squads.includes(u.id)) enlist(group, u)
         }
@@ -67,6 +86,7 @@ const plugin: FeaturePlugin = {
           if (!group.length || !(dt > 0)) return
           const s = m.inner
           if (!s || s.result || m.stage !== 'inner') return disband(group)
+          if (next >= 0 && next < s.units.length) reinforce()
           const hero = m.hero
           if (!hero?.up) return
           // Hold the last destination between districts. Crossing the

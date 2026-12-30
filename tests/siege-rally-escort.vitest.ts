@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { followersOf } from '../src/bases/integration/stage3/followers.ts'
 import { SiegeMatch } from '../src/bases/integration/stage3/match.ts'
 import { starterBaseLayout } from '../src/bases/layout/index.ts'
-import { INNER, createInner, orderUnit, stepInner, zoneState, type InnerZoneId } from '../src/bases/siege/inner/index.ts'
+import { INNER, callReserve, createInner, orderUnit, stepInner, zoneState, type InnerZoneId } from '../src/bases/siege/inner/index.ts'
 import { giveExtra } from '../src/features/clean-hud-orders/rules.ts'
 import plugin from '../src/features/siege-rally-escort/register.ts'
 import type { FeatureContext } from '../src/features/types.ts'
@@ -51,6 +51,73 @@ it.each(['flame', 'gale', 'stone', 'tide'] as const)('escorts through the %s str
   zoneState(s, 'citadel').open = true
   escort.step(INNER.tick)
   expect(orders()).toContain('citadel')
+})
+
+function reinforce(s: ReturnType<typeof createInner>) {
+  s.reserve = INNER.reserve.wave
+  s.reserveWait = 0
+  expect(callReserve(s)).toBe(true)
+  return s.units[s.units.length - 1]
+}
+
+it('brings a replacement wave into the moving escort after losses', () => {
+  const { m, s, army, rally, visit, escort } = breach()
+  rally()
+  visit('forge')
+  m.command({ command: 'regroup', squads: ['b'] })
+  army[0].hp = 0
+  s.reserve = INNER.reserve.wave
+  s.reserveWait = s.reliefWait = 0
+  const start = s.units.length
+  stepInner(s, INNER.tick)
+  escort.step(INNER.tick)
+  const [wave, guards] = s.units.slice(start)
+  expect(wave.order).toBe('forge')
+  visit('barracks')
+  expect(wave.order).toBe('barracks')
+  expect(guards.side).toBe('defender')
+  expect(guards.order).toBe('auto')
+  expect(army[1].order).toBe('gate-court')
+  giveExtra(m, 'retreat', () => null)
+  visit('plaza')
+  expect(wave.order).toBe('gate-court')
+  expect(Object.getOwnPropertyDescriptor(wave, 'order')?.writable).toBe(true)
+})
+
+it('shares the last post while the hero is down and follows again after recovery', () => {
+  const { m, s, rally, visit, escort } = breach()
+  rally()
+  visit('forge')
+  m.hero!.up = false
+  const wave = reinforce(s)
+  escort.step(0)
+  expect(wave.order).toBe('auto')
+  escort.step(INNER.tick)
+  expect(wave.order).toBe('forge')
+  visit('plaza')
+  expect(wave.order).toBe('plaza')
+})
+
+it('keeps fresh squads out of a private Rally, including after an army order ends', () => {
+  const { m, s, rally, visit } = breach()
+  rally()
+  giveExtra(m, 'focus', () => null)
+  rally(['a'])
+  const wave = reinforce(s)
+  visit('forge')
+  expect(wave.order).toBe('auto')
+})
+
+it('respects a separate advance given before the first escort tick', () => {
+  const { m, s, rally, visit } = breach()
+  rally()
+  const wave = reinforce(s)
+  expect(m.command({ command: 'attack-wall', squads: [wave.id] }).ok).toBe(true)
+  visit('forge')
+  expect(wave.order).toBe('auto')
+  const next = reinforce(s)
+  visit('plaza')
+  expect(next.order).toBe('plaza')
 })
 
 it('keeps assignments separate when another squad joins or leaves', () => {
