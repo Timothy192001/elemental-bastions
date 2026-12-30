@@ -27,7 +27,13 @@ export const REVERSE = {
   pace: 3.5,
   /** the boot is let go of when its leg would have to be this long (share; the hips give a little), or so many seconds after they went the other way */
   long: 1.02,
-  most: 0.2,
+  most: 0.26,
+  /** the hips sink so far over the boot (m), and take about so long to go down and to come up again (s) */
+  sink: 0.1,
+  down: 0.12,
+  up: 0.24,
+  /** a metre of that makes the leg so much shorter (its height over its length, for a boot well behind) */
+  nearer: 0.85,
   /** it turns on its ball when the hips have come this much further round (radians), by this share of the rest a tick of a
    *  60th of a second */
   twist: 0.6,

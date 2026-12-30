@@ -22,9 +22,9 @@ let bad = 0
 const ok = (what, good, more = '') => { if (!good) bad++; console.log(good ? 'PASS' : 'FAIL', what, more) }
 const TURNS = {
   'right to left': [{ strafe: 1 }, { strafe: -1 }, 40],
-  'left to right': [{ strafe: -1 }, { strafe: 1 }, 50],
+  'left to right': [{ strafe: -1 }, { strafe: 1 }, 25],
   'in to out': [{ forward: 1 }, { forward: -1 }, 30],
-  'out to in': [{ forward: -1 }, { forward: 1 }, 70],
+  'out to in': [{ forward: -1 }, { forward: 1 }, 30],
 }
 
 ;(async () => {

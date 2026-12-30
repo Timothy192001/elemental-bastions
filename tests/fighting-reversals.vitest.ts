@@ -172,7 +172,31 @@ for (const body of BODIES) {
       const said = `${from} to ${to}: ${JSON.stringify({ was, now })}`
       expect(now.jolt, said).toBeLessThan(0.3)
       expect(now.slid, said).toBeLessThan(was.slid * 1.1)
-      if (from === 'in' || from === 'leftIn') expect(now.slid, said).toBeLessThan(was.slid * 0.7)
+      expect(now.slid, said).toBeLessThan(was.slid * (from === 'out' ? 0.65 : 0.7))
+      expect(now.stood, said).toBeGreaterThan(10)
+    }
+  })
+  it(`${body}: the hips sink over the boot that pushes off, smoothly, and come up again`, () => {
+    const hips = (on: boolean, from: Way, to: Way): number[] => {
+      const off = put(on)
+      const out: number[] = []
+      try {
+        play(body, 130, (i) => WAYS[i < 60 ? from : to], ({ h }) => out.push(h.at('pelvis').y))
+      } finally {
+        off()
+      }
+      return out
+    }
+    for (const [from, to] of [['out', 'in'], ['in', 'out'], ['left', 'right']] as const) {
+      const was = hips(false, from, to)
+      const now = hips(true, from, to)
+      const down = now.map((y, i) => was[i] - y)
+      const step = (y: number[]): number => Math.max(...y.slice(60, 95).map((v, i) => Math.abs(v - y[59 + i])))
+      expect(Math.max(...down.slice(60, 85)), `${from} to ${to}`).toBeGreaterThan(0.04)
+      expect(Math.max(...down), `${from} to ${to}`).toBeLessThan(0.16)
+      expect(step(now), `${from} to ${to}: was ${step(was)}`).toBeLessThan(0.035)
+      // (the stride's clock is not where it was, so the bob of a run is all that may be left)
+      expect(Math.abs(down.slice(-30).reduce((a, b) => a + b, 0) / 30)).toBeLessThan(0.012)
     }
   })
 }
@@ -241,7 +265,9 @@ it('gives way to a jump, a blow taken and a change of mind', () => {
 it('is taken away again', () => {
   const { update } = MotionBody.prototype
   const { hold } = Legs.prototype as unknown as { hold: unknown }
+  const { update: step } = Legs.prototype
   put(true)()
+  expect(Legs.prototype.update).toBe(step)
   expect(MotionBody.prototype.update).toBe(update)
   expect((Legs.prototype as unknown as { hold: unknown }).hold).toBe(hold)
   expect(REVERSE.from).toBeGreaterThan(1.6) // the walk of the Base
