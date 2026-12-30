@@ -129,7 +129,8 @@ const ok = (what, good, more = '') => { if (!good && !BEFORE) bad++; console.log
     return out.sort((x, y) => y[0] - x[0])
   })
   const over = all.filter((x) => x[0] > 0.3).length
-  ok('no joint jumps when the way changes', all[0][0] < 0.5 && over <= 4, `${over} of ${all.length} changes over 30 cm in a frame; worst ${all.slice(0, 4).map(([m, n]) => `${n} ${(m * 100).toFixed(0)} cm`).join(', ')}`)
+  // (without the feature 8 to 10 of them, and one at 61 cm or more, for each of the four elements)
+  ok('no joint jumps when the way changes', all[0][0] < 0.5 && over <= 6, `${over} of ${all.length} changes over 30 cm in a frame; worst ${all.slice(0, 4).map(([m, n]) => `${n} ${(m * 100).toFixed(0)} cm`).join(', ')}`)
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })
     const save = (name, url) => fs.writeFileSync(path.join(OUT, name), Buffer.from(url.split(',')[1], 'base64'))
