@@ -24,8 +24,8 @@ let go skipped that. `register.ts` wraps `BaseWalker.update`: while nobody pushe
 way they go, less in each frame by that same measure. The walker's walls, camera and prompts, and the gait, see a stick as ever.
 Nothing is remembered between frames, so a wall, a menu or a journey elsewhere cannot leave a run behind.
 
-`RUN_OUT.from` (2.8 m/s) is where the game's own braking step takes over. It was chosen by the slide of a boot that is down, over 40
-places in the stride: at 2.0 m/s it was twice as much, for between a jog and a walk the planted boot is let go of too soon.
+`RUN_OUT.from` (2.8 m/s) is where the game's own braking step takes over. It was chosen by the slide of a boot that is down, over the
+whole stride: at 2.0 m/s it was half as much again (22 cm), for between a jog and a walk the planted boot is let go of too soon.
 
 ## Limits
 
