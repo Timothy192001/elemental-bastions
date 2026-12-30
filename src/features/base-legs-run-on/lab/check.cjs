@@ -1,6 +1,7 @@
-// The end of a sprint in the walkable base of the built game (npm run build first): PASS / FAIL, about a minute, most of it loading.
-//   OUT=<folder> node src/features/base-sprint-run-out/lab/check.cjs
-// env: OWN=flame, SIZE=844x390 (the picture of the page as the hero runs out), ROOT=dist (a build from before shows what it was)
+// Letting go of Shift in a sprint, the stick still held, in the walkable base of the built game (npm run build first): PASS / FAIL,
+// about a minute, most of it loading. The slide of the boots is measured in tests/base-legs-run-on.vitest.ts; here are the pictures.
+//   OUT=<folder> node src/features/base-legs-run-on/lab/check.cjs
+// env: OWN=flame, SIZE=844x390 (the picture of the page as the hero eases off), ROOT=dist (a build from before shows what it was)
 const { chromium } = require('playwright')
 const http = require('http')
 const fs = require('fs')
@@ -60,13 +61,15 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
       }
       return { top: +top.toFixed(2), far: +(from - was).toFixed(2), long: +long.toFixed(2) }
     }
-    const sprint = end(() => window.__off(1.6), () => window.__sprint(false))
-    const walk = end(() => { H.cityWarp(0, 16, Math.PI); H.cityRun(1); window.__key('KeyW', true); H.cityRun(1.5) }, () => window.__key('KeyW', false))
-    return { sprint, walk }
+    const ease = end(() => window.__off(1.6), () => window.__key('ShiftLeft', false))
+    window.__key('KeyW', false)
+    const stop = end(() => window.__off(1.6), () => window.__sprint(false))
+    return { ease, stop }
   })
-  say('a sprint is as fast as ever', Math.abs(got.sprint.top - 7.2) < 0.3, `${got.sprint.top} m/s`)
-  say('it is run out', got.sprint.far > 1.6 && got.sprint.far < 2.6 && got.sprint.long > 0.4 && got.sprint.long < 0.7, `${got.sprint.far} m in ${got.sprint.long} s`)
-  say('a walk is a walk, and stops where it is let go', Math.abs(got.walk.top - 1.6) < 0.05 && got.walk.far < 0.1, JSON.stringify(got.walk))
+  say('a sprint is as fast as ever', Math.abs(got.ease.top - 7.2) < 0.3, `${got.ease.top} m/s`)
+  // (1.5 s: 0.6 of them easing off by 9.5 m/s each second, the rest at the walk)
+  say('it eases into the walk as it always has', Math.abs(got.ease.far - 4.0) < 0.2, `${got.ease.far} m in 1.5 s`)
+  say('a stick let go stops them as it always has', got.stop.far > 0.6 && got.stop.far < 2.7, `${got.stop.far} m`)
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })
     // eight looks from the side, a fifteenth of a second apart, let go at two places of the stride
@@ -80,7 +83,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
       const c = document.querySelector('.ebct-root > canvas')
       ;[1.5, 1.62].forEach((s, row) => {
         window.__off(s)
-        window.__sprint(false)
+        window.__key('ShiftLeft', false)
         for (let k = 0; k < 8; k++) {
           H.cityRun(k ? 1 / 15 - 1e-6 : 1 / 30 - 1e-6)
           const { x, y, z } = H.cityInfo().at
@@ -90,12 +93,13 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
           g.drawImage(c, (c.width - q) / 2, (c.height - q) / 2, q, q, w * k, w * row, w - 2, w - 2)
         }
         H.cityView(null)
+        window.__key('KeyW', false)
       })
       return sheet.toDataURL('image/jpeg', 0.92)
     })
     fs.writeFileSync(path.join(OUT, `strip-${OWN}.jpg`), Buffer.from(strip.split(',')[1], 'base64'))
     await page.setViewportSize({ width, height })
-    await page.evaluate(() => { window.__off(1.6); window.__sprint(false); window.__bastions.cityRun(0.2); window.__bastions.cityRun(1e-3, true) })
+    await page.evaluate(() => { window.__off(1.6); window.__key('ShiftLeft', false); window.__bastions.cityRun(0.2); window.__bastions.cityRun(1e-3, true) })
     await page.screenshot({ path: path.join(OUT, `page-${OWN}-${SIZE}.jpg`), type: 'jpeg', quality: 88 })
   }
   say('no errors', !errors.length, [...new Set(errors)].slice(0, 4).join(' | '))
