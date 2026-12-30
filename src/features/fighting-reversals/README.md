@@ -33,6 +33,10 @@ about the hips. And both sidesteps were taken up wherever the stride's clock hap
    little further than they will slide, and the pose flows there (`change`, the library's own smoothing).
 2. The way turns round: the way, the stretch and the clock of the stride go over together, on the same boot, now behind them.
 3. That boot stays where it is (a wrap of `Legs.hold`), turning on its ball as the hips come round, until its leg is out.
+4. The hips sink up to 10 cm over it (a wrap of `Legs.update`) and come up again once it has left. Without that the leg is too
+   short two or three frames after the turn, most of all from backward to forward, and both boots skate.
+
+![From backward to forward, before the hips sank (top) and now](out-to-in.jpg)
 
 It reads and sets things that are private: the graph's `phase`, `sx`, `tx`, `w`, `weigh`, `change` and more (`Stride`), and
 `Legs.hold`. The test fails if they are renamed.
