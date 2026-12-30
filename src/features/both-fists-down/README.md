@@ -32,7 +32,7 @@ for each clip where its feet stand (`footPath`).
 
 - Why a knee: the arms are too short to reach the ground from a squat with the back up. With one foot far behind, hips and
   shoulders come down without the back.
-- In the game the slam is up to 11 cm lower than in its clip: other features add their own crouch to a heavy blow.
+- In the game the slam is about 14 cm lower than in its clip: other features add their own crouch to a heavy blow.
 
 **Beside `ground-skill-posture`** (PR #710) and `stone-slam-posture` (PR #706), which hold other, exported clips to a like posture
 while they play. None of the three touches another's clips.
