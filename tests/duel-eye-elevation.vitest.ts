@@ -212,6 +212,7 @@ it('ignores swings outside the sight line, reach, active window or duel', async 
 it('respects reduced motion', async () => {
   vi.spyOn(settings, 'getSettings').mockReturnValue({ ...settings.getSettings(), reduceMotion: true })
   const { a, b, s, tick, shoot } = await duel()
+  a.face.clock['nextBlink'] = 0
   shoot('fire', 0, 0.03)
   s.foeDist = b.z = 1.7
   b.yaw = Math.PI
@@ -221,6 +222,7 @@ it('respects reduced motion', async () => {
     expect(tick(a).pitch).toBe(0)
     expect(a.face.clock.weights.press).toBeLessThanOrEqual(0.61)
   }
+  expect(a.face.clock.blinks).toBe(1)
 })
 
 it('keeps motion, skeleton and the layered gaze clock under 6,000 bytes per tick', async () => {
@@ -333,4 +335,90 @@ it('reacts to the shot after the caster leaves close range and yields to hit rea
   tick(a)
   expect(a.face.clock.mood).toBe('flinch')
   expect(a.face.clock.weights.inner).toBeGreaterThan(0)
+})
+
+it.each([24, 30, 60, 120])('keeps a due blink clear of a visible shot at %i Hz', async hz => {
+  const { a, b, s, tick, shoot, jabs } = await duel()
+  const frame = 1 / hz
+  const clock = a.face.clock
+  s.foeDist = b.z = 7
+  b.mv.y = 0
+  // Bring both seeded clocks to the same frame. Only the receiver waits.
+  for (let i = 0; i < hz * 6 && clock['nextBlink'] > frame; i++) {
+    tick(a, frame)
+    tick(b, frame)
+  }
+  const shot = shoot('water', 1, 0.15)
+  for (let i = 0; i < Math.floor(0.15 * hz); i++) {
+    tick(b, frame)
+    expect(tick(a, frame).lid).toBeLessThan(0.5)
+    expect(clock.blinks).toBe(0)
+    shot.z -= KIT.jab.water.speed * 0.75 * frame
+  }
+  expect(b.face.clock.blinks).toBe(1)
+  expect(clock.weights.press).toBeGreaterThan(0.75)
+  jabs.length = 0
+  tick(a, 0)
+  expect(clock.blinks).toBe(0)
+  tick(a, frame / 4)
+  expect(clock.blinks).toBe(1)
+  let peak = 0
+  for (let i = 0; i < hz / 2; i++) peak = Math.max(peak, tick(a, frame).lid)
+  expect(peak).toBe(1)
+  expect(clock.weights.lid).toBeLessThan(0.3)
+  expect(clock.blinks).toBe(1)
+})
+
+it('blinks as soon as a sidestep clears the trajectory, even with the caster far away', async () => {
+  const { a, b, s, shoot, tick, motion } = await duel()
+  s.foeDist = b.z = 14
+  const shot = shoot('earth', 0, 0.14)
+  shot.went = 10
+  a.face.clock['nextBlink'] = 0
+  tick(a)
+  expect(a.face.clock.blinks).toBe(0)
+  motion.vx = 9
+  tick(a)
+  expect(a.face.clock.blinks).toBe(1)
+})
+
+it('lets a hit startle through the delay without an extra blink', async () => {
+  const { a, s, tick, shoot, jabs } = await duel()
+  tick(a)
+  a.face.clock['nextBlink'] = 0
+  shoot('fire', 0, 0.045)
+  tick(a)
+  expect(a.face.clock.blinks).toBe(0)
+  s.hits++
+  tick(a)
+  expect(a.face.clock.mood).toBe('flinch')
+  expect(a.face.clock.blinks).toBe(1)
+  jabs.length = 0
+  for (let i = 0; i < 40; i++) tick(a)
+  expect(a.face.clock.blinks).toBe(1)
+})
+
+it('leaves a blink in progress intact when a shot comes into view', async () => {
+  const { a, tick, shoot } = await duel()
+  a.face.clock['nextBlink'] = 0
+  const shot = shoot('fire', 0, 0.1)
+  shot.z *= -1
+  tick(a)
+  expect(a.face.clock.blinks).toBe(1)
+  shot.z *= -1
+  for (let i = 0; i < 3; i++) tick(a)
+  expect(a.face.clock.weights).toMatchObject({ lid: 1, lower: 0 })
+})
+
+it.each(['city', 'airborne', 'guard', 'crowd', 'miss'])('keeps the original blink timing for %s', async reason => {
+  const { a, b, s, tick, shoot, pair } = await duel()
+  const shot = shoot('air', 0, 0.08)
+  if (reason === 'city') ctx.mode = 'city'
+  if (reason === 'airborne') s.grounded = false
+  if (reason === 'guard') s.blocking = true
+  if (reason === 'crowd') pair.push(b)
+  if (reason === 'miss') shot.x = 3
+  a.face.clock['nextBlink'] = dt / 2
+  tick(a)
+  expect(a.face.clock.blinks).toBe(1)
 })
