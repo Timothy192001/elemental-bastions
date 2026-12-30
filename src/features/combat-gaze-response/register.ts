@@ -1,7 +1,7 @@
 import type { CaptainState } from '../../game/captain.ts'
 import { clamp } from '../../game/motion-math.ts'
 import { Eyes } from '../astra-face-realism/motion.ts'
-import { FACE, FaceClock } from '../hero-facial-expressions/mood.ts'
+import { FaceClock } from '../hero-facial-expressions/mood.ts'
 import type { FeaturePlugin } from '../types.ts'
 
 // Match the eye tracker's time constant and the measured iris travel.
@@ -46,15 +46,22 @@ const plugin: FeaturePlugin = {
       eye.quiet = true
       const w = step.call(this, dt, state, cue)
       const s = state as CaptainState
-      if (eye.quiet || ctx.phase !== 'play' || this.mood !== 'focus' || s.calm || s.dodging || s.flying || !(s.foeDist < FACE.foe)) {
+      if (eye.quiet || ctx.phase !== 'play' || (this.mood !== 'focus' && this.mood !== 'calm') || s.calm || s.dodging || s.flying) {
         eye.previous = eye.lead = 0
+        return w
+      }
+
+      // The tracker owns range and fades its turn on target loss. Resetting
+      // here at a distance threshold would treat a held gaze as a fresh turn.
+      const turn = w.yaw - eye.rest
+      if (turn === 0 && eye.previous === 0) {
+        eye.lead = 0
         return w
       }
 
       // If the tracker retains q of its previous offset, retaining q²
       // halves its response time. Apply just the difference, leaving the
       // original target selection, blink and natural eye motion intact.
-      const turn = w.yaw - eye.rest
       const q = Math.exp(-dt / SETTLE)
       eye.lead = q * (turn - eye.previous + q * eye.lead)
       eye.previous = turn
