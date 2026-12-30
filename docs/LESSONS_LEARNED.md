@@ -30,6 +30,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-26: a phone's walkable base has no shadow map (its Low), so a fix to the sun's shadow map never shows there and everything went on floating -> its shadows are `src/features/base-sun-grounding`; look at both when a shadow is wrong.
 - 2026-12-28: each element keeps its own `#ebe-touch` on the page, hidden, so `querySelector('#ebe-touch ...')` may find buttons nobody sees, and a check taps at 0,0 -> ask for `#ebe-touch:not([hidden])` (`src/features/siege-compact-hud/`).
 - 2026-12-29: a duel's "Hajime!" and the standoff's hint were each checked alone and came in the same tick in the same place, so the hint that saves a fifth of the health was unreadable -> look at a screen in the moment things begin, by the game's own clock (`advanceSim` in small steps), and measure all its lines against each other (`src/features/duel-standoff-words/lab/check.cjs`).
+- 2026-12-30: with a wall at the hero's back a camera that only comes nearer ends over their head and shows paving and none of the fight -> let it step into the wall's thickness, leave out what is drawn past the wall's face by a uniform, and check how far it looks down (`src/features/siege-back-to-wall/lab/check.cjs`).
 
 ## Speed
 
