@@ -1,25 +1,46 @@
 import type { CaptainState } from '../../game/captain.ts'
+import { COMBOS, type ComboState } from '../../game/combo.ts'
 import { KitRunner, type KitHost, type KitUnit } from '../../game/kit-run.ts'
 import { DRIVE } from '../../game/motion-drive.ts'
 import { clamp, ramp } from '../../game/motion-math.ts'
 import { getSettings, onSettingsChange } from '../../game/settings.ts'
 import { heightAt } from '../../game/terrain.ts'
+import { landsAt, type Body } from '../combat-dodge-counter/incoming.ts'
 import { HeroFace } from '../hero-facial-expressions/hero-face.ts'
 import { FACE, FaceClock } from '../hero-facial-expressions/mood.ts'
 import type { FeaturePlugin } from '../types.ts'
 
-type Fighter = KitUnit & { figure?: { anim?: { root: HeroFace['root'] } } }
-type Look = { root: HeroFace['root']; pitch: number }
+type Fighter = KitUnit & Body & { combo: ComboState; figure?: { anim?: { root: HeroFace['root'] } } }
+type Look = { root: HeroFace['root']; pitch: number; brace: number; threat: number }
+
+// Read the attacker's own clock. A duel can slow a wind-up, and a player's
+// first strike has its own timing even when the bot's opening blow does not.
+function windup(me: Fighter, foe: Fighter, s: CaptainState, rise: number): number {
+  if (!(foe.swing >= 0) || foe.stunT > 0 || Math.abs(rise) > 1.1 || s.foeDist > foe.reach + me.radius) return 0
+  const player = foe.role === 'player'
+  const time = player ? foe.combo.t : foe.swing
+  const at = player ? COMBOS[foe.faction][foe.combo.step]?.hitAt : landsAt(foe)
+  if (!(time >= 0 && time < at)) return 0
+  const toward = (me.x - foe.x) * Math.sin(foe.yaw) + (me.z - foe.z) * Math.cos(foe.yaw)
+  const aimed = ramp(toward / Math.max(0.1, s.foeDist), 0.35, 0.8)
+  const seen = 1 - ramp(Math.abs(s.lookYaw), 0.8, 1.5)
+  return aimed * seen * (1 - ramp(at - time, 0.04, 0.16))
+}
 
 // A captain can change hands. Match the current wearer by root each time,
 // and only infer the target when there's exactly one possible opponent.
-function elevation(host: KitHost, look: Look, s: CaptainState): number {
-  const pair: readonly Fighter[] = host.units()
+function observe(host: KitHost, look: Look, s: CaptainState): number {
+  look.threat = 0
+  if (!(s.foeDist < FACE.foe)) return 0
+  const pair = host.units() as readonly Fighter[]
   if (pair.length !== 2) return 0
   const a = pair[0], b = pair[1]
-  const foe = a.figure?.anim?.root === look.root ? b : b.figure?.anim?.root === look.root ? a : null
-  if (!foe?.alive) return 0
+  const me = a.figure?.anim?.root === look.root ? a : b.figure?.anim?.root === look.root ? b : null
+  if (!me) return 0
+  const foe = me === a ? b : a
+  if (!foe.alive) return 0
   const rise = heightAt(foe.x, foe.z) + foe.mv.y - (s.baseY + s.height)
+  look.threat = windup(me, foe, s, rise)
   const angle = Math.atan2(rise, Math.max(0.6, s.foeDist))
   const fade = 1 - ramp(Math.abs(s.lookYaw), DRIVE.behind[0], DRIVE.behind[1])
   return clamp(angle, -0.12, 0.10) * fade
@@ -27,7 +48,7 @@ function elevation(host: KitHost, look: Look, s: CaptainState): number {
 
 const plugin: FeaturePlugin = {
   id: 'duel-eye-elevation',
-  label: 'Follow an opponent above or below eye level',
+  label: 'Follow an opponent and brace for incoming strikes',
   mount(ctx) {
     let live = true, quiet = getSettings().reduceMotion
     const off = onSettingsChange(s => { quiet = s.reduceMotion })
@@ -43,7 +64,7 @@ const plugin: FeaturePlugin = {
     const find = HeroFace.find
     const bind: typeof find = HeroFace.find = (root, seed) => {
       const face = find(root, seed)
-      if (live && face) looks.set(face.clock, { root, pitch: 0 })
+      if (live && face) looks.set(face.clock, { root, pitch: 0, brace: 0, threat: 0 })
       return face
     }
     const step = FaceClock.prototype.step
@@ -56,10 +77,25 @@ const plugin: FeaturePlugin = {
       const mode = ctx.mode
       if (quiet || ctx.phase !== 'play' || (mode !== 'duel' && mode !== 'trial' && mode !== 'trial2')
         || this.mood !== 'focus' || s.calm || s.dodging || s.flying) {
-        look.pitch = 0
+        look.pitch = look.brace = 0
         return w
       }
-      const target = s.foeDist < FACE.foe ? elevation(host, look, s) : 0
+      const target = observe(host, look, s)
+      // Leave contact and exertion to their own expressions. A miss eases
+      // away more slowly than the initial squeeze, without changing gaze.
+      if (s.blocking || s.comboStep >= 0 || s.charging || s.cast || !s.grounded) look.brace = 0
+      else {
+        const tau = look.threat > look.brace ? 0.025 : 0.075
+        look.brace += (look.threat - look.brace) * (1 - Math.exp(-dt / tau))
+        if (look.brace > 0.001) {
+          const close = 0.23 * look.brace
+          w.lid += (1 - w.lid) * close
+          w.lower *= 1 - close
+          w.inner -= 0.23 * look.brace
+          w.press += (1 - w.press) * 0.8 * look.brace
+        }
+      }
+
       look.pitch += (target - look.pitch) * (1 - Math.exp(-dt / 0.055))
       if (Math.abs(look.pitch) < 0.0001) return w
       const pitch = clamp(w.pitch + look.pitch, -0.13, 0.11)
