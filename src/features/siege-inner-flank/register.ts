@@ -1,4 +1,5 @@
 import { joinSieges } from '../../bases/integration/stage3/followers.ts'
+import { inPolygon } from '../../bases/layout/index.ts'
 import { INNER, cellAt, orderUnit, troopsInside, zoneState, type InnerState, type InnerUnit } from '../../bases/siege/inner/index.ts'
 import type { FeaturePlugin } from '../types.ts'
 
@@ -75,7 +76,14 @@ const plugin: FeaturePlugin = {
             squad = null
             return
           }
-          if (live && useful(s, target) && troopsInside(s, 'attacker') > squad.soldiers) return
+          if (live && useful(s, target)) {
+            // Keep the same half-army limit after losses on the main route.
+            const main = troopsInside(s, 'attacker') - squad.soldiers
+            if (main >= squad.soldiers) return
+            // Finish a capture already under way unless the main force is gone.
+            const zone = zoneState(s, target)
+            if (main > 0 && zone.progress > 0 && !zone.contested && inPolygon(zone.area, squad.x, squad.z)) return
+          }
           orderUnit(s, squad.id, 'auto')
           squad = null
         },
