@@ -88,6 +88,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-28: the step in to a blow carried both boots flat over the floor at 14 to 17 m/s, over a metre a blow, and no check saw it: they all measured a stride -> measure the slide of the boots in blows and shoves too, on the drawn bones and in the built game (`tests/strike-step-in.vitest.ts`).
 - 2026-12-28: the hips' height in a sprint was tested by its rise and its top only, while where the flight's arc met the stand the whole body dropped 5-7 cm in one frame -> also look at the change from frame to frame, and the change of that (`measure` in `tests/sprint-smooth-bounce.vitest.ts`).
 - 2026-12-29: a hand brought to the ribs by the skeleton alone lay 12 cm inside the robe, which no check of the bones saw -> measure a hand near the body with `armDepth` (`src/features/hero-locomotion-polish/clearance.ts`, `tests/wounded-bearing.vitest.ts`).
+- 2026-12-30: an arm solved to a goal it can only just reach flips at the elbow, 77 degrees in one tick for a centimetre at the hand -> near the full reach softly in place of clamping to it, and give the elbow a side of its own for when it is all but straight (`strike` in `src/features/stone-slam-posture/lay.ts`; its test measures the sharpest turn of any bone).
 
 ## Spending
 
