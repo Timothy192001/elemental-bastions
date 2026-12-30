@@ -55,6 +55,71 @@ it('uses the Training Ground if the guns are down and releases when relief runs 
   expect(orders()).toEqual(['auto', 'auto', 'auto'])
 })
 
+it('skips a late march but still cuts off a partial last wave after the next one', () => {
+  const { s, orders, issue, tick } = breach([6, 4])
+  s.turretFire = false
+  s.reliefWait = 5
+  s.relief = INNER.relief.wave
+  issue()
+  expect(orders()).toEqual(['auto', 'auto'])
+  s.relief++
+  issue()
+  expect(orders()).toEqual(['auto', 'barracks'])
+  // A stalled squad is still at the breach as the last wave draws near.
+  s.relief = 1
+  s.reliefWait = INNER.capture.zone + 1
+  tick()
+  expect(orders()).toEqual(['auto', 'auto'])
+  expect(s.relief).toBe(1)
+})
+
+it('lets a squad at the edge finish one tick before relief, but loses a tie', () => {
+  const { s, army, orders, issue, tick } = breach([6, 4])
+  s.turretFire = false
+  const zone = zoneState(s, 'barracks')
+  army[1].x = zone.x
+  army[1].z = zone.z + 6
+  zone.progress = 0.75
+  s.relief = 1
+  s.reliefWait = INNER.capture.zone / 4 + INNER.tick
+  issue()
+  tick()
+  expect(orders()).toEqual(['auto', 'barracks'])
+  s.reliefWait -= INNER.tick
+  tick()
+  expect(orders()).toEqual(['auto', 'auto'])
+
+  // Replay the one-tick margin against the actual reinforcement clock.
+  for (const u of s.units) if (u.side === 'defender') strike(s, { kind: 'unit', id: u.id }, u.hp)
+  s.reliefWait += INNER.tick
+  issue()
+  for (let i = 0; i < INNER.capture.zone / 4 / INNER.tick; i++) {
+    stepInner(s, INNER.tick)
+    tick()
+  }
+  expect(zone.taken).toBe(true)
+  expect(s.reliefWait).toBe(INNER.tick)
+  expect(orders()).toEqual(['auto', 'auto'])
+})
+
+it('rechecks capture strength after losses and counts help already on site', () => {
+  const { m, s, army, orders, issue, tick } = breach([6, 4])
+  s.turretFire = false
+  issue()
+  const zone = zoneState(s, 'barracks')
+  army[1].x = zone.x
+  army[1].z = zone.z
+  s.relief = 1
+  s.reliefWait = INNER.capture.zone + 1
+  strike(s, { kind: 'unit', id: army[1].id }, 2 * army[1].each)
+  m.hero = { x: -zone.x, z: -zone.z, up: true, yaw: 0 }
+  tick()
+  expect(orders()).toEqual(['auto', 'barracks'])
+  m.hero.up = false
+  tick()
+  expect(orders()).toEqual(['auto', 'auto'])
+})
+
 it('keeps the larger force on the main route and recalls the last surviving squad', () => {
   const { army, orders, issue, tick } = breach([6, 4])
   issue()
