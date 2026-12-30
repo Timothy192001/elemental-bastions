@@ -1,9 +1,11 @@
 import type { CaptainState } from '../../game/captain.ts'
 import { COMBOS, type ComboState } from '../../game/combo.ts'
-import { KitRunner, type KitHost, type KitUnit } from '../../game/kit-run.ts'
+import { KIT, jabRadius } from '../../game/kit.ts'
+import { KitRunner, type KitUnit } from '../../game/kit-run.ts'
 import { DRIVE } from '../../game/motion-drive.ts'
 import { clamp, ramp } from '../../game/motion-math.ts'
 import { getSettings, onSettingsChange } from '../../game/settings.ts'
+import type { MoveState } from '../../game/move.ts'
 import { heightAt } from '../../game/terrain.ts'
 import { landsAt, type Body } from '../combat-dodge-counter/incoming.ts'
 import { HeroFace } from '../hero-facial-expressions/hero-face.ts'
@@ -27,18 +29,67 @@ function windup(me: Fighter, foe: Fighter, s: CaptainState, rise: number): numbe
   return aimed * seen * (1 - ramp(at - time, 0.04, 0.16))
 }
 
+type Duelist = Fighter & { drawYaw?: number; mv: MoveState }
+
+// Predict first contact over the same short window as a melee wind-up.
+// Work in the receiver's frame so a sidestep can clear the shot. The kit
+// keeps shot lift and fighter height relative to the ground.
+function incoming(kit: KitRunner, me: Duelist, foe: Fighter): number {
+  const shots = kit['jabs']
+  if (!shots?.length) return 0
+  const mv = me.mv
+  const yaw = me.drawYaw ?? me.yaw
+  const fx = Math.sin(yaw), fz = Math.cos(yaw)
+  let threat = 0
+  for (let i = 0; i < shots.length; i++) {
+    const j = shots[i]
+    if (j.c !== foe) continue
+    const r = jabRadius(j.el, j.power)
+    if (j.lift < mv.y - r - 0.2 || j.lift > mv.y + 2.1 + r) continue
+    const x = j.x - me.x, z = j.z - me.z
+    const ahead = x * fx + z * fz
+    if (ahead <= 0) continue
+
+    // Solve |offset + velocity * t| = combined radius. Reject shots
+    // already passing, missing to either side or expiring short.
+    const tune = KIT.jab[j.el]
+    const speed = tune.speed * (1 - 0.25 * j.power)
+    const vx = j.dx * speed - mv.vx, vz = j.dz * speed - mv.vz
+    const closing = -(x * vx + z * vz)
+    if (!(closing > 0)) continue
+    const v2 = vx * vx + vz * vz
+    const d2 = x * x + z * z
+    const radius = me.radius + r
+    const disc = closing * closing - v2 * (d2 - radius * radius)
+    if (disc < 0) continue
+    const time = Math.max(0, (closing - Math.sqrt(disc)) / v2)
+    if (time >= 0.16 || j.went + speed * time > tune.range * (1 + 0.3 * j.power)) continue
+    const seen = ramp(ahead / Math.sqrt(d2), 0.1, 0.65)
+    threat = Math.max(threat, seen * (1 - ramp(time, 0.04, 0.16)))
+  }
+  return threat
+}
+
 // A captain can change hands. Match the current wearer by root each time,
 // and only infer the target when there's exactly one possible opponent.
-function observe(host: KitHost, look: Look, s: CaptainState): number {
+function observe(kit: KitRunner, look: Look, s: CaptainState): number {
   look.threat = 0
-  if (!(s.foeDist < FACE.foe)) return 0
-  const pair = host.units() as readonly Fighter[]
+  const nearby = s.foeDist < FACE.foe
+  if (!nearby && !kit['jabs']?.length) return 0
+  const pair = kit['host'].units() as readonly Duelist[]
   if (pair.length !== 2) return 0
   const a = pair[0], b = pair[1]
   const me = a.figure?.anim?.root === look.root ? a : b.figure?.anim?.root === look.root ? b : null
   if (!me) return 0
   const foe = me === a ? b : a
   if (!foe.alive) return 0
+  // A shot can still reach us after the caster leaves gaze range.
+  const pitch = nearby ? closeLook(me, foe, look, s) : 0
+  look.threat = Math.max(look.threat, incoming(kit, me, foe))
+  return pitch
+}
+
+function closeLook(me: Fighter, foe: Fighter, look: Look, s: CaptainState): number {
   const rise = heightAt(foe.x, foe.z) + foe.mv.y - (s.baseY + s.height)
   look.threat = windup(me, foe, s, rise)
   const angle = Math.atan2(rise, Math.max(0.6, s.foeDist))
@@ -53,13 +104,13 @@ const plugin: FeaturePlugin = {
     let live = true, quiet = getSettings().reduceMotion
     const off = onSettingsChange(s => { quiet = s.reduceMotion })
     const looks = new WeakMap<FaceClock, Look>()
-    let host: KitHost | undefined
+    let kit: KitRunner | undefined
     // Borrow the same live roster as the arena team setup. Reading it
     // avoids copies of both fighters and a nearest-target search per face.
     const clear = KitRunner.prototype.clear
     const capture = KitRunner.prototype.clear = function (this: KitRunner) {
       clear.call(this)
-      if (live) host = (this as unknown as { host: KitHost }).host
+      if (live) kit = this
     }
     const find = HeroFace.find
     const bind: typeof find = HeroFace.find = (root, seed) => {
@@ -70,17 +121,18 @@ const plugin: FeaturePlugin = {
     const step = FaceClock.prototype.step
     const track: typeof step = FaceClock.prototype.step = function (this: FaceClock, dt, state, cue) {
       const w = step.call(this, dt, state, cue)
-      if (!live || !host || !(dt > 0)) return w
+      if (!live || !kit || !(dt > 0)) return w
       const look = looks.get(this)
       if (!look) return w
       const s = state as CaptainState
       const mode = ctx.mode
+      const watchingShot = this.mood === 'calm' && (look.brace >= 0.001 || kit['jabs']?.length)
       if (quiet || ctx.phase !== 'play' || (mode !== 'duel' && mode !== 'trial' && mode !== 'trial2')
-        || this.mood !== 'focus' || s.calm || s.dodging || s.flying) {
+        || (this.mood !== 'focus' && !watchingShot) || s.calm || s.dodging || s.flying) {
         look.pitch = look.brace = 0
         return w
       }
-      const target = observe(host, look, s)
+      const target = observe(kit, look, s)
       // Leave contact and exertion to their own expressions. A miss eases
       // away more slowly than the initial squeeze, without changing gaze.
       if (s.blocking || s.comboStep >= 0 || s.charging || s.cast || !s.grounded) look.brace = 0
@@ -112,7 +164,7 @@ const plugin: FeaturePlugin = {
     }
     return () => {
       live = false
-      host = undefined
+      kit = undefined
       off()
       if (FaceClock.prototype.step === track) FaceClock.prototype.step = step
       if (HeroFace.find === bind) HeroFace.find = find
