@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { keepParts, markParts } from '../src/game/body-parts.ts'
 import { makeCaptainState } from '../src/game/captain.ts'
+import { COMBOS } from '../src/game/combo.ts'
 import { sculptHero } from '../src/game/hero-face.ts'
 import { KitRunner } from '../src/game/kit-run.ts'
 import { MotionBody } from '../src/game/motion-body.ts'
@@ -49,7 +50,11 @@ async function wear(name: string) {
   keepParts(root, markParts(['Skin', 'Eyes', 'Brows', 'Lashes'].map(n => root.getObjectByName(n) as SkinnedMesh)))
   const face = HeroFace.find(root, 26)!
   faces.push(face)
-  return { face, alive: true, x: 0, z: 0, mv: { y: 0 }, figure: { anim: { root } } }
+  return {
+    face, alive: true, x: 0, z: 0, mv: { y: 0 }, figure: { anim: { root } },
+    yaw: 0, radius: 0.4, reach: 2.35, role: 'bot', faction: name, swing: -1, swingStep: 0, stunT: 0,
+    combo: { step: -1, t: 0 },
+  }
 }
 
 async function duel() {
@@ -122,10 +127,90 @@ it('releases on target loss, behind the shoulder and in groups, and skips Base',
   expect(Math.abs(settle())).toBeLessThan(0.025)
 })
 
+it('tightens only the watching face before contact and releases after a miss', async () => {
+  const { a, b, s, tick } = await duel()
+  s.foeDist = b.z = 1.7
+  b.mv.y = 0
+  b.yaw = Math.PI
+  for (let i = 0; i < 42; i++) { tick(a); tick(b) }
+  const rest = a.face.info.weights
+  // The same state feeds both faces. Only the opponent sees a threat.
+  for (let i = 0; i < 10; i++) {
+    b.swing = i * dt
+    tick(b)
+    tick(a)
+  }
+  expect(b.face.info.weights.press).toBeCloseTo(rest.press, 1)
+  const tense = a.face.info.weights
+  expect(tense.lid).toBeGreaterThan(rest.lid + 0.12)
+  expect(tense.inner).toBeLessThan(rest.inner - 0.12)
+  expect(tense.press).toBeGreaterThan(rest.press + 0.2)
+  expect(tick(a, 0).press).toBeCloseTo(tense.press)
+  b.swing = 0.22
+  expect(tick(a).press).toBeGreaterThan(rest.press + 0.1)
+  for (let i = 0; i < 20; i++) tick(a)
+  expect(a.face.info.weights.press).toBeCloseTo(rest.press, 1)
+
+  // A player's later kick is still coming when a lone swing would be over.
+  a.role = 'player'
+  a.combo.step = 3
+  a.combo.t = a.swing = COMBOS.fire[3].hitAt - 0.03
+  expect(tick(b, 1 / 24).press).toBeGreaterThan(rest.press + 0.15)
+  s.hits++
+  tick(b)
+  expect(b.face.clock.mood).toBe('flinch')
+  expect(b.face.clock.weights.inner).toBeGreaterThan(0)
+})
+
+it('ignores swings outside the sight line, reach, active window or duel', async () => {
+  const { a, b, pair, s, tick } = await duel()
+  s.foeDist = b.z = 1.7
+  b.mv.y = 0
+  b.swing = 0.14
+  const relaxed = () => expect(tick(a, 1 / 24).press).toBeLessThanOrEqual(0.61)
+  for (let i = 0; i < 18; i++) relaxed() // facing away
+  b.yaw = Math.PI
+  s.foeDist = b.z = 5
+  relaxed()
+  s.foeDist = b.z = 1.7
+  b.mv.y = 2
+  relaxed()
+  b.mv.y = 0
+  s.lookYaw = Math.PI
+  relaxed()
+  s.lookYaw = 0
+  b.stunT = 0.2
+  relaxed()
+  b.stunT = 0
+  b.swing = 0.19
+  relaxed()
+  b.swing = 0.14
+  pair.push(b)
+  relaxed()
+  pair.pop()
+  s.blocking = true
+  relaxed()
+  s.blocking = false
+  ctx.mode = 'city'
+  relaxed()
+  ctx.mode = 'duel'
+  expect(tick(a, 1 / 24).press).toBeGreaterThan(0.75)
+  for (let i = 0; i < 150 && !a.face.clock.blinks; i++) tick(a, 1 / 24)
+  tick(a, 1 / 24)
+  expect(tick(a, 1 / 24)).toMatchObject({ lid: 1, lower: 0 })
+})
+
 it('respects reduced motion', async () => {
   vi.spyOn(settings, 'getSettings').mockReturnValue({ ...settings.getSettings(), reduceMotion: true })
-  const { a, tick } = await duel()
-  for (let i = 0; i < 20; i++) expect(tick(a).pitch).toBe(0)
+  const { a, b, s, tick } = await duel()
+  s.foeDist = b.z = 1.7
+  b.yaw = Math.PI
+  b.mv.y = 0.4
+  b.swing = 0.15
+  for (let i = 0; i < 20; i++) {
+    expect(tick(a).pitch).toBe(0)
+    expect(a.face.clock.weights.press).toBeLessThanOrEqual(0.61)
+  }
 })
 
 it('keeps motion, skeleton and the layered gaze clock under 6,000 bytes per tick', async () => {
@@ -134,6 +219,8 @@ it('keeps motion, skeleton and the layered gaze clock under 6,000 bytes per tick
   const drive = new MotionDrive(new MotionBody(a.face.root, lib.rest, lib))
   const matrix = new Matrix4().elements
   s.speed = 5
+  s.foeDist = b.z = 2
+  b.yaw = Math.PI
   s.baseY = heightAt(0, 0)
   // Measure the full motion drive and the face clock it feeds. The
   // separate vertex writer is exercised by the geometry test above.
@@ -142,6 +229,7 @@ it('keeps motion, skeleton and the layered gaze clock under 6,000 bytes per tick
   const ticks = 120
   const run = () => {
     for (let i = 0; i < ticks; i++) {
+      b.swing = (i % 24) * dt
       b.mv.y = 0.8 * Math.sin(i * Math.PI / 60)
       matrix[14] += dt * s.speed
       drive.follow(matrix, dt)
