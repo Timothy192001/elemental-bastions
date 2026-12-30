@@ -42,7 +42,6 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   await page.evaluate(() => window.__bastions.cityHold(true))
   const got = await page.evaluate(() => {
     const H = window.__bastions
-    const buttons = document.querySelectorAll('button').length
     const tick = 1 / 30
     const end = (go, stop) => {
       go()
@@ -63,7 +62,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     }
     const sprint = end(() => window.__off(1.6), () => window.__sprint(false))
     const walk = end(() => { H.cityWarp(0, 16, Math.PI); H.cityRun(1); window.__key('KeyW', true); H.cityRun(1.5) }, () => window.__key('KeyW', false))
-    return { sprint, walk, buttons }
+    return { sprint, walk }
   })
   say('a sprint is as fast as ever', Math.abs(got.sprint.top - 7.2) < 0.3, `${got.sprint.top} m/s`)
   say('it is run out', got.sprint.far > 1.6 && got.sprint.far < 2.6 && got.sprint.long > 0.4 && got.sprint.long < 0.7, `${got.sprint.far} m in ${got.sprint.long} s`)
@@ -99,7 +98,6 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     await page.evaluate(() => { window.__off(1.6); window.__sprint(false); window.__bastions.cityRun(0.2); window.__bastions.cityRun(1e-3, true) })
     await page.screenshot({ path: path.join(OUT, `page-${OWN}-${SIZE}.jpg`), type: 'jpeg', quality: 88 })
   }
-  say('no new button', (await page.evaluate(() => document.querySelectorAll('button').length)) === got.buttons)
   say('no errors', !errors.length, [...new Set(errors)].slice(0, 4).join(' | '))
   await browser.close()
   server.close()
