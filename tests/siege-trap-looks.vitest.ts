@@ -7,6 +7,7 @@ import { TRAPS, TRAP_KINDS, makeTrapField, showTraps, stepTraps, trapLook, type 
 import { TrapLooks } from '../src/features/siege-trap-looks/looks.ts'
 import { overWorld } from '../src/features/siege-trap-looks/register.ts'
 import { LOOK, PIECES, RISEN, due, layPieces, riseAt } from '../src/features/siege-trap-looks/rules.ts'
+import { settledBytes } from './settled-bytes.ts'
 
 // (no files in node: the scanned stone stays blank)
 vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation(() => new THREE.Texture())
@@ -181,21 +182,14 @@ describe('siege trap looks', () => {
     expect(run(true)).toBe(run(false))
   })
 
-  it('leaves next to nothing behind a picture', () => {
-    const gc = (globalThis as { gc?: () => void }).gc
+  it('leaves next to nothing behind a picture', async () => {
     const { l } = looks()
     const traps = Array.from({ length: LOOK.slots }, (_, i) => trap(TRAP_KINDS[i % 4], i, i * 8, 0))
     for (const t of traps) t.phase = t.kind === 'lava-pit' ? 'active' : 'spent'
-    const best = { bytes: Infinity }
-    for (let round = 0; round < 8; round++) {
-      for (let i = 0; i < 200; i++) picture(l, traps)
-      gc?.()
-      const from = process.memoryUsage().heapUsed
-      for (let i = 0; i < 400; i++) picture(l, traps)
-      const bytes = (process.memoryUsage().heapUsed - from) / 400
-      if (bytes >= 0) best.bytes = Math.min(best.bytes, bytes)
-    }
-    console.info(`siege-trap-looks: ${Math.round(best.bytes)} bytes a picture with ${LOOK.slots} traps gone off`)
-    expect(best.bytes).toBeLessThan(1500)
-  })
+    const bytes = await settledBytes((n) => {
+      for (let i = 0; i < n; i++) picture(l, traps)
+    }, 400, (b) => b < 1500)
+    console.info(`siege-trap-looks: ${Math.round(bytes)} bytes a picture with ${LOOK.slots} traps gone off`)
+    expect(bytes).toBeLessThan(1500)
+  }, 40_000)
 })

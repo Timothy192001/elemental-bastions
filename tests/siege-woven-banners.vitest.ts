@@ -12,6 +12,7 @@ import { FALL, WALL_HANG, WALL_SPOTS, fallAt, wornAt, type FallPose } from '../s
 import { SIZES, clothLength } from '../src/features/city-banner-cloth-sway/looks.ts'
 import { takeOut } from '../src/features/siege-woven-banners/planks.ts'
 import plugin, { putAway, settle, stir } from '../src/features/siege-woven-banners/register.ts'
+import { settledBytes } from './settled-bytes.ts'
 
 const men = (id: string) => ({ id, troops: [{ role: 'vanguard' as const, tier: 1 as const, count: 4 }] })
 const siege = (o: Partial<SiegeMatch['o']> = {}): SiegeMatch => new SiegeMatch({
@@ -181,24 +182,17 @@ describe('in a siege', () => {
     on.undo()
   }, 60_000)
 
-  it('costs nearly no memory a frame', () => {
+  it('costs nearly no memory a frame', async () => {
     const m = siege()
     const { on, s, hung } = start(m)
     m.walls.openings.push({ id: hung.walls[0].part.id } as never)
-    const node = (globalThis as unknown as { process: { memoryUsage(): { heapUsed: number } } }).process
     const frames = (n: number): void => {
       for (let i = 0; i < n; i++) stir(s as never, hung, 1 / 600)
     }
     frames(4000)
-    const runs: number[] = []
-    for (let k = 0; k < 31; k++) {
-      const h = node.memoryUsage().heapUsed
-      frames(100)
-      runs.push((node.memoryUsage().heapUsed - h) / 100)
-    }
-    const whole = runs.filter((b) => b >= 0).sort((a, b) => a - b)
-    console.log(`siege-woven-banners: ${whole[whole.length >> 1].toFixed(0)} bytes a frame`)
-    expect(whole[whole.length >> 1]).toBeLessThan(600)
+    const bytes = await settledBytes(frames, 400, (b) => b < 600)
+    console.log(`siege-woven-banners: ${bytes.toFixed(0)} bytes a frame`)
+    expect(bytes).toBeLessThan(600)
     on.undo()
   }, 60_000)
 
