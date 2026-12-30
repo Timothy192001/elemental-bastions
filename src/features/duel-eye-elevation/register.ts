@@ -13,7 +13,7 @@ import { FACE, FaceClock } from '../hero-facial-expressions/mood.ts'
 import type { FeaturePlugin } from '../types.ts'
 
 type Fighter = KitUnit & Body & { combo: ComboState; figure?: { anim?: { root: HeroFace['root'] } } }
-type Look = { root: HeroFace['root']; pitch: number; brace: number; threat: number }
+type Look = { root: HeroFace['root']; pitch: number; brace: number; threat: number; shot: number }
 
 // Read the attacker's own clock. A duel can slow a wind-up, and a player's
 // first strike has its own timing even when the bot's opening blow does not.
@@ -73,7 +73,7 @@ function incoming(kit: KitRunner, me: Duelist, foe: Fighter): number {
 // A captain can change hands. Match the current wearer by root each time,
 // and only infer the target when there's exactly one possible opponent.
 function observe(kit: KitRunner, look: Look, s: CaptainState): number {
-  look.threat = 0
+  look.shot = look.threat = 0
   const nearby = s.foeDist < FACE.foe
   if (!nearby && !kit['jabs']?.length) return 0
   const pair = kit['host'].units() as readonly Duelist[]
@@ -85,7 +85,8 @@ function observe(kit: KitRunner, look: Look, s: CaptainState): number {
   if (!foe.alive) return 0
   // A shot can still reach us after the caster leaves gaze range.
   const pitch = nearby ? closeLook(me, foe, look, s) : 0
-  look.threat = Math.max(look.threat, incoming(kit, me, foe))
+  look.shot = incoming(kit, me, foe)
+  look.threat = Math.max(look.threat, look.shot)
   return pitch
 }
 
@@ -115,27 +116,42 @@ const plugin: FeaturePlugin = {
     const find = HeroFace.find
     const bind: typeof find = HeroFace.find = (root, seed) => {
       const face = find(root, seed)
-      if (live && face) looks.set(face.clock, { root, pitch: 0, brace: 0, threat: 0 })
+      if (live && face) looks.set(face.clock, { root, pitch: 0, brace: 0, threat: 0, shot: 0 })
       return face
     }
     const step = FaceClock.prototype.step
     const track: typeof step = FaceClock.prototype.step = function (this: FaceClock, dt, state, cue) {
-      const w = step.call(this, dt, state, cue)
-      if (!live || !kit || !(dt > 0)) return w
-      const look = looks.get(this)
-      if (!look) return w
+      const look = live && dt > 0 && kit ? looks.get(this) : undefined
+      if (!look || !kit) return step.call(this, dt, state, cue)
       const s = state as CaptainState
       const mode = ctx.mode
-      const watchingShot = this.mood === 'calm' && (look.brace >= 0.001 || kit['jabs']?.length)
       if (quiet || ctx.phase !== 'play' || (mode !== 'duel' && mode !== 'trial' && mode !== 'trial2')
-        || (this.mood !== 'focus' && !watchingShot) || s.calm || s.dodging || s.flying) {
+        || s.calm || s.dodging || s.flying) {
+        look.pitch = look.brace = 0
+        return step.call(this, dt, state, cue)
+      }
+
+      // When a natural blink is due, read the shot before the clock starts
+      // closing the lids. Reuse this frame's prediction for the brace below.
+      const ready = s.grounded && !s.blocking && s.comboStep < 0 && !s.charging && !s.cast
+      let target: number | undefined
+      if (ready && this['blinkT'] < 0 && this['nextBlink'] <= dt && kit['jabs']?.length
+        && !ctx.paused && s.alive && !s.stunned && !s.staggered && s.downT < 0 && !cue?.won) {
+        target = observe(kit, look, s)
+        // One positive remainder survives this step. A fresh hit can still
+        // startle immediately, and the first clear frame spends the blink.
+        if (look.shot > 0) this['nextBlink'] = dt + Number.EPSILON
+      }
+      const w = step.call(this, dt, state, cue)
+      const watchingShot = this.mood === 'calm' && (look.brace >= 0.001 || kit['jabs']?.length)
+      if (this.mood !== 'focus' && !watchingShot) {
         look.pitch = look.brace = 0
         return w
       }
-      const target = observe(kit, look, s)
+      target ??= observe(kit, look, s)
       // Leave contact and exertion to their own expressions. A miss eases
       // away more slowly than the initial squeeze, without changing gaze.
-      if (s.blocking || s.comboStep >= 0 || s.charging || s.cast || !s.grounded) look.brace = 0
+      if (!ready) look.brace = 0
       else {
         const tau = look.threat > look.brace ? 0.025 : 0.075
         look.brace += (look.threat - look.brace) * (1 - Math.exp(-dt / tau))
