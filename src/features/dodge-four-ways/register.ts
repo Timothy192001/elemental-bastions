@@ -1,6 +1,6 @@
 // A dodge goes the way it is sent: over the shoulder forward or to a side, over the hands backward, and up again on guard.
-// It was the same upright spin for all four. Every fighter in every match mode. Looks only: how far, how long and when a
-// fighter can be hit stay the game's. No button, nothing on the page. README.md.
+// It was the same upright spin for all four. Your fighter, in every match mode. Looks only: how far, how long and when they
+// can be hit stay the game's. No button, nothing on the page. README.md.
 import { MotionDrive } from '../../game/motion-drive.ts'
 import { swap } from '../arena-combat-balance/listen.ts'
 import type { FeaturePlugin } from '../types.ts'

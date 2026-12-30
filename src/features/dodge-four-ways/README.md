@@ -9,7 +9,8 @@ throw themselves over backwards, and come up on guard.
 The four movements were in the motion library all along (`Evade_Forward`, `Evade_Back`, `Evade_Left`, `Evade_Right`), but
 the arena's dodge never asked for them.
 
-- **Who:** every full fighter, you and your opponents, in every match mode. Crowd soldiers have animations of their own.
+- **Who:** whoever dodges by the arena's own moves (`MoveRunner`): your fighter, in every match mode. The computer's fighters
+  evade by the older movement rules (`evadeRole` in `motion-drive.ts`) and are as they were.
 - **Which way:** by where the body faces and where the dodge goes. A slant counts as a step to the side; no stick, to the right.
 - **Looks only.** How far, how long, what it costs, when a fighter cannot be hit and when they may strike again stay the
   game's. No buttons, nothing on the page. Walking and sprinting are not touched.
