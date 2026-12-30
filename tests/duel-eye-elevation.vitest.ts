@@ -9,8 +9,10 @@ import { sculptHero } from '../src/game/hero-face.ts'
 import { KitRunner } from '../src/game/kit-run.ts'
 import { MotionBody } from '../src/game/motion-body.ts'
 import { MotionDrive } from '../src/game/motion-drive.ts'
+import { REACT } from '../src/game/react.ts'
 import { heightAt } from '../src/game/terrain.ts'
 import * as settings from '../src/game/settings.ts'
+import refocus from '../src/features/astra-combat-refocus/register.ts'
 import expression from '../src/features/astra-dynamic-facial-expressions/register.ts'
 import realism from '../src/features/astra-face-realism/register.ts'
 import horizontal from '../src/features/combat-eye-tracking/register.ts'
@@ -52,7 +54,7 @@ async function wear(name: string) {
   faces.push(face)
   return {
     face, alive: true, x: 0, z: 0, mv: { y: 0 }, figure: { anim: { root } },
-    yaw: 0, radius: 0.4, reach: 2.35, role: 'bot', faction: name, swing: -1, swingStep: 0, stunT: 0,
+    yaw: 0, radius: 0.4, reach: 2.35, role: 'bot', faction: name, downT: -1, swing: -1, swingStep: 0, stunT: 0,
     combo: { step: -1, t: 0 },
   }
 }
@@ -60,7 +62,7 @@ async function wear(name: string) {
 async function duel() {
   // Exercise the actual wrapper order without constructing the effects pool.
   const reset = vi.spyOn(KitRunner.prototype, 'clear').mockImplementation(() => {})
-  for (const p of [expression, realism, horizontal, elevation, blink]) {
+  for (const p of [refocus, expression, realism, horizontal, elevation, blink]) {
     cleanup.push(p.mount!(ctx as FeatureContext) as () => void)
   }
   const a = await wear('fire'), b = await wear('water')
@@ -73,6 +75,7 @@ async function duel() {
   function tick(who: typeof a, seconds = dt) {
     s.baseY = heightAt(who.x, who.z)
     s.height = who.mv.y
+    s.downT = who.downT
     who.face.update(seconds, s)
     return who.face.clock.weights
   }
@@ -104,6 +107,62 @@ it('moves both irises in opposite directions on shared input and preserves full 
   expect(tick(a, 1 / 24)).toMatchObject({ lid: 1, lower: 0 })
   s.hits++
   expect(Math.abs(tick(a).pitch)).toBeLessThan(0.025)
+})
+
+it.each([24, 60, 120])('follows the fall and recovery without snapping at %i Hz', async hz => {
+  const { a, b, s, tick } = await duel()
+  const { fall, lie, rise } = REACT.down
+  s.foeDist = b.z = 7
+  b.mv.y = heightAt(a.x, a.z) - heightAt(b.x, b.z)
+  s.lookYaw = 0
+  for (let i = 0; i < hz / 4; i++) tick(a, 1 / hz)
+  const level = a.face.clock.weights.pitch
+  let halfway = 0, low = 0
+  for (let i = 0; i <= Math.ceil((fall + lie + rise) * hz); i++) {
+    b.downT = i / hz
+    const pitch = tick(a, 1 / hz).pitch
+    if (!i) expect(Math.abs(pitch - level)).toBeLessThan(0.01)
+    if (i === Math.round(hz * fall / 2)) halfway = pitch
+    if (i === Math.round(hz * (fall + lie / 2))) {
+      low = pitch
+      expect(tick(a, 0).pitch).toBe(low)
+    }
+    expect(pitch).toBeGreaterThanOrEqual(-0.13)
+  }
+  expect(halfway).toBeLessThan(level - 0.01)
+  expect(low).toBeLessThan(halfway - 0.04)
+  expect(low).toBeLessThan(-0.095)
+  expect(Math.abs(a.face.clock.weights.pitch)).toBeLessThan(0.03)
+})
+
+it('tracks relative height through a knockdown without bracing for a cancelled swing', async () => {
+  const { a, b, s, tick } = await duel()
+  s.foeDist = b.z = 1.7
+  b.mv.y = heightAt(a.x, a.z) - heightAt(b.x, b.z)
+  b.yaw = Math.PI
+  b.swing = 0.15
+  b.downT = 0
+  expect(tick(a, 1 / 24).press).toBeLessThan(0.61)
+  b.downT = REACT.down.fall
+  const settle = () => {
+    for (let i = 0; i < 18; i++) tick(a)
+    return a.face.clock.weights.pitch
+  }
+  expect(settle()).toBeLessThan(-0.095)
+  s.lookYaw = Math.PI
+  expect(Math.abs(settle())).toBeLessThan(0.025)
+  s.lookYaw = 0
+  b.mv.y += 1.8
+  expect(settle()).toBeGreaterThan(0.07)
+  b.mv.y -= 1.8
+  // The recovering fighter's face can refocus before they stand.
+  a.downT = b.downT = REACT.down.fall + REACT.down.lie
+  s.stunned = true
+  expect(Math.abs(settle())).toBeLessThan(0.025)
+  b.downT = -1
+  expect(settle()).toBeGreaterThan(0.07)
+  expect(s.downT).toBe(a.downT)
+  expect(s.stunned).toBe(true)
 })
 
 it('releases on target loss, behind the shoulder and in groups, and skips Base', async () => {
@@ -208,6 +267,7 @@ it('respects reduced motion', async () => {
   b.mv.y = 0.4
   b.swing = 0.15
   for (let i = 0; i < 20; i++) {
+    if (i === 10) b.downT = REACT.down.fall
     expect(tick(a).pitch).toBe(0)
     expect(a.face.clock.weights.press).toBeLessThanOrEqual(0.61)
   }
@@ -230,6 +290,7 @@ it('keeps motion, skeleton and the layered gaze clock under 6,000 bytes per tick
   const run = () => {
     for (let i = 0; i < ticks; i++) {
       b.swing = (i % 24) * dt
+      b.downT = i < 90 ? i * dt : -1
       b.mv.y = 0.8 * Math.sin(i * Math.PI / 60)
       matrix[14] += dt * s.speed
       drive.follow(matrix, dt)

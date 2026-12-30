@@ -3,6 +3,7 @@ import { COMBOS, type ComboState } from '../../game/combo.ts'
 import { KitRunner, type KitHost, type KitUnit } from '../../game/kit-run.ts'
 import { DRIVE } from '../../game/motion-drive.ts'
 import { clamp, ramp } from '../../game/motion-math.ts'
+import { downTilt } from '../../game/react.ts'
 import { getSettings, onSettingsChange } from '../../game/settings.ts'
 import { heightAt } from '../../game/terrain.ts'
 import { landsAt, type Body } from '../combat-dodge-counter/incoming.ts'
@@ -10,13 +11,19 @@ import { HeroFace } from '../hero-facial-expressions/hero-face.ts'
 import { FACE, FaceClock } from '../hero-facial-expressions/mood.ts'
 import type { FeaturePlugin } from '../types.ts'
 
-type Fighter = KitUnit & Body & { combo: ComboState; figure?: { anim?: { root: HeroFace['root'] } } }
+type Fighter = KitUnit & Body & { combo: ComboState; downT: number; figure?: { anim?: { root: HeroFace['root'] } } }
 type Look = { root: HeroFace['root']; pitch: number; brace: number; threat: number }
+
+// The head drops about 1.2 m from guard to the ground across the five rigs.
+// Scale the fall and rise curve in metres so pose update order doesn't matter.
+function headDrop(f: Fighter): number {
+  return f.downT >= 0 ? downTilt(f.downT, 1.2) : 0
+}
 
 // Read the attacker's own clock. A duel can slow a wind-up, and a player's
 // first strike has its own timing even when the bot's opening blow does not.
 function windup(me: Fighter, foe: Fighter, s: CaptainState, rise: number): number {
-  if (!(foe.swing >= 0) || foe.stunT > 0 || Math.abs(rise) > 1.1 || s.foeDist > foe.reach + me.radius) return 0
+  if (!(foe.swing >= 0) || foe.stunT > 0 || foe.downT >= 0 || Math.abs(rise) > 1.1 || s.foeDist > foe.reach + me.radius) return 0
   const player = foe.role === 'player'
   const time = player ? foe.combo.t : foe.swing
   const at = player ? COMBOS[foe.faction][foe.combo.step]?.hitAt : landsAt(foe)
@@ -41,7 +48,7 @@ function observe(host: KitHost, look: Look, s: CaptainState): number {
   if (!foe.alive) return 0
   const rise = heightAt(foe.x, foe.z) + foe.mv.y - (s.baseY + s.height)
   look.threat = windup(me, foe, s, rise)
-  const angle = Math.atan2(rise, Math.max(0.6, s.foeDist))
+  const angle = Math.atan2(rise + headDrop(me) - headDrop(foe), Math.max(0.6, s.foeDist))
   const fade = 1 - ramp(Math.abs(s.lookYaw), DRIVE.behind[0], DRIVE.behind[1])
   return clamp(angle, -0.12, 0.10) * fade
 }
