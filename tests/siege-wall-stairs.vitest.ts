@@ -1,8 +1,6 @@
 // The garrison's way up a besieged wall (src/features/siege-wall-stairs): nobody stands or runs in the empty air, nobody
 // jumps from one place to another, the siege itself goes on exactly as it would without, and what a tick leaves for the
 // garbage collector. How it looks is for the built game: src/features/siege-wall-stairs/lab/check.cjs.
-import { setFlagsFromString } from 'node:v8'
-import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import * as YUKA from 'yuka'
 import { FACTION_IDS, type FactionId } from '../src/bases/core/index.ts'
@@ -12,6 +10,7 @@ import { generateAiBase } from '../src/bases/matchmaking/ai-bases/index.ts'
 import { yukaSteering, type YukaLib } from '../src/bases/siege/squads/index.ts'
 import { BACK, PLACES, STAIR, STAIR_Z, TOP, TOWERS, WALK, flightFor, onward, placeAt, stairCircles, stretchOf } from '../src/features/siege-wall-stairs/rules.ts'
 import { WallStairs } from '../src/features/siege-wall-stairs/siege.ts'
+import { settledBytes } from './settled-bytes.ts'
 
 const DT = 1 / 30
 function siege(attacker: FactionId, defender: FactionId, player: SiegeMatch['o']['player'], stance?: 'sally' | 'lockdown'): SiegeMatch {
@@ -168,9 +167,7 @@ describe('whole sieges', () => {
     expect(w.men.size).toBe(0)
   })
 
-  it('leaves next to nothing behind a tick', () => {
-    setFlagsFromString('--expose-gc')
-    const gc = runInNewContext('gc') as () => void
+  it('leaves next to nothing behind a tick', async () => {
     const m = siege('flame', 'stone', 'defender')
     const w = new WallStairs(m)
     for (let i = 0; i < 600; i++) {
@@ -179,16 +176,10 @@ describe('whole sieges', () => {
       m.events.length = 0
     }
     // (the siege stands still: only what is measured makes anything)
-    const rows: number[] = []
-    for (let r = 0; r < 7; r++) {
-      gc()
-      const from = process.memoryUsage().heapUsed
-      for (let i = 0; i < 400; i++) w.step(DT)
-      const bytes = (process.memoryUsage().heapUsed - from) / 400
-      if (bytes >= 0) rows.push(bytes)
-    }
-    const median = rows.sort((x, y) => x - y)[rows.length >> 1]
-    if (process.env.VERBOSE) console.log('bytes a tick', median)
-    expect(median).toBeLessThan(1500)
+    const bytes = await settledBytes((n) => {
+      for (let i = 0; i < n; i++) w.step(DT)
+    }, 400, (b) => b < 1500)
+    if (process.env.VERBOSE) console.log('bytes a tick', bytes)
+    expect(bytes).toBeLessThan(1500)
   }, 40000)
 })
