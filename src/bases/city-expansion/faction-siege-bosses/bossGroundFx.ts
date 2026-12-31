@@ -137,6 +137,8 @@ const S = new THREE.Vector3()
 const UP = new THREE.Vector3(0, 1, 0)
 
 export class BossGroundFx {
+  /** Called with the marks as they are made, before anything is compiled: `siege-told-ground` gives the zones its look here. */
+  static onMade: ((root: THREE.Group) => void) | null = null
   readonly root = new THREE.Group()
   private readonly faction: FactionId
   private readonly ground: (x: number, z: number) => number
@@ -220,6 +222,7 @@ export class BossGroundFx {
       this.root.add(this.bolts)
     }
     this.root.add(this.sheet, this.spikes, this.chunks)
+    BossGroundFx.onMade?.(this.root)
   }
 
   /** Marks the zones of an attack whose blow lands in `windup` seconds. */
