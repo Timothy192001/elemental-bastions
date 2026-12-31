@@ -93,6 +93,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-29: a hand brought to the ribs by the skeleton alone lay 12 cm inside the robe, which no check of the bones saw -> measure a hand near the body with `armDepth` (`src/features/hero-locomotion-polish/clearance.ts`, `tests/wounded-bearing.vitest.ts`).
 - 2026-12-30: every layer of the sprint looked for the player's body, so for days the opponent, who is on the screen all the time, ran on bare clips and skidded -> measure another fighter beside the player's (`tests/foe-sprint.vitest.ts`), in the built game at the phone's real size: in a small lab window a body counts as crowd (`animator.lite`), and `groundBoots` neither moves it nor brings its `matrixWorld` up to date.
 - 2026-12-31: nobody who won a duel ever smiled, though the face has a smile for it: it waited for the short stance of a round's winner, which the closing salute calls off -> when one feature takes a pose's place, look who else was waiting for that pose (`src/features/winner-smile`).
+- 2026-12-31: for as long as the city could be defended, its hero threw every move from the wall with both arms hanging: charge, reticle, sound and flight each had their checks, and the camera stands behind the hero, where the glow hides it -> film whoever acts from the side at 3 m, in every mode that has a hero of its own, the raid too (`src/features/raid-hero-throws/lab/check.cjs`).
 
 ## Spending
 
