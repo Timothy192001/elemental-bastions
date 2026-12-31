@@ -17,7 +17,7 @@ struck, and a second later the arms flung out with nothing in them.
 - **How often** (`COUNT=1`, a duel left to itself): Tide's Ice Prison every 14 s, Stone's Pillar every 18 s. Flame throws Lightning from 9 to
   26 m, further than duellists stand apart, and Gale's Air Blast did not come in a duel either: those belong to the larger modes.
 - **Looks only.** When a skill leaves, its damage, reach and wait are the game's. No button, nothing on the page.
-- **Not touched, to the last bone** (a test compares them): the blows of the chains, heavies, every other skill, standing, jogging,
+- **Not touched, to the last bone** (a test compares them): the blows of the chains, fifteen other skills, standing, jogging,
   sprinting, a guard on the move, the walk (1.60 m/s) and the sprint at home.
 
 ## What was wrong
