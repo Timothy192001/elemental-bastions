@@ -2,12 +2,12 @@
 // about a minute, most of it the game loading. The opponent stands far off.
 //   EL=fire OUT=<folder> node src/features/guard-on-the-run/lab/check.cjs
 // env: EL=fire|water|earth|air, OUT (a film strip from the side, and the page at 844x390 and 390x844), ROOT=<folder> (dist; a build
-// from before shows what it was). No more than two at once.
+// from before shows what it was), PART=page (that picture alone, nothing measured). No more than two at once.
 const { chromium } = require('playwright')
 const http = require('http')
 const fs = require('fs')
 const path = require('path')
-const { EL = 'fire', ROOT = 'dist', OUT } = process.env
+const { EL = 'fire', ROOT = 'dist', OUT, PART = '' } = process.env
 const root = path.resolve(__dirname, '../../../..', ROOT)
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png' }
 const server = http.createServer((q, r) => {
@@ -103,7 +103,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     H.freezeSim(true)
   })
   const cases = [['a jog, and on', false, 1], ['a jog, to a stop', false, 0], ['a sprint, and on', true, 1], ['a sprint, to a stop', true, 0], ['a jog, and back', false, -1]]
-  for (const [name, sprint, then] of cases) {
+  for (const [name, sprint, then] of PART ? [] : cases) {
     // (where in the stride it comes is chance: eight of them)
     const got = await B(([s, t]) => [0, 3, 6, 9, 12, 15, 18, 21].map((late) => window.__run(s, t, late)), [sprint, then])
     const cm = (k) => got.map((g) => Math.round(g[k] * 100))
@@ -114,7 +114,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   }
   if (OUT) {
     fs.mkdirSync(OUT, { recursive: true })
-    const strip = await B(() => {
+    if (!PART) fs.writeFileSync(path.join(OUT, `strip-${EL}.jpg`), Buffer.from((await B(() => {
       const H = window.__bastions
       const c = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0]
       const [w, h] = [170, 210]
@@ -134,19 +134,27 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
       })
       H.pinCamera(null)
       return sheet.toDataURL('image/jpeg', 0.92)
-    })
-    fs.writeFileSync(path.join(OUT, `strip-${EL}.jpg`), Buffer.from(strip.split(',')[1], 'base64'))
+    })).split(',')[1], 'base64'))
     for (const [width, height] of [[844, 390], [390, 844]]) {
-      await page.setViewportSize({ width, height })
+      // (now and then the browser is not ready to be resized)
+      for (let k = 0; ; k++) {
+        try { await page.setViewportSize({ width, height }); break } catch (e) { if (k > 4) throw e }
+        await page.waitForTimeout(400)
+      }
+      // (played by the game's own frames: `filmLook` draws none)
       await B(async () => {
         const H = window.__bastions
+        const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)) }
+        H.filmLook(false)
         H.warp(0, -16)
         H.warpFoe(0, -6)
         H.hold({ yaw: 0, forward: 1 })
-        H.playOut(0.8, 1 / 60)
+        H.freezeSim(false)
+        await frames(8)
         H.hold({ yaw: 0, forward: 1, block: true })
-        H.playOut(0.12, 1 / 60)
-        for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r))
+        await frames(4)
+        H.freezeSim(true)
+        await frames(2)
       })
       await page.screenshot({ path: path.join(OUT, `page-${EL}-${width}x${height}.jpg`), type: 'jpeg', quality: 88 })
     }
