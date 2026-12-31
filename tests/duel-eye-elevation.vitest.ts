@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs'
-import { Matrix4, type SkinnedMesh } from 'three'
+import { Matrix4, Object3D, type SkinnedMesh } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { keepParts, markParts } from '../src/game/body-parts.ts'
 import { makeCaptainState } from '../src/game/captain.ts'
 import { COMBOS } from '../src/game/combo.ts'
 import { sculptHero } from '../src/game/hero-face.ts'
-import { KIT, jabRadius } from '../src/game/kit.ts'
-import { KitRunner } from '../src/game/kit-run.ts'
+import { setConstructLook } from '../src/game/construct-look.ts'
+import { KIT, jabRadius, wallAhead, wallDeep, wallHalf } from '../src/game/kit.ts'
+import { KitRunner, type KitUnit } from '../src/game/kit-run.ts'
 import { MotionBody } from '../src/game/motion-body.ts'
 import { MotionDrive } from '../src/game/motion-drive.ts'
 import { heightAt } from '../src/game/terrain.ts'
@@ -37,6 +38,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const f of faces.splice(0)) f.dispose()
   for (const off of cleanup.splice(0).reverse()) off()
+  setConstructLook(false)
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   expect(HeroFace.find).toBe(find)
@@ -44,7 +46,7 @@ afterEach(() => {
   expect(KitRunner.prototype.clear).toBe(clear)
 })
 
-async function wear(name: string) {
+async function wear(name: KitUnit['faction']) {
   const raw = readFileSync('public/models/forge/fighters/' + name + '.glb')
   const { scene: root } = await new GLTFLoader().parseAsync(Uint8Array.from(raw).buffer, '')
   sculptHero(root)
@@ -52,7 +54,7 @@ async function wear(name: string) {
   const face = HeroFace.find(root, 26)!
   faces.push(face)
   return {
-    face, alive: true, x: 0, z: 0, mv: { y: 0 }, figure: { anim: { root } },
+    id: faces.length, hp: 100, maxHp: 100, face, alive: true, x: 0, z: 0, mv: { y: 0, vx: 0, vz: 0 }, figure: { anim: { root } },
     yaw: 0, radius: 0.4, reach: 2.35, role: 'bot', faction: name, swing: -1, swingStep: 0, stunT: 0,
     combo: { step: -1, t: 0 },
   }
@@ -68,9 +70,24 @@ async function duel() {
   b.z = 3
   b.mv.y = 1.2
   const pair = [a, b]
-  const motion = Object.assign(a.mv, { vx: 0, vz: 0 })
+  const motion = a.mv
   const jabs: ReturnType<typeof shoot>[] = []
-  KitRunner.prototype.clear.call({ host: { units: () => pair }, jabs } as unknown as KitRunner)
+  const hit = vi.fn()
+  const kit: KitRunner = Object.assign(Object.create(KitRunner.prototype), {
+    host: { units: () => pair, foe: (x: string, y: string) => x !== y, hit, far: () => true, shake() {} },
+    jabs, walls: [], made: {}, f: { audio: { elementCues() {} } },
+  })
+  kit.clear()
+  function launch(seconds: number, side = 0) {
+    b.x = side
+    b.z = wallAhead() + wallDeep() + a.radius + seconds * KIT.launch.speed
+    kit['walls'].push({
+      c: b, el: 'water', obj: new Object3D(), fx: 0, fz: -1, touched: new Map(),
+      t: KIT.launch.after, life: KIT.wall.life.water,
+    })
+    expect(kit.launchWall(b, Math.PI)).toBe(true)
+    return kit['walls'][0]
+  }
   function shoot(el: keyof typeof KIT.jab, power: number, seconds: number) {
     const distance = seconds * KIT.jab[el].speed * (1 - power * 0.25) + a.radius + jabRadius(el, power)
     const shot = { el, c: b, power, x: 0, z: distance, dx: 0, dz: -1, went: 2, lift: 1.3 }
@@ -85,7 +102,7 @@ async function duel() {
     who.face.update(seconds, s)
     return who.face.clock.weights
   }
-  return { a, b, pair, s, tick, shoot, jabs, motion }
+  return { a, b, pair, s, tick, shoot, jabs, motion, launch, kit, hit }
 }
 
 it('moves both irises in opposite directions on shared input and preserves full blinks', async () => {
@@ -211,7 +228,8 @@ it('ignores swings outside the sight line, reach, active window or duel', async 
 
 it('respects reduced motion', async () => {
   vi.spyOn(settings, 'getSettings').mockReturnValue({ ...settings.getSettings(), reduceMotion: true })
-  const { a, b, s, tick, shoot } = await duel()
+  const { a, b, s, tick, shoot, launch } = await duel()
+  launch(0.08)
   a.face.clock['nextBlink'] = 0
   shoot('fire', 0, 0.03)
   s.foeDist = b.z = 1.7
@@ -226,7 +244,8 @@ it('respects reduced motion', async () => {
 })
 
 it('keeps motion, skeleton and the layered gaze clock under 6,000 bytes per tick', async () => {
-  const { a, b, s, tick, shoot } = await duel()
+  const { a, b, s, tick, shoot, launch } = await duel()
+  launch(0.06)
   shoot('fire', 0, 0.07)
   const lib = fighter('fire')
   const drive = new MotionDrive(new MotionBody(a.face.root, lib.rest, lib))
@@ -419,6 +438,69 @@ it.each(['city', 'airborne', 'guard', 'crowd', 'miss'])('keeps the original blin
   if (reason === 'crowd') pair.push(b)
   if (reason === 'miss') shot.x = 3
   a.face.clock['nextBlink'] = dt / 2
+  tick(a)
+  expect(a.face.clock.blinks).toBe(1)
+})
+
+it.each([24, 60, 120])('braces until a wide wall actually hits at %i Hz', async hz => {
+  setConstructLook(true)
+  const { a, b, s, tick, launch, kit, hit } = await duel()
+  const wall = launch(0.15, wallHalf() + a.radius - 0.05)
+  a.face.clock['nextBlink'] = b.face.clock['nextBlink'] = 0
+  for (let i = 0; i < hz && !hit.mock.calls.length; i++) {
+    tick(b, 1 / hz)
+    expect(tick(a, 1 / hz).lid).toBeLessThan(0.5)
+    expect(a.face.clock.blinks).toBe(0)
+    kit['stepLaunched'](wall, 1 / hz)
+  }
+  expect(hit).toHaveBeenCalledOnce()
+  expect(hit.mock.calls[0][0]).toBe(a)
+  expect(b.face.clock.blinks).toBe(1)
+  expect(a.face.clock.weights.press).toBeGreaterThan(0.7)
+  s.hits++
+  tick(a)
+  expect(a.face.clock.mood).toBe('flinch')
+  expect(a.face.clock.blinks).toBe(1)
+})
+
+it('resumes a due blink once a sidestep will clear the edge, even at long range', async () => {
+  const { a, b, s, tick, launch, motion } = await duel()
+  launch(0.12, wallHalf() + a.radius - 0.2)
+  s.foeDist = b.z = 14
+  a.face.clock['nextBlink'] = 0
+  tick(a)
+  expect(a.face.clock.blinks).toBe(0)
+  motion.vx = -5
+  tick(a)
+  expect(a.face.clock.blinks).toBe(1)
+})
+
+it.each(['standing', 'behind', 'spent', 'past', 'hidden', 'touched', 'retreating'])('ignores a wall when %s', async reason => {
+  const { a, tick, launch, motion } = await duel()
+  const wall = launch(0.12)
+  if (reason === 'standing') wall.go = undefined
+  if (reason === 'behind') a.yaw = Math.PI
+  if (reason === 'spent') wall.go!.went = KIT.launch.range - 1
+  if (reason === 'past') wall.go!.z = -1
+  if (reason === 'hidden') wall.obj = null
+  if (reason === 'touched') wall.touched.set(a.id, 0)
+  if (reason === 'retreating') motion.vz = -6
+  a.face.clock['nextBlink'] = 0
+  tick(a)
+  expect(a.face.clock.blinks).toBe(1)
+})
+
+it('anticipates entry through the end of a wall crossing from the right', async () => {
+  const { a, tick, launch, motion } = await duel()
+  const wall = launch(0.03)
+  a.yaw = Math.PI / 2
+  const go = wall.go!
+  Object.assign(go, { x: go.z, z: wallHalf() + a.radius + 0.4, dx: -1, dz: 0 })
+  motion.vz = 5 // enters at 80 ms, while the wall is still passing
+  a.face.clock['nextBlink'] = 0
+  tick(a)
+  expect(a.face.clock.blinks).toBe(0)
+  motion.vz = 1 // would enter after the trailing edge has gone
   tick(a)
   expect(a.face.clock.blinks).toBe(1)
 })
