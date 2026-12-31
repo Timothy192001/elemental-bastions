@@ -4,6 +4,7 @@ import { getSettings, onSettingsChange } from '../../game/settings.ts'
 import { heightAt } from '../../game/terrain.ts'
 import type { FeatureContext, FeaturePlugin } from '../types.ts'
 import { installLayer } from './layer.ts'
+import { LOW_AIR } from './rules.ts'
 
 // A remount can reuse programs compiled by the same renderer.
 const values = new Float32Array(4)
@@ -40,7 +41,7 @@ class LowAir {
     const simple = this.phone || quality === 'low' || (!city && ctx.renderer.shadowMap?.enabled === false)
     values[0] = this.seconds
     values[1] = simple ? 0 : city ? 1 : Math.max(0, Math.min(1, (LOAD_SHED.share - 0.6) * 3.5))
-    values[2] = city ? -0.52 : 0.78
+    values[2] = city ? -LOW_AIR.city : LOW_AIR.field
     values[3] = city ? 0 : this.floor
   }
 }
