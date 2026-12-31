@@ -1,6 +1,9 @@
 import type { Followers, SiegeMatch } from '../../bases/integration/stage3/index.ts'
 import { LANE_IDS, type SiegeField } from '../../bases/siege/field/index.ts'
 import { slotSpot } from '../../bases/siege/squads/index.ts'
+import type { Paints } from '../../bases/city-details/street-props/goods.ts'
+import type { FactionId } from '../../bases/core/index.ts'
+import type * as THREE from 'three'
 
 export const EXTRA = 17
 type Band = SiegeMatch['bands'] extends Map<string, infer B> ? B : never
@@ -13,6 +16,19 @@ interface Muster {
   all: { defender: Kit[] }
   join(side: 'defender', company: { id: string; order: 'hold'; men: Kit[] }, x: number, z: number, yaw: number): Band
 }
+
+/** One post beside the road: which of the ten along it, on which side, and whose colours it wears. */
+export interface Waypost { x: number; y: number; z: number; row: number; side: number; paints: Paints }
+
+/** What another feature may give the pieces along the road (siege-waymarks does). Read once, as a siege's road is laid. */
+export interface RoadLooks {
+  /** the material of all of them; `dispose` lets go of what it brought */
+  surface(faction: FactionId): { readonly material: THREE.MeshStandardMaterial; dispose(): void }
+  paints(p: Paints, land: FactionId): Paints
+  /** in place of the plain posts, with the prop kit's vertex attributes */
+  posts(at: readonly Waypost[], seed: number, low: boolean, land: FactionId): THREE.BufferGeometry
+}
+export const roadside: { looks: RoadLooks | null } = { looks: null }
 
 export function roadX(f: SiegeField, z: number): number {
   const line = f.lanes.center.line
