@@ -1,0 +1,219 @@
+diff --git a/src/features/siege-woven-banners/README.md b/src/features/siege-woven-banners/README.md
+index 19ce9422..d635e958 100644
+--- a/src/features/siege-woven-banners/README.md
++++ b/src/features/siege-woven-banners/README.md
+@@ -22,11 +22,17 @@ the gap for some seconds and is gone.
+   `world.root` and `world.flags`. If they change, the test fails; in the game the siege keeps its boards and the console says so.
+ - The boards of the camp and the gate are part of larger meshes. `planks.ts` finds them by their size and leaves them out.
+ - Both armies' cloth is painted in one go behind the loading screen, and kept for a rematch until another mode begins.
++- The wall hangings' matrices are written by hand (`matrixAutoUpdate` off): once when they are hung, then in `stir` itself
++  while one falls. `stir` works out `fallAt`'s pose sum for sum: the turn only while the cloth swings over, the height only
++  while it drops or sinks. Keep it that way. Each call to another function, each branch or store first taken seconds into a
++  fall, and each sum that sees only whole numbers for the first seconds made the shared budget test fail on CI. The reasons
++  and the checks are in `main-ci-budget-tests-green-4`.
+ 
+ ## What it costs
+ 
+ One program, made behind the loading screen; no light. Four draw calls on the wall as before, one for the camp, one for the
+-gate. Three textures of 512 px a faction (1024 on High). About 35 bytes of garbage a frame.
++gate. Three textures of 512 px a faction (1024 on High). About 20 bytes of garbage a frame (the measuring itself), and
++about 300 before the engine has compiled the frame.
+ 
+ ## Limits
+ 
+diff --git a/src/features/siege-woven-banners/register.ts b/src/features/siege-woven-banners/register.ts
+index 8696186a..e12f9dd3 100644
+--- a/src/features/siege-woven-banners/register.ts
++++ b/src/features/siege-woven-banners/register.ts
+@@ -10,7 +10,7 @@ import { LOOP } from '../city-banner-cloth-sway/sway.ts'
+ import type { FeaturePlugin } from '../types.ts'
+ import { hung, setPhase, setWear, unweave, weave, type Woven } from './loom.ts'
+ import { takeOut, type Size } from './planks.ts'
+-import { WALL_HANG, WALL_SPOTS, campHang, fallAt, gateHang, wornAt, type FallPose } from './rules.ts'
++import { FALL, WALL_HANG, WALL_SPOTS, campHang, gateHang, wornAt } from './rules.ts'
+ 
+ type Tier = 'low' | 'medium' | 'high'
+ type Cloth = ReturnType<typeof hung>
+@@ -23,8 +23,26 @@ interface Siege {
+ }
+ type Host = Siege & Pick<Stage3, 'init' | 'draw' | 'dispose'>
+ 
+-/** One banner of the front wall. `fell`: seconds since its wall went down, -1 while it stands. */
+-interface Banner { mesh: Cloth; part: SiegeMatch['walls']['parts'][number]; high: number; worn: number; hot: number; fell: number }
++/**
++ * One banner of the front wall. `down`: its wall is open; `fell`: seconds since then. `high`: from its bar to the ground,
++ * `floor` the drop to where it lies, `land` the seconds it takes to get there and `seed` its own swing as it falls (all as
++ * `fallAt` has them). `k`: how far it has swung over (-1: not yet). `hp`: the wall's strength when its wear was last worked
++ * out.
++ */
++interface Banner {
++  mesh: Cloth
++  part: SiegeMatch['walls']['parts'][number]
++  high: number
++  floor: number
++  land: number
++  seed: number
++  hp: number
++  worn: number
++  hot: number
++  down: boolean
++  fell: number
++  k: number
++}
+ export interface Hung {
+   walls: Banner[]
+   still: Cloth[]
+@@ -44,7 +62,6 @@ const time = { value: 0 }
+ let pace = 1
+ /** What has been woven, for a rematch, until another mode begins. */
+ const woven = new Map<FactionId, Woven>()
+-const pose: FallPose = { drop: 0, out: 0, tilt: 0, roll: 0, turn: 0, gone: false }
+ 
+ function clothOf(f: FactionId, tier: Tier): Woven {
+   let w = woven.get(f)
+@@ -74,8 +91,18 @@ export function hang(s: Siege, base: Woven, camp: Woven): Hung {
+     mesh.name = 'siege-woven-banner'
+     setPhase(mesh.geometry, i * 2.1)
+     mesh.position.set(at.x, at.y, at.z)
++    // (its matrix is written by `stir` when it falls; until then it hangs still)
++    mesh.updateMatrix()
++    mesh.matrixAutoUpdate = false
+     world.root.add(mesh)
+-    out.walls.push({ mesh, part, high: at.y - h.heightAt(at.x, at.z - 1.5), worn: 0, hot: 0, fell: -1 })
++    const high = at.y - h.heightAt(at.x, at.z - 1.5)
++    const land = Math.sqrt((2 * Math.max(0.1, high - FALL.rest)) / FALL.gravity)
++    // (its wear is put on now, so that the frame works it out only when the wall changes: code that ran only on a siege's
++    // first frame threw the compiled frame away there)
++    const hot = part.burnLeft > 0 ? 1 : 0
++    const worn = wornAt(part.hp / part.maxHp)
++    setWear(mesh.geometry, worn, hot)
++    out.walls.push({ mesh, part, high, floor: high - FALL.rest, land, seed: i * 1.9 + 0.7, hp: part.hp, worn, hot, down: false, fell: 0, k: -1 })
+   })
+ 
+   const swap = (o: THREE.Object3D | undefined, sizes: readonly Size[], make: typeof campHang, w: Woven, name: string): void => {
+@@ -103,29 +130,94 @@ function seekGate(scene: THREE.Scene, on: Hung): void {
+   on.gate(gantry)
+ }
+ 
+-/** One frame. Allocates nothing. */
++/**
++ * One frame. Allocates nothing once compiled, leans on nothing that is compiled later than itself, and works out only what
++ * moves. A function called once a frame is compiled long after this loop, and until then every number in it is a new object:
++ * three's Euler to quaternion step (through `rotation`) made about 550 bytes a frame that way and an uninlined `fallAt` about
++ * 900, and either failed the budget test on CI. So `fallAt`'s pose is worked out here, and the falling banner's matrix written
++ * as `Object3D.updateMatrix` would make it of that place and turn (Euler order YXZ, scale 1). Its turn and reach are worked
++ * out only while it swings over, its height only while it drops or sinks: lying still before the gap, it costs next to
++ * nothing even before the engine has compiled this. Nothing in here may be run first only seconds into a fall, or the compiled
++ * frame is thrown away just then. The wall's wear is worked out again only when its strength or its fire changes.
++ */
+ export function stir(s: Pick<Siege, 'match'>, on: Hung, dt: number): void {
+   time.value = (time.value + dt * pace) % LOOP
+-  for (let i = 0; i < on.walls.length; i++) {
+-    const b = on.walls[i]
+-    const worn = wornAt(b.part.hp / b.part.maxHp)
+-    const hot = b.part.burnLeft > 0 ? 1 : 0
+-    if (worn !== b.worn || hot !== b.hot) setWear(b.mesh.geometry, (b.worn = worn), (b.hot = hot))
+-    if (b.fell < 0) {
+-      if (!open(s.match, b.part.id)) continue
+-      b.fell = 0
++  const walls = on.walls
++  for (let i = 0; i < walls.length; i++) {
++    const b = walls[i]
++    const part = b.part
++    const hot = part.burnLeft > 0 ? 1 : 0
++    if (part.hp !== b.hp || hot !== b.hot) {
++      b.hp = part.hp
++      const worn = wornAt(part.hp / part.maxHp)
++      if (worn !== b.worn || hot !== b.hot) setWear(b.mesh.geometry, (b.worn = worn), (b.hot = hot))
++    }
++    if (!b.down) {
++      // (stored every frame it stands, so that the compiled frame knows this store when its wall comes down)
++      b.down = open(s.match.walls.openings, part.id)
++      if (!b.down) continue
+     }
+-    if (!b.mesh.visible) continue
++    const mesh = b.mesh
++    if (!mesh.visible) continue
++    // `fallAt` (rules.ts), sum for sum, so that nothing of the fall is left to a call the engine might not fold in
++    // (main-ci-budget-tests-green-4/steady.ts is this frame, held to three's own compose of fallAt frame by frame)
++    const t = (b.fell += dt)
++    const land = b.land
++    const k = Math.min(1, Math.max(0, t / land))
++    const late = t - land - FALL.lie
++    // (both asked every frame: a question first asked on landing would be new to the compiled frame)
++    const swings = k !== b.k
++    const sinks = late > 0
+     const at = WALL_SPOTS[i]
+-    fallAt((b.fell += dt), b.high, i * 1.9 + 0.7, pose)
+-    b.mesh.position.set(at.x + pose.roll, at.y - pose.drop, at.z - pose.out)
+-    b.mesh.rotation.set(pose.tilt, pose.turn, pose.roll, 'YXZ')
+-    b.mesh.visible = !pose.gone
++    const p = mesh.position
++    const e = mesh.matrix.elements
++    if (swings) {
++      b.k = k
++      const out = FALL.out * k * k
++      const tilt = (Math.PI / 2) * k * k * (3 - 2 * k)
++      const roll = Math.sin(t * 5 + b.seed) * 0.22 * k * (1 - k) * 4 * 0.6
++      const turn = Math.sin(b.seed * 2.7) * 0.45 * k
++      p.x = at.x + roll
++      p.z = at.z - out
++      const ca = Math.cos(tilt)
++      const sa = Math.sin(tilt)
++      const cb = Math.cos(turn)
++      const sb = Math.sin(turn)
++      const cc = Math.cos(roll)
++      const sc = Math.sin(roll)
++      const bc = cb * cc
++      const bs = cb * sc
++      const sbc = sb * cc
++      const sbs = sb * sc
++      e[0] = bc + sbs * sa
++      e[1] = ca * sc
++      e[2] = bs * sa - sbc
++      e[3] = 0
++      e[4] = sbc * sa - bs
++      e[5] = ca * cc
++      e[6] = sbs + bc * sa
++      e[7] = 0
++      e[8] = ca * sb
++      e[9] = -sa
++      e[10] = ca * cb
++      e[11] = 0
++      e[12] = p.x
++      e[14] = p.z
++      e[15] = 1
++    }
++    // (it lies still from the moment it is down until it begins to sink)
++    if (swings || sinks) {
++      p.y = at.y - (Math.min(b.floor, 0.5 * FALL.gravity * t * t) + Math.min(1, Math.max(0, late / FALL.sink)) * FALL.deep)
++      e[13] = p.y
++      mesh.matrixWorldNeedsUpdate = true
++    }
++    mesh.visible = !(late > FALL.sink)
+   }
+ }
+ 
+-function open(m: Siege['match'], id: string): boolean {
+-  for (const o of m.walls.openings) if (o.id === id) return true
++function open(openings: Siege['match']['walls']['openings'], id: string): boolean {
++  // (by index: an iterator would be an object a frame until this is compiled)
++  for (let i = 0; i < openings.length; i++) if (openings[i].id === id) return true
+   return false
+ }
+ 
+diff --git a/src/features/siege-woven-banners/rules.ts b/src/features/siege-woven-banners/rules.ts
+index b92d62a7..27e21b4a 100644
+--- a/src/features/siege-woven-banners/rules.ts
++++ b/src/features/siege-woven-banners/rules.ts
+@@ -55,7 +55,9 @@ export function fallAt(t: number, height: number, seed: number, p: FallPose): Fa
+   const land = Math.sqrt((2 * Math.max(0.1, height - FALL.rest)) / FALL.gravity)
+   const k = Math.min(1, Math.max(0, t / land))
+   const late = t - land - FALL.lie
+-  p.drop = Math.min(height - FALL.rest, 0.5 * FALL.gravity * t * t) + (late > 0 ? Math.min(1, late / FALL.sink) * FALL.deep : 0)
++  // (no branch for the sinking, and no sum that sees whole numbers only until then: either, taken first after ten seconds,
++  // would throw the compiled frame away just then)
++  p.drop = Math.min(height - FALL.rest, 0.5 * FALL.gravity * t * t) + Math.min(1, Math.max(0, late / FALL.sink)) * FALL.deep
+   p.out = FALL.out * k * k
+   p.tilt = (Math.PI / 2) * k * k * (3 - 2 * k)
+   p.roll = Math.sin(t * 5 + seed) * 0.22 * k * (1 - k) * 4 * 0.6
