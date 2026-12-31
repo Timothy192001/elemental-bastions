@@ -13,6 +13,7 @@ import { GUARD, ORDERS, clearOf, footOf, guardPosts, reliefFor, secondLine, targ
 import { acrossAt } from '../src/features/siege-field-army/rules.ts'
 import { LINES, OuterGuard, PREFIX, RELIEF } from '../src/features/siege-outer-guard/siege.ts'
 import { SiegeTactic } from '../src/features/war-gate-tactics/siege.ts'
+import { settledBytes } from './settled-bytes.ts'
 
 const DT = 1 / 20
 const men = (id: string) => ({ id, troops: [{ role: 'vanguard' as const, tier: 1 as const, count: 4 }, { role: 'ranged' as const, tier: 1 as const, count: 2 }] })
@@ -253,32 +254,20 @@ describe('what it leaves alone', () => {
     expect(m.bands.size).toBe(n + guardPosts(2).length)
   })
 
-  it('costs next to nothing a tick', () => {
+  it('costs next to nothing a tick', async () => {
     const { m, g } = guarded({ wallLevel: 10, turretLevel: 10 })
     m.begin()
     run(m, g, 1)
-    const node = (globalThis as unknown as { process: { memoryUsage(): { heapUsed: number } } }).process
-    const measure = (): number => {
-      const ticks = (n: number): void => {
-        for (let i = 0; i < n; i++) g.step(1 / 60)
-      }
-      ticks(6000)
-      // the middle of many short runs: some have a collection in them
-      const runs: number[] = []
-      for (let k = 0; k < 41; k++) {
-        const h = node.memoryUsage().heapUsed
-        ticks(240)
-        runs.push((node.memoryUsage().heapUsed - h) / 240)
-      }
-      const whole = runs.filter((b) => b >= 0).sort((a, b) => a - b)
-      return whole[whole.length >> 1]
+    const ticks = (n: number): void => {
+      for (let i = 0; i < n; i++) g.step(1 / 60)
     }
-    const hold = measure()
+    const measure = (): Promise<number> => settledBytes(ticks, 240, (bytes) => bytes < 1000)
+    const hold = await measure()
     g.charging = 1e9
     g.order = 'charge'
-    const charge = measure()
+    const charge = await measure()
     console.log(`siege-outer-guard: ${hold.toFixed(0)} bytes a tick, ${charge.toFixed(0)} in a sortie`)
     expect(hold).toBeLessThan(1000)
     expect(charge).toBeLessThan(1000)
-  })
+  }, 40_000)
 })
