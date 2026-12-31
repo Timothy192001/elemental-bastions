@@ -11,11 +11,13 @@ a run began with the back boot sliding 30 cm. No button, nothing on the page.
 | a nudge (0.05 to 0.12 s): how far the boots are dragged | 60 cm | 13 cm |
 | ... the hardest jolt of a joint in one frame | 21 cm | 11 cm |
 
-| Built game, Flame, a Duel | before | now |
-| --- | --- | --- |
-| a nudge ahead / back / left / right: dragged | 47 / 19 / 22 / 27 cm | 14 / 4 / 7 / 5 cm |
-| a run: the back boot leaves its spot after | 2 frames | 11 frames |
-| a sprint: the same | 4 frames | 9 frames |
+| Built game, a Duel | Flame | Stone | Gale |
+| --- | --- | --- | --- |
+| a nudge, mean of four directions: dragged | 29 -> 8 cm | 52 -> 8 cm | 26 -> 8 cm |
+| a run: the back boot leaves its spot after | 2 -> 11 frames | 2 -> 9 | 6 -> 11 |
+| a sprint: the same | 4 -> 9 frames | 4 -> 9 | 6 -> 7 |
+
+(Tide now: 7 cm, 11 and 8 frames. Gale's nudge straight ahead is as it was, 14 cm.)
 
 - **Looks only.** How fast and how far anybody goes is the game's own, to the last digit.
 - **Who gets it:** every full fighter the motion library moves, foes too, in every match mode.

@@ -1,5 +1,5 @@
 // Does a fighter who sets off push off a planted boot in the built game (npm run build first)? PASS / FAIL, about a minute, most
-// of it loading.   node src/features/first-step/lab/check.cjs
+// of it loading (longer beside other work).   node src/features/first-step/lab/check.cjs
 // env: EL (fire), FOE (earth), ROOT=<folder> (dist; a build from before shows what it was), OUT=<folder> for film strips from the
 // side (a nudge ahead, a run) and the page as it is played at 844x390 and 390x844.
 const { chromium } = require('playwright')
@@ -16,6 +16,8 @@ const server = http.createServer((q, r) => {
   r.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' })
   fs.createReadStream(f).pipe(r)
 })
+/** metres they sprint in the first 50 frames, as before */
+const FAR = { fire: 7.31, water: 7.12, earth: 6.34, air: 8.25 }
 let bad = 0
 const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', what, more) }
 
@@ -110,7 +112,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
   const run = await B(() => window.__go(1, 0, 99, 50))
   say('a run is pushed off the back boot', run.back >= 9, `it leaves its spot after ${run.back} frames`)
   const sprint = await B(() => window.__go(1, 0, 99, 50, { sprint: true }))
-  say('and so is a sprint, as fast as ever', sprint.back >= 6 && Math.abs(sprint.far - 7.2) < 0.6, `after ${sprint.back} frames; ${sprint.far.toFixed(2)} m in 50 frames`)
+  say('and so is a sprint, as fast as ever', sprint.back >= 6 && Math.abs(sprint.far - FAR[EL]) < 0.03, `after ${sprint.back} frames; ${sprint.far.toFixed(2)} m in 50 frames`)
   const blow = await B(() => Math.max(...[2, 5, 8, 12].map((light) => window.__go(1, 0, 60, 45, { light }).jolt)))
   say('a blow in the middle of the step has the body at once', blow < 30, `${blow.toFixed(0)} cm in a frame at most`)
   if (OUT) {
