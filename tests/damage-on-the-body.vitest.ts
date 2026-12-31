@@ -50,10 +50,14 @@ class Body {
   }
 }
 
-/** Bytes a tick: the least of many short rounds, so neither the compiler's garbage nor a collection counts. */
+/** Bytes a tick: the least of many short rounds after a long run-up, so neither the compiler's garbage nor a collection counts. */
 const bytes = (fill: () => void, run: () => void): number => {
   let least = Infinity
-  for (let r = 0; r < 60; r++) {
+  for (let i = 0; i < 6000; i++) {
+    if (i % 40 === 0) fill()
+    run()
+  }
+  for (let r = 0; r < 100; r++) {
     fill()
     run()
     const was = process.memoryUsage().heapUsed
@@ -201,6 +205,7 @@ it('makes next to no garbage while numbers are up', () => {
   off!()
   off = null
   const theirs = bytes(fill, run)
+  console.log(`${mine.toFixed(0)} bytes a tick, ${theirs.toFixed(0)} without`)
   expect(mine - theirs).toBeLessThan(120)
 })
 
