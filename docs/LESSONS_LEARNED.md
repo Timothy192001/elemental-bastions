@@ -54,6 +54,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-28: A jaw alone passed its allocation check, but moving a loaded fighter with gaze and expressions together exceeded 6,000 bytes per tick. Measure both pose and restore after switching attribute formats (`tests/jaw-buffer-writes.vitest.ts`).
 - 2026-12-29: a roof of the city's building kit that runs out into a point (`roof(..., 'spire')`, `'hip'`) has corners whose normal is zero; lit, one such pixel is no number and the bloom turns the whole page black -> check every corner's normal of what is built from the kit, on all detail levels, and turn those up (`facing` in `src/features/siege-citadel/keep.ts`, `tests/siege-citadel.vitest.ts`).
 - 2026-12-29: a glow set as a material's `emissive` is one even light over the whole mesh: a burning coat was a flat neon red shape without folds or its own colour -> read that colour in the shader and light only a part of it there (`src/features/burning-cloth/shading.ts`).
+- 2026-12-29: one soft card of flame, smoke or dust hides nothing, but where a siege's fire burns dozens lie over each other and the hero was gone behind it (as little as 2% of them showed): walls and trees make way for the hero by `SEE`, shaders of our own never read it -> a new pool of see-through things that can come between the camera and the hero is added to `CARDS` in `src/features/hero-through-fire/register.ts`; measure what shows with the hero drawn and left out (`lab/check.cjs` there).
 
 ## Sound
 
