@@ -1,6 +1,6 @@
 // The faces of a decided fight in the built game (npm run build first): pictures of the face and of what the player sees.
 // PASS / FAIL that it got there without an error; the faces are to be looked at. About a minute and a half, most of it the game loading.
-//   EL=water END=lose OUT=<folder> node src/features/won-and-lost-faces/lab/check.cjs
+//   EL=water END=lose OUT=<folder> node src/features/winner-smile/lab/check.cjs
 // env: EL=fire|water|earth|air, END=lose|win, WHAT=duel|raid (the raid on the city), SIZE=844x390, OUT, ROOT=<folder> (dist; a
 // build from before shows what it was). No more than two at once.
 const { chromium } = require('playwright')
