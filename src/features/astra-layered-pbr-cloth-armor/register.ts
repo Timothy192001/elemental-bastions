@@ -24,6 +24,19 @@ interface Seen {
   count: number
 }
 
+// Flame trims its guard via through() before the caller assigns a role. Wait
+// for placement so those residents never acquire the fighter shader either.
+function bodyRole(parent: THREE.Object3D | null): 'pending' | 'resident' | 'fighter' {
+  for (let node = parent; node; node = node.parent) {
+    if (node.name.startsWith('courtyard-resident-') || node.name === 'courtyard-watch') return 'resident'
+    if (!node.name.startsWith('base-hero-')) continue
+    if (!node.parent) return 'pending'
+    const place = node.parent.name
+    if (place.startsWith('marketplace-') || place === 'merchant-caravans' || place.startsWith('forge-')) return 'resident'
+  }
+  return 'fighter'
+}
+
 const isTouch = (): boolean => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 /** `?lpca=0` in the address leaves every outfit as it was, to compare before and after (lab/shots.cjs) */
 const switchedOff = (): boolean => typeof location !== 'undefined' && /[?&]lpca=0(&|$)/.test(location.search)
@@ -40,7 +53,8 @@ const plugin: FeaturePlugin = {
     let outfits: Outfits | null = null
     let maps: DetailMaps | null = null
     let live = true
-    const seen = new WeakMap<CaptainLod, Seen>()
+    // A null entry leaves a resident on the game's own materials during pose sampling and play.
+    const seen = new WeakMap<CaptainLod, Seen | null>()
 
     const off = switchedOff()
     const level = (): number => (off ? 0 : levelFor(settings.quality, touch))
@@ -62,13 +76,21 @@ const plugin: FeaturePlugin = {
 
     const look = (lod: CaptainLod): void => {
       let st = seen.get(lod)
-      if (!st) {
-        const o = ready()
-        if (!o) return
+      if (st === null) return
+      if (st === undefined) {
         const list = (lod as unknown as Inside).meshes
         if (!list || list.length === 0) return
+        const parent = list[0].mesh.parent
+        const role = bodyRole(parent)
+        if (role === 'pending') return
+        if (role === 'resident') {
+          seen.set(lod, null)
+          return
+        }
+        const o = ready()
+        if (!o) return
         for (let i = 0; i < list.length; i++) o.mesh(list[i].mesh, list[i].geos)
-        st = { parent: list[0].mesh.parent, last: null, count: -1 }
+        st = { parent, last: null, count: -1 }
         seen.set(lod, st)
         lpcaState.bodies++
       }

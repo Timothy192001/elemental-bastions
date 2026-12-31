@@ -237,12 +237,58 @@ function body(): { lod: CaptainLod; mats: THREE.MeshStandardMaterial[]; root: TH
 const ctx = {} as FeatureContext
 
 describe('the plugin', () => {
+  it('leaves empty rigs and residents alone, including Flame before its courtyard role is assigned', () => {
+    const cleanup = plugin.mount!(ctx) as () => void
+    try {
+      new CaptainLod(new THREE.Group()).set(1)
+      expect(lpcaState.maps).toBeNull()
+      const scene = new THREE.Scene()
+      for (const place of ['courtyard-watch', 'marketplace-flame-7', 'merchant-caravans', 'forge-flame']) {
+        const { lod, mats, root } = body()
+        const holder = new THREE.Group()
+        holder.name = 'base-hero-flame'
+        holder.add(root)
+        const coat = mats[0]
+        const compile = coat.onBeforeCompile
+        const key = coat.customProgramCacheKey
+        const version = coat.version
+        lod.through(g => g)
+        expect(lpcaState.maps).toBeNull()
+        if (place === 'courtyard-watch') {
+          holder.name = 'courtyard-resident-0'
+          lod.set(1) // pose sampling precedes insertion in the district
+        }
+        const group = new THREE.Group()
+        group.name = place
+        scene.add(group)
+        group.add(holder)
+        lod.set(0)
+        expect(lod.level).toBe(0)
+        expect(coat.onBeforeCompile).toBe(compile)
+        expect(coat.customProgramCacheKey).toBe(key)
+        expect(coat.version).toBe(version)
+        expect(mats.every(m => m.userData.lpca === undefined)).toBe(true)
+        expect((root.children[0] as THREE.Mesh).geometry.getAttribute(ATTR)).toBeUndefined()
+      }
+      expect(lpcaState.maps).toBeNull()
+      expect(lpcaState.bodies).toBe(0)
+    } finally {
+      cleanup()
+    }
+  })
+
   it('dresses a body the first time it is set, the designer\'s gear when it comes, and lets go on unmount', () => {
     const before = CaptainLod.prototype.set
     const cleanup = plugin.mount!(ctx) as () => void
     try {
       expect(CaptainLod.prototype.set).not.toBe(before)
       const { lod, mats, root } = body()
+      const hero = new THREE.Group()
+      hero.name = 'base-hero-flame'
+      hero.add(root)
+      lod.through(g => g)
+      expect(lpcaState.maps).toBeNull()
+      new THREE.Scene().add(hero)
       lod.set(0)
       expect(lpcaState.bodies).toBe(1)
       expect(mats.map((m) => m.userData.lpca ?? null)).toEqual(['cloth', 'leather', 'armour', 'metal', null])
