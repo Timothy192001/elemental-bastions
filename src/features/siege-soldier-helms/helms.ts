@@ -42,10 +42,16 @@ function surface(uniforms: Uniforms): THREE.MeshStandardMaterial {
 /** One kind of helm: its mesh, and how each one's soldier is lit and faded. */
 interface Kind { mesh: THREE.InstancedMesh; lit: THREE.InstancedBufferAttribute; ranges: { start: number; count: number }[] }
 
-/** (a fresh list of one is 50 bytes; one that is emptied and filled again makes room for 17) */
+/** The renderer empties a list of update ranges once it has sent them; ours keep their one range for good, so a picture
+ *  makes no list (a fresh list of one is 50 bytes, one emptied and filled again 17). */
+const keepRanges = (): void => {}
+/** Each attribute is given its range once; after that only its length changes. */
+function own(a: THREE.InstancedBufferAttribute, r: { start: number; count: number }): void {
+  a.updateRanges = [r]
+  a.clearUpdateRanges = keepRanges
+}
 function send(a: THREE.InstancedBufferAttribute, r: { start: number; count: number }, n: number): void {
   r.count = n * a.itemSize
-  a.updateRanges = [r]
   a.needsUpdate = true
 }
 
@@ -80,7 +86,10 @@ export class Helms {
       mesh.receiveShadow = true
       mesh.count = 0
       this.group.add(mesh)
-      return { mesh, lit, ranges: [{ start: 0, count: 0 }, { start: 0, count: 0 }] }
+      const ranges = [{ start: 0, count: 0 }, { start: 0, count: 0 }]
+      own(mesh.instanceMatrix, ranges[0])
+      own(lit, ranges[1])
+      return { mesh, lit, ranges }
     })
   }
 

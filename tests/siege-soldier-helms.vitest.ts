@@ -270,5 +270,12 @@ describe('in a siege', () => {
     console.log(`helms: ${runs[runs.length >> 1].toFixed(0)} bytes a picture`)
     expect(runs[runs.length >> 1]).toBeLessThan(1500)
     expect(h.worn).toBe(120)
+    // the renderer's "clear" after an upload leaves our one range in place, sized to who wears this helm
+    const mesh = h.group.children[0] as THREE.InstancedMesh
+    const ranges = mesh.instanceMatrix.updateRanges
+    mesh.instanceMatrix.clearUpdateRanges()
+    expect(mesh.instanceMatrix.updateRanges).toBe(ranges)
+    expect(ranges).toHaveLength(1)
+    expect(ranges[0].count).toBe(mesh.count * 16)
   })
 })
