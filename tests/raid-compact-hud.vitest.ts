@@ -71,4 +71,15 @@ describe('the plugin', () => {
     expect(styles).toEqual([])
     expect(plugin.update).toBeUndefined()
   })
+
+  it('costs nothing a tick: no frame or mode hook, and its files load nothing but each other', async () => {
+    expect(plugin.update).toBeUndefined()
+    expect(plugin.onModeChange).toBeUndefined()
+    const { readFileSync } = await import('node:fs')
+    const here = (f: string): string => readFileSync(new URL(`../src/features/raid-compact-hud/${f}`, import.meta.url), 'utf8')
+    const loads = (src: string): string[] => [...src.matchAll(/^\s*import\s+(type\s+)?[^'"]*['"]([^'"]+)['"]/gm)].filter((m) => !m[1]).map((m) => m[2])
+    expect(loads(here('register.ts'))).toEqual(['./layout.ts'])
+    expect(loads(here('layout.ts'))).toEqual([])
+    // (so a siege's tick, measured on its own or beside every plugin, has not one byte more because of it)
+  })
 })

@@ -25,3 +25,8 @@ Tests: `tests/raid-compact-hud.vitest.ts`. In the built game, with real touches,
 ```bash
 npm run build && EL=stone node src/features/raid-compact-hud/lab/check.cjs   # EL=tide|flame|gale, OUT=<folder>
 ```
+
+Per-tick cost: none. There is no `update` or `onModeChange`, and `register.ts` loads only `layout.ts`, which loads nothing
+(the last test holds this). PR #577's one red CI check, `siege-outer-guard > costs next to nothing a tick` (1075 against
+1000), cannot come from here: that test imports only siege modules and no plugin, and it reads `heapUsed` without a GC.
+On other branches' CI on the same siege code it read 516-651 bytes; on this branch locally (Node 22) it reads 600.
