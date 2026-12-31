@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { RAM_SWING, joltAt } from '../../bases/city-expansion/siege-engines-props/rules.ts'
 import { FACTION_COLORS, type FactionId } from '../../bases/core/index.ts'
 import { plumes } from '../../game/plumes.ts'
+import { hewn } from '../siege-hewn-works/seam.ts'
 import { TREBUCHET, WRECK, armAngle, nearness, shotAt, tip, type Engine, type Shot, type ShotField } from './rules.ts'
 
 /** Most drawn of each. */
@@ -203,6 +204,7 @@ export class EngineLooks {
     this.ring = make('siege-rings', band(), mark, MOST.trebuchet)
     this.fill.renderOrder = 2
     this.ring.renderOrder = 3
+    hewn.dress?.(this.group)
   }
 
   update(dt: number, engines: readonly Engine[], shots: ShotField): void {

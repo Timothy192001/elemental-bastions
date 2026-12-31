@@ -4,6 +4,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { FACTION_COLORS, makeRng, type FactionId } from '../../bases/core/index.ts'
+import { hewn } from '../siege-hewn-works/seam.ts'
 import { WORKS, type Work } from './rules.ts'
 
 const WOOD = 0x6b4c2e
@@ -120,6 +121,7 @@ export class WorksLooks {
       this.rows.setMatrixAt(i, this.m.compose(this.p.set(r.x, ground(r.x, r.z), r.z), this.q.setFromEuler(this.e.set(0, r.yaw, tilt)), this.s))
     })
     works.forEach((_, i) => this.flag(i))
+    hewn.dress?.(this.group)
     for (const o of [this.rows, this.flags]) o.computeBoundingSphere()
   }
 
