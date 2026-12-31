@@ -1,0 +1,326 @@
+--- a/src/features/siege-wall-stairs/siege.ts
++++ b/src/features/siege-wall-stairs/siege.ts
+@@ -2,6 +2,11 @@
+ // siege itself lifts a man as he nears the wall, wherever that is, and leaves whoever has no room on it standing in the air
+ // behind. Here he takes the stairs and a place on the walk instead. Only where he is drawn: what he does, whom he strikes
+ // and who strikes him stay the siege's.
++//
++// A tick leaves next to nothing behind, whatever the engine has made of the code: `step` only counts and calls, and never
++// reckons a number itself. The siege's shot events change shape from one fight to the next, and a fast copy of `step` that
++// had them folded in was thrown away at every garbage collection, ticking slowly (about 4.4 KB a tick) until the next was
++// ready. So `aim` reads them on its own, and the arithmetic lives in `tend`, `move`, `settle`, `fall` and `elbows`.
+ import type { Followers, SiegeMatch } from '../../bases/integration/stage3/index.ts'
+ import { FACE, buildingBoxes } from '../../bases/integration/stage3/ground.ts'
+ import { BACK, PACE, PLACES, SLOPE, STAIR, STAIR_Z, TOP, WALK, flightFor, onward, placeAt, stairCircles, stretchOf, type Spot } from './rules.ts'
+@@ -43,7 +48,13 @@
+ }
+ const DOWN = -2
+ 
+-const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
++/** The numbers one method hands the next: the tick's seconds, a heading, a pace, a spot along the wall. Passed so, not as
++ * arguments, a call the engine does not fold into its caller boxes none of them. */
++const K = new Float64Array(4)
++const DT = 0
++const YAW = 1
++const GO = 2
++const AT = 3
+ 
+ export class WallStairs implements Followers {
+   readonly figures = []
+@@ -104,52 +115,70 @@
+   }
+ 
+   step(dt: number): void {
+-    const { match: m, men } = this
++    const m = this.match
+     // (inside the walls everybody is drawn anew, on the ground)
+     if (m.inner) {
+-      if (men.size) this.clear()
++      if (this.men.size) this.clear()
+       return
+     }
+     this.tick++
+-    for (const b of m.bands.values()) {
+-      if (b.q.side !== 'defend') continue
+-      for (const s of b.q.members) {
+-        // (the siege's own reckoning: on the wall, and near it)
+-        const want = b.onWall && s.z > FACE - 2 && s.z < FACE + 12
+-        let q = men.get(s.id)
+-        if (!q) {
+-          if (!want) continue
+-          q = this.enlist(s, b.bodies.get(s.id)?.lift ?? 0)
+-        }
+-        q.lift = b.bodies.get(s.id)?.lift ?? 0
+-        q.seen = this.tick
+-        this.move(q, b, want, dt)
+-        if (!want && !q.lift && q.at === YARD && q.x === s.x && q.z === s.z) this.forget(q)
+-      }
+-    }
++    K[DT] = dt
++    m.bands.forEach(this.band, this)
+     this.elbows()
+-    for (let i = this.list.length - 1; i >= 0; i--) {
+-      const q = this.list[i]
+-      if (q.seen !== this.tick) {
+-        // fallen: he lies where he fell, and somebody else may have his place
+-        this.leave(q)
+-        q.dead += dt
+-        if (q.dead > 8) this.forget(q)
+-        continue
+-      }
+-      q.dx = q.x - q.s.x
+-      q.dz = q.z - q.s.z
+-      q.dy = q.y - q.lift
+-    }
+-    if (this.list.length) this.aim()
++    const list = this.list
++    for (let i = list.length - 1; i >= 0; i--) {
++      const q = list[i]
++      if (q.seen !== this.tick) this.fall(q)
++      else this.settle(q)
++    }
++    if (list.length && m.events.length) this.aim()
++  }
++
++  /** The siege's defenders, squad by squad. */
++  private band(b: Band): void {
++    if (b.q.side !== 'defend') return
++    const members = b.q.members
++    for (let i = 0; i < members.length; i++) this.tend(b, members[i])
++  }
++
++  private tend(b: Band, s: Soldier): void {
++    // (the siege's own reckoning: on the wall, and near it)
++    const want = b.onWall && s.z > FACE - 2 && s.z < FACE + 12
++    const lift = b.bodies.get(s.id)?.lift ?? 0
++    let q = this.men.get(s.id)
++    if (!q) {
++      if (!want) return
++      q = this.enlist(s, lift)
++    }
++    q.lift = lift
++    q.seen = this.tick
++    this.move(q, b, want)
++    if (!want && !q.lift && q.at === YARD && q.x === s.x && q.z === s.z) this.forget(q)
++  }
++
++  /** What the picture adds to the siege's own numbers. */
++  private settle(q: Man): void {
++    q.dx = q.x - q.s.x
++    q.dz = q.z - q.s.z
++    q.dy = q.y - q.lift
++  }
++
++  /** Fallen: he lies where he fell, and somebody else may have his place. */
++  private fall(q: Man): void {
++    this.leave(q)
++    q.dead += K[DT]
++    if (q.dead > 8) this.forget(q)
+   }
+ 
+   /** What they throw, and what is thrown at them, flies from and to where they are seen (the siege has told it, nobody has shown it yet). */
+   private aim(): void {
+-    for (const h of this.match.events) {
+-      const e = h.e as { type: string; x?: number; y?: number; z?: number; tx?: number; ty?: number; tz?: number }
++    const events = this.match.events
++    const list = this.list
++    for (let i = 0; i < events.length; i++) {
++      const e = events[i].e as { type: string; x?: number; y?: number; z?: number; tx?: number; ty?: number; tz?: number }
+       if (e.type !== 'thrown' || e.y === undefined || e.ty === undefined) continue
+-      for (const q of this.list) {
++      for (let j = 0; j < list.length; j++) {
++        const q = list[j]
+         if (q.dead) continue
+         if (e.x === q.s.x && e.z === q.s.z) {
+           e.x = q.x
+@@ -197,8 +226,9 @@
+     q.there = false
+   }
+ 
+-  /** A place on the stretch his squad was sent to: at the battlements first, the nearest to its middle. */
+-  private seat(q: Man, x: number): void {
++  /** A place on the stretch his squad was sent to (K[AT]): at the battlements first, the nearest to its middle. */
++  private seat(q: Man): void {
++    const x = K[AT]
+     const stretch = stretchOf(x)
+     if (q.asked === stretch) return
+     this.leave(q)
+@@ -223,12 +253,15 @@
+     }
+   }
+ 
+-  private move(q: Man, b: Band, want: boolean, dt: number): void {
+-    const { s } = q
++  private move(q: Man, b: Band, want: boolean): void {
++    const s = q.s
++    const dt = K[DT]
+     const g = b.goal
+     const hole = this.match.walls.openings[0]
+-    if (want) this.seat(q, g && g.z > FACE - 1 && g.z < FACE + 5 ? g.x : q.place >= 0 ? placeAt(Math.floor(q.place / PLACES), q.place % PLACES, this.to).x : b.proxy.x)
+-    else this.leave(q)
++    if (want) {
++      K[AT] = g && g.z > FACE - 1 && g.z < FACE + 5 ? g.x : q.place >= 0 ? placeAt(Math.floor(q.place / PLACES), q.place % PLACES, this.to).x : b.proxy.x
++      this.seat(q)
++    } else this.leave(q)
+     if (hole && q.at === ON_WALL && Math.abs(q.x - hole.x) < hole.width / 2 + 0.5) {
+       q.y = Math.max(0, q.y - PACE.fall * dt)
+       q.pace = 0
+@@ -244,18 +277,20 @@
+         this.to.z = STAIR_Z + STAIR.file * q.file
+         const near = Math.abs(q.x - this.to.x) + Math.abs(q.z - this.to.z)
+         if (near < 2.4 && !this.free(q)) {
+-          this.stand(q, Math.PI / 2 * q.side, dt)
++          K[YAW] = Math.PI / 2 * q.side
++          this.stand(q)
+           return
+         }
+-        if (this.walk(q, this.to, PACE.run, dt)) {
++        K[GO] = PACE.run
++        if (this.walk(q, this.to)) {
+           q.at = FLIGHT
+           q.up = 0
+         }
+       } else {
+         this.to.x = s.x
+         this.to.z = s.z
+-        const fast = Math.max(PACE.run, s.pace + PACE.gain)
+-        if (this.walk(q, this.to, fast, dt)) {
++        K[GO] = Math.max(PACE.run, s.pace + PACE.gain)
++        if (this.walk(q, this.to)) {
+           q.pace = s.pace
+           q.yaw = s.yaw
+         }
+@@ -269,7 +304,8 @@
+       if (level && dir > 0) {
+         this.to.x = STAIR.foot * q.side
+         this.to.z = q.z
+-        this.stride(q, this.to, PACE.climb, dt)
++        K[GO] = PACE.climb
++        this.stride(q, this.to)
+         return
+       }
+       if (level) {
+@@ -278,7 +314,8 @@
+       }
+       q.up += (dir * PACE.climb * dt) / SLOPE
+       q.pace = PACE.climb
+-      this.turn(q, (dir * q.side * Math.PI) / 2, dt)
++      K[YAW] = (dir * q.side * Math.PI) / 2
++      this.turn(q)
+       q.z += (STAIR_Z + STAIR.file * q.file - q.z) * Math.min(1, 6 * dt)
+       const u = q.up < 0 ? 0 : q.up > 1 ? 1 : q.up
+       q.x = (STAIR.foot + (STAIR.head - STAIR.foot) * u) * q.side
+@@ -298,13 +335,21 @@
+       // (off the landing first, then along the walk)
+       if (q.z > BACK - 0.3) this.to.x = q.x
+       const last = this.to.z !== WALK.aisle && q.z <= BACK - 0.3
+-      const done = this.stride(q, this.to, PACE.run, dt)
++      K[GO] = PACE.run
++      const done = this.stride(q, this.to)
+       q.there = done && last
+-      if (q.there) this.stand(q, s.pace < 0.5 ? s.yaw : Math.PI, dt)
++      if (q.there) {
++        K[YAW] = s.pace < 0.5 ? s.yaw : Math.PI
++        this.stand(q)
++      }
+       return
+     }
+     q.there = false
+-    if (want) return this.stand(q, Math.PI, dt)
++    if (want) {
++      K[YAW] = Math.PI
++      this.stand(q)
++      return
++    }
+     if (q.bound !== DOWN) {
+       q.bound = DOWN
+       q.side = flightFor(s.x, q.x)
+@@ -313,7 +358,8 @@
+     const over = Math.abs(q.x - headX) < 0.01
+     this.to.x = headX
+     this.to.z = over ? STAIR_Z + STAIR.file * q.file : WALK.aisle
+-    if (this.stride(q, this.to, PACE.run, dt) && over) {
++    K[GO] = PACE.run
++    if (this.stride(q, this.to) && over) {
+       q.at = FLIGHT
+       q.up = 1
+     }
+@@ -321,30 +367,38 @@
+ 
+   /** May he set foot on the flight: is his file clear at its foot? */
+   private free(q: Man): boolean {
+-    for (const o of this.list) {
++    const list = this.list
++    for (let i = 0; i < list.length; i++) {
++      const o = list[i]
+       if (o === q || o.dead || o.side !== q.side || o.file !== q.file || o.at !== FLIGHT) continue
+       if (o.up * SLOPE < PACE.apart) return false
+     }
+     return true
+   }
+ 
+-  private stand(q: Man, yaw: number, dt: number): void {
+-    q.pace += (0 - q.pace) * Math.min(1, 10 * dt)
+-    this.turn(q, yaw, dt)
++  /** Slows to a stop, turning to K[YAW]. */
++  private stand(q: Man): void {
++    q.pace += (0 - q.pace) * Math.min(1, 10 * K[DT])
++    this.turn(q)
+   }
+ 
+-  private turn(q: Man, yaw: number, dt: number): void {
+-    q.yaw = wrap(q.yaw + wrap(yaw - q.yaw) * Math.min(1, PACE.turn * dt))
++  /** Turns towards K[YAW], the short way round. */
++  private turn(q: Man): void {
++    const d = K[YAW] - q.yaw
++    const a = q.yaw + Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, PACE.turn * K[DT])
++    q.yaw = Math.atan2(Math.sin(a), Math.cos(a))
+   }
+ 
+-  /** On the ground, by the gate and round its towers. True once he is there. */
+-  private walk(q: Man, to: Spot, pace: number, dt: number): boolean {
++  /** On the ground at K[GO], by the gate and round its towers. True once he is there. */
++  private walk(q: Man, to: Spot): boolean {
+     onward(q, to, this.way)
+     const last = this.way.x === to.x && this.way.z === to.z
+-    const done = this.stride(q, this.way, pace, dt)
+-    q.y = Math.max(0, q.y - PACE.fall * dt)
++    const done = this.stride(q, this.way)
++    q.y = Math.max(0, q.y - PACE.fall * K[DT])
+     if (done && last) return true
+-    for (const t of this.towers) {
++    const towers = this.towers
++    for (let i = 0; i < towers.length; i++) {
++      const t = towers[i]
+       const l = q.x - t.minX + 0.45
+       const r = t.maxX + 0.45 - q.x
+       const n = q.z - t.minZ + 0.45
+@@ -360,7 +414,10 @@
+     return false
+   }
+ 
+-  private stride(q: Man, to: Spot, pace: number, dt: number): boolean {
++  /** Straight on at K[GO]. True once he is there. */
++  private stride(q: Man, to: Spot): boolean {
++    const pace = K[GO]
++    const dt = K[DT]
+     const dx = to.x - q.x
+     const dz = to.z - q.z
+     const d = Math.sqrt(dx * dx + dz * dz)
+@@ -373,13 +430,14 @@
+     q.x += (dx / d) * go
+     q.z += (dz / d) * go
+     q.pace += (pace - q.pace) * Math.min(1, 10 * dt)
+-    this.turn(q, Math.atan2(dx, dz), dt)
++    K[YAW] = Math.atan2(dx, dz)
++    this.turn(q)
+     return false
+   }
+ 
+   /** Those who wait below or run to the stairs do not stand in each other. */
+   private elbows(): void {
+-    const { list } = this
++    const list = this.list
+     for (let i = 0; i < list.length; i++) {
+       const a = list[i]
+       if (a.at !== YARD || a.dead) continue
