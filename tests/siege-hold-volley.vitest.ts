@@ -4,11 +4,13 @@ import { SiegeMatch } from '../src/bases/integration/stage3/match.ts'
 import { TROOPS } from '../src/bases/integration/stage3/troops.ts'
 import { Army } from '../src/features/astra-siege-grand-army-tactics/army.ts'
 import { extend, Outwatch } from '../src/features/astra-siege-long-approach-garrison/approach.ts'
+import { Orders } from '../src/features/siege-bf-lane-orders/orders.ts'
 import plugin from '../src/features/siege-hold-volley/register.ts'
 import walls from '../src/features/siege-wall-volley/register.ts'
 import type { FeatureContext } from '../src/features/types.ts'
 
 const { give, fire } = Army.prototype
+const laneOrder = Orders.prototype.give
 const cleanup: (() => void)[] = []
 beforeEach(() => {
   for (const p of [plugin, walls]) cleanup.push(p.mount!({} as FeatureContext) as () => void)
@@ -18,6 +20,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   expect(Army.prototype.give).toBe(give)
   expect(Army.prototype.fire).toBe(fire)
+  expect(Orders.prototype.give).toBe(laneOrder)
 })
 
 function siege(tier: 'low' | 'medium' | 'high' = 'low') {
@@ -123,4 +126,43 @@ it('ignores a closer fighter striking a squad that left Hold', () => {
   Object.assign(closer, { x: other.x, z: other.z + 0.5 })
   expect(army.fire()).toBeNull()
   expect(army.target).toBe(blade.id)
+})
+
+it('covers All from Squad lanes through a detachment and a refused replacement', () => {
+  const { m, army, blade } = siege()
+  const orders = new Orders(m)
+  expect(orders.give('hold', '')).toBeNull()
+  expect(orders.give('right', m.scene.squads[1].id)).toBeNull()
+  expect(orders.give('center')).toMatch(/Ready/)
+  expect(army.fire()).toBeNull()
+  expect(army.target).toBe(blade.id)
+  expect(army.fire()).toMatch(/9s/)
+})
+
+it('drops a squad from lane Hold coverage as soon as it leaves', () => {
+  const { m, army, squad, bait } = siege()
+  const orders = new Orders(m)
+  expect(orders.give('hold')).toBeNull()
+  expect(orders.give('left', squad.id)).toBeNull()
+  expect(army.fire()).toBeNull()
+  expect(army.target).toBe(bait.id)
+})
+
+it('does not mistake Center for Hold when a single squad breaks away to hold', () => {
+  const { m, army, bait } = siege()
+  const orders = new Orders(m)
+  expect(orders.give('center')).toBeNull()
+  // The lane drawer restores the previous army request after a detachment.
+  m.commander.clock += 5
+  expect(orders.give('hold', m.scene.squads[1].id)).toBeNull()
+  expect(army.fire()).toBeNull()
+  expect(army.target).toBe(bait.id)
+})
+
+it('keeps a refused lane Hold from reinterpreting a previous regroup', () => {
+  const { m, army, bait } = siege()
+  expect(m.command({ command: 'regroup' }).ok).toBe(true)
+  expect(new Orders(m).give('hold')).toMatch(/Ready/)
+  expect(army.fire()).toBeNull()
+  expect(army.target).toBe(bait.id)
 })

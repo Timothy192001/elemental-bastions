@@ -4,7 +4,8 @@ import { TROOPS } from '../../bases/integration/stage3/troops.ts'
 import type { HeroTarget } from '../../bases/integration/stage3/types.ts'
 import type { CommandRequest } from '../../bases/siege/commands/index.ts'
 import { isFit } from '../../bases/siege/squads/index.ts'
-import { Army } from '../astra-siege-grand-army-tactics/army.ts'
+import { Army, type Order } from '../astra-siege-grand-army-tactics/army.ts'
+import { Orders, type Action } from '../siege-bf-lane-orders/orders.ts'
 import type { FeaturePlugin } from '../types.ts'
 
 function troopReach(m: Army['match'], id: number): number {
@@ -53,24 +54,35 @@ const plugin: FeaturePlugin = {
   label: 'Cover the shield line with Volley Fire',
   mount() {
     let live = true
-    // Retreat and regroup use the same command. Remember only the request
-    // accepted through Hold, so a detachment leaves the other squads covered.
-    const holds = new WeakMap<Army, CommandRequest>()
+    // Both drawers issue regroup for Hold. Center and Retreat use it too,
+    // so remember the accepted request by match and by the action chosen.
+    const holds = new WeakMap<Army['match'], CommandRequest>()
+    function remember(m: Army['match'], action: Order | Action): void {
+      const request = m['last']
+      if (action === 'hold' && request?.command === 'regroup') holds.set(m, request)
+      else holds.delete(m)
+    }
+
     const give = Army.prototype.give
     const order = Army.prototype.give = function (this: Army, id) {
       const why = give.call(this, id)
-      const request = this.match['last']
-      if (live && why === null) {
-        if (id === 'hold' && request?.command === 'regroup') holds.set(this, request)
-        else holds.delete(this)
-      }
+      if (live && why === null) remember(this.match, id)
+      return why
+    }
+
+    const giveLane = Orders.prototype.give
+    const lane = Orders.prototype.give = function (this: Orders, action, id) {
+      const why = giveLane.call(this, action, id)
+      // A detachment leaves the other squads covered.
+      // Only All replaces the army order, and only after it succeeds.
+      if (live && !id && why === null) remember(this.match, action)
       return why
     }
 
     const fire = Army.prototype.fire
     const volley = Army.prototype.fire = function (this: Army) {
       const why = fire.call(this)
-      const hold = live && holds.get(this)
+      const hold = live && holds.get(this.match)
       if (!hold || why !== null || this.match.counter.focus !== null) return why
       // Reuse fire's target list once at launch. The army keeps its own
       // reload, flight, damage and original aim when the line is clear.
@@ -85,6 +97,7 @@ const plugin: FeaturePlugin = {
     }
     return () => {
       live = false
+      if (Orders.prototype.give === lane) Orders.prototype.give = giveLane
       if (Army.prototype.give === order) Army.prototype.give = give
       if (Army.prototype.fire === volley) Army.prototype.fire = fire
     }
