@@ -31,6 +31,7 @@ If two PRs both add a line, keep both. A lesson that a test can hold belongs in 
 - 2026-12-28: each element keeps its own `#ebe-touch` on the page, hidden, so `querySelector('#ebe-touch ...')` may find buttons nobody sees, and a check taps at 0,0 -> ask for `#ebe-touch:not([hidden])` (`src/features/siege-compact-hud/`).
 - 2026-12-29: a duel's "Hajime!" and the standoff's hint were each checked alone and came in the same tick in the same place, so the hint that saves a fifth of the health was unreadable -> look at a screen in the moment things begin, by the game's own clock (`advanceSim` in small steps), and measure all its lines against each other (`src/features/duel-standoff-words/lab/check.cjs`).
 - 2026-12-30: film bars worked out for a wide frame (2.39:1) covered 81% of an upright phone, and what was left cut the commander's head off before every siege: the scene had only been looked at sideways -> open every full-screen scene at 390x844 too, and check that the face is between the bars (`src/features/siege-upright-opening/lab/check.cjs`).
+- 2026-12-31: the duel ring's fire bowls filled a third of the picture and bleached the rest, though each looked fine from the middle of the ring: scenery put in by a feature later than the map never gets the map's see-through layer -> stand with your back to whatever you add near a fight, at both phone sizes, and compare the picture with and without it (`src/features/fire-bowls-aside/lab/check.cjs`).
 
 ## Speed
 
