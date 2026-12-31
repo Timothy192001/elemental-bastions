@@ -1,0 +1,55 @@
+import { isFit } from '../../bases/siege/squads/index.ts'
+import { Army } from '../astra-siege-grand-army-tactics/army.ts'
+import type { FeaturePlugin } from '../types.ts'
+
+// A volley hits by soldier ID, but the arrows land at a fixed point.
+// Estimate that point while the bows are drawn, using the defender's
+// current steering goal. A soldier pressed against cover can have full
+// steering velocity and still cover no ground.
+function aim(army: Army, remaining: number): void {
+  const m = army.match
+  const s = m.army.soldier(army.target)
+  if (!s?.alive || m.army.squadOf(s)?.side !== 'defend') return
+  const field = m.ground.field
+  const wall = field.wall.faceZ
+  if (s.z > wall || army.tz > wall) return
+
+  army.tx = s.x
+  army.tz = s.z
+  if (!isFit(s) || s.pace <= 0) return
+  const dx = s.tx - s.x, dz = s.tz - s.z
+  const along = s.vx * dx + s.vz * dz
+  if (along <= 0) return
+  // Project the pace onto the route, fading out on sideways steps.
+  // Stop at the next waypoint even if the arrows have farther to fly.
+  const speed = Math.sqrt(s.vx * s.vx + s.vz * s.vz)
+  const fraction = Math.min(1, remaining * s.pace * along / (speed * (dx * dx + dz * dz)))
+  army.tx = Math.max(field.bounds.minX, Math.min(field.bounds.maxX, s.x + dx * fraction))
+  army.tz = Math.max(field.bounds.minZ, Math.min(wall, s.z + dz * fraction))
+}
+
+const plugin: FeaturePlugin = {
+  id: 'siege-volley-lead',
+  label: 'Lead moving defenders on Volley Fire',
+  modes: ['siege'],
+  mount() {
+    let live = true
+    const step = Army.prototype.step
+    const draw = Army.prototype.step = function (this: Army, dt) {
+      // Archer 7 is in the first release group. Lock the whole spread
+      // once it leaves, including when only some arrows are drawn.
+      if (live && dt > 0 && this.volley > dt && this.flight(7) < 0
+        && this.match.o.player === 'attacker' && this.match.stage === 'outer' && !this.match.result) {
+        // Match movement already ran this tick. The volley clock ticks next.
+        aim(this, this.volley - dt)
+      }
+      step.call(this, dt)
+    }
+    return () => {
+      live = false
+      if (Army.prototype.step === draw) Army.prototype.step = step
+    }
+  },
+}
+
+export default plugin
