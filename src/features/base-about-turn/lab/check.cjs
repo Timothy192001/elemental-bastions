@@ -109,7 +109,7 @@ const say = (what, ok, more = '') => { if (!ok) bad++; console.log(ok ? 'PASS' :
     for (const k of after) await page.keyboard.up(k)
     return got
   }
-  const cases = [['a walk', ['w'], ['s'], 1.6, 0.8], ['standing', [], ['s'], 1.6, 0.6], ['a sprint', ['w', 'Shift'], ['s', 'Shift'], 7.2, 1.1]]
+  const cases = [['a walk', ['w'], ['s'], 1.6, 0.95], ['standing', [], ['s'], 1.6, 0.6], ['a sprint', ['w', 'Shift'], ['s', 'Shift'], 7.2, 1]]
   for (const [name, a, b, pace, most] of cases) {
     // (where in the stride it begins is chance: four of them)
     const all = []

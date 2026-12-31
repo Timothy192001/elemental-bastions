@@ -37,6 +37,18 @@ or 0.15 s (a sprint), the body in 0.25 to 0.3, and what lay between was slid.
 A turn round takes 0.33 s instead of 0.23 until they face the other way; full speed is back after about 0.35 s (walk) and 0.55 s
 (sprint, before 0.35). To make it quicker: `rate`, and `slow` of `sprint`, in `rules.ts`.
 
+Metres the lower boot slides in the second after, in the built game at 30 steps a second, mean of four turns (before, now):
+
+| | out of a walk | out of standing | out of a sprint |
+| --- | --- | --- | --- |
+| Flame | 1.20, 0.59 | 0.90, 0.02 | 1.14, 0.85 |
+| Tide | 1.07, 0.79 | 0.86, 0.00 | 1.02, 0.72 |
+| Stone | 0.88, 0.37 | 0.92, 0.02 | 0.95, 0.67 |
+| Gale | 1.06, 0.84 | 0.87, 0.03 | 1.05, 0.91 |
+
+What is left after a sprint is mostly the push-off, before the first stride of the new run has a boot down; after a walk, the
+stride taking the boots over again.
+
 ## Checks
 
 ```bash

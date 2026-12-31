@@ -194,7 +194,7 @@ describe('the hero', () => {
   const before = [posture, inertia, refine, brake, flight, stride, knee, form, launch, lock, wave]
   const after = [polish, responsive, bounce]
   const BONES = ['pelvis', 'spine_03', 'Head', 'hand_l', 'hand_r', 'foot_l', 'foot_r', 'ball_l', 'ball_r']
-  const home = (element: string, on: boolean): { hero: TestHero; w: BaseWalker; frame: (s: Stick) => void } => {
+  const home = (element: string, on: boolean, hz = 60): { hero: TestHero; w: BaseWalker; frame: (s: Stick) => void } => {
     clear()
     const hero = new TestHero(fighterOf(element), true)
     const { holder, state, drive } = hero
@@ -206,7 +206,7 @@ describe('the hero', () => {
     for (const f of [...before, ...(on ? [plugin] : []), ...after]) mount(f, ctx)
     const w = walkerOf()
     const input = noInput()
-    const dt = 1 / 60
+    const dt = 1 / hz
     return { hero, w, frame: ([x, y, sprint]) => {
       input.moveX = x
       input.moveY = y
@@ -227,15 +227,15 @@ describe('the hero', () => {
     return libs.get(e)!
   }
 
-  /** A turn begun `more` frames later in the stride: how far the lower boot slid (and the other, if it is as low) while either
+  /** A turn begun `more` seconds later in the stride: how far the lower boot slid (and the other, if it is as low) while either
    *  was near the floor (m), and the furthest a boot went in one frame (m). */
-  function turn(element: string, on: boolean, a: Stick, b: Stick, more: number): { slid: number; jolt: number } {
-    const { hero, frame } = home(element, on)
-    for (let i = 0; i < 120 + more; i++) frame(a)
+  function turn(element: string, on: boolean, a: Stick, b: Stick, more: number, hz: number): { slid: number; jolt: number } {
+    const { hero, frame } = home(element, on, hz)
+    for (let i = 0; i < Math.round((2 + more) * hz); i++) frame(a)
     let slid = 0
     let jolt = 0
     let was = [hero.at('ball_l'), hero.at('ball_r')]
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < hz; i++) {
       frame(b)
       const now = [hero.at('ball_l'), hero.at('ball_r')]
       const by = now.map((p, k) => Math.hypot(p.x - was[k].x, p.z - was[k].z))
@@ -249,10 +249,13 @@ describe('the hero', () => {
   }
 
   for (const element of ['fire', 'water', 'earth', 'air']) it(`${element}: turns on a boot that stands instead of skating round`, () => {
-    const cases: [string, Stick, Stick, number][] = [['walk', WALK, BACK, 0.7], ['stand', STAND, BACK, 0.5], ['sprint', SPRINT, SPRINT_BACK, 0.93], ['stand, then sprint', STAND, SPRINT_BACK, 0.5]]
-    for (const [name, a, b, share] of cases) {
+    const cases: [string, Stick, Stick, number, number][] = [
+      ['walk', WALK, BACK, 60, 0.6], ['walk, 30 a second', WALK, BACK, 30, 0.6], ['stand', STAND, BACK, 60, 0.5],
+      ['sprint', SPRINT, SPRINT_BACK, 60, 0.9], ['stand, then sprint', STAND, SPRINT_BACK, 60, 0.5],
+    ]
+    for (const [name, a, b, hz, share] of cases) {
       const mean = (on: boolean): { slid: number; jolt: number } => {
-        const all = [0, 5, 10, 15, 20, 25, 30, 35].map((p) => turn(element, on, a, b, p))
+        const all = [0, 1, 2, 3, 4, 5, 6, 7].map((p) => turn(element, on, a, b, p / 12, hz))
         return { slid: all.reduce((n, r) => n + r.slid, 0) / all.length, jolt: all.reduce((n, r) => n + r.jolt, 0) / all.length }
       }
       const was = mean(false)
@@ -287,7 +290,8 @@ describe('the hero', () => {
       const { frame } = home('fire', on)
       let i = 0
       const go = (n: number): void => { for (let k = 0; k < n; k++, i++) frame(i % 100 < 50 ? SPRINT : SPRINT_BACK) }
-      go(2000)
+      // (until the engine has compiled it all: before that the same ticks leave up to a sixth more)
+      go(8000)
       const windows: number[] = []
       for (let k = 0; k < 40; k++) {
         const was = process.memoryUsage().heapUsed

@@ -12,9 +12,11 @@ export const FEET = {
   /** ... and while the other one is in the air: they would hang there with none (m) */
   alone: 0.75,
   /** ... and how far its leg may reach for it (share of its length) */
-  reach: 1.05,
+  reach: 1.08,
   /** how high the other one is carried (m), all of it once it goes this fast over the ground, nothing below the first (m/s) */
   high: 0.055,
+  /** ... and so high when it is about to stand (`LEGS.low` is the most it may be set down from) */
+  low: 0.03,
   fast: [0.6, 1.8],
   up: 0.03,
 } as const
@@ -37,7 +39,8 @@ interface Stand {
   readonly feet: readonly Foot[]
   readonly rest: RigRest
   readonly j: { readonly pos: Float32Array }
-  readonly now: { dt: number }
+  /** (`walk`: 1 at a walk, 0 at a run) */
+  readonly now: { dt: number; walk: number }
 }
 export type Hold = (this: Legs, f: Foot, i: number, w: LegsWant, wx: number, wz: number, wa: number, sole: number, stretched: number) => void
 export type Aim = (this: Legs, i: number, f: Foot, w: LegsWant, x: number, z: number, under: number) => void
@@ -66,14 +69,12 @@ export function stays(legs: Legs, f: Foot, wx: number, wz: number, stretched: nu
 /** Before `Legs.aim`: a boot on its way round goes over the floor, not along it. */
 export function carry(legs: Legs, f: Foot, i: number, w: LegsWant): void {
   if (f.held || f.p >= 0) return
-  if (w.down[i] > LEGS.on) {
-    // where the stride has it stand it comes down, though it is not where the stride has it
-    f.since = LEGS.back + 0.1
-    return
-  }
   const { j, rest, now } = legs as unknown as Stand
+  // as soon as the library may set it down it does, though it is not where the stride has it: till then only just off the floor
+  const lands = w.down[i] > LEGS.on + LEGS.late * now.walk
+  if (lands) f.since = LEGS.back + 0.1
   const v = Math.sqrt(f.vx * f.vx + f.vz * f.vz)
   const u = Math.max(0, Math.min(1, (v - FEET.fast[0]) / (FEET.fast[1] - FEET.fast[0])))
-  const lack = (FEET.high + rest.ball - j.pos[LEG_BONES[i].ball * 3 + 1]) * u
+  const lack = ((lands ? FEET.low : FEET.high) + rest.ball - j.pos[LEG_BONES[i].ball * 3 + 1]) * u
   if (lack > f.oy.x) springTo(f.oy, lack, FEET.up, now.dt)
 }
