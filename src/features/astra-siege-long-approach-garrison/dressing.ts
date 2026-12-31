@@ -1,10 +1,11 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { makeRng } from '../../bases/core/index.ts'
 import { PropMesh } from '../../bases/city-details/street-props/mesh-kit.ts'
 import { crate, paints, type Paints } from '../../bases/city-details/street-props/goods.ts'
 import { createTheme } from '../../bases/city-details/street-props/theme.ts'
 import type { SiegeMatch, Stage3Host } from '../../bases/integration/stage3/index.ts'
-import { roadX, type Outwatch } from './approach.ts'
+import { roadside, roadX, type Outwatch, type Waypost } from './approach.ts'
 
 // Brass finial, lashed crossbar and a split tail. Lay the device and border
 // on the same folds as the field of the flag, including in still pictures.
@@ -94,7 +95,8 @@ export class Dressing {
   private readonly watch: Outwatch
   private readonly shields: THREE.InstancedMesh
   private readonly shafts: THREE.InstancedMesh
-  private readonly mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.83 })
+  private readonly mat: THREE.MeshStandardMaterial
+  private readonly surface: { dispose(): void }
   private readonly marks: THREE.Mesh
   private readonly ruts: THREE.Mesh
 
@@ -105,8 +107,18 @@ export class Dressing {
     const f = m.ground.field
     const seed = m.o.seed
     const low = h.tier() === 'low'
-    const own = paints(createTheme(m.o.attacker, seed))
-    const foe = paints(createTheme(m.o.defender, seed))
+    const { looks } = roadside
+    const land = m.o.defender
+    const surface = looks?.surface(land)
+    this.mat = surface?.material ?? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.83 })
+    this.surface = surface ?? this.mat
+    const colours = (of: typeof land) => {
+      const p = paints(createTheme(of, seed))
+      return looks ? looks.paints(p, land) : p
+    }
+    const own = colours(m.o.attacker)
+    const foe = colours(land)
+    const posts: Waypost[] = []
     const g = new PropMesh(seed, low)
     const place = (x: number, z: number, side: number, p: Paints, draw = standard) =>
       g.at(x, h.surfaceAt(x, z), z, () => draw(g, p), Math.PI + side * 0.18)
@@ -121,13 +133,23 @@ export class Dressing {
       for (let i = 0; i < 10; i++) {
         const z = f.camp.maxZ + 10 + i * 10
         const x = roadX(f, z) + side * 4.65
+        if (looks) {
+          posts.push({ x, y: h.surfaceAt(x, z), z, row: i, side, paints: i < 3 ? own : foe })
+          continue
+        }
         g.at(x, h.surfaceAt(x, z), z, () => {
           g.lathe([[0.21, -0.13], [0.16, 0.51], [0, 0.58]], 7, own.stone, { flat: true })
           g.lathe([[0.18, 0.34], [0.17, 0.45]], 7, i < 3 ? own.clothA : foe.clothA)
         })
       }
     }
-    this.marks = new THREE.Mesh(g.geometry(), this.mat)
+    let along = g.geometry()
+    if (looks) {
+      const parts = [along, looks.posts(posts, seed, low, land)]
+      along = mergeGeometries(parts)!
+      for (const p of parts) p.dispose()
+    }
+    this.marks = new THREE.Mesh(along, this.mat)
     this.marks.receiveShadow = true
     this.marks.castShadow = !low
     this.ruts = tracks(m, h)
@@ -194,6 +216,6 @@ export class Dressing {
     this.marks.geometry.dispose()
     this.ruts.geometry.dispose()
     ;(this.ruts.material as THREE.Material).dispose()
-    this.mat.dispose()
+    this.surface.dispose()
   }
 }
