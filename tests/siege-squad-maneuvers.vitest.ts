@@ -17,11 +17,13 @@ function tile() {
 }
 
 const original = Drawer.prototype['paint']
+const update = Drawer.prototype.update
 let off: ReturnType<NonNullable<typeof plugin.mount>>
 afterEach(() => {
   off?.()
   vi.unstubAllGlobals()
   expect(Drawer.prototype['paint']).toBe(original)
+  expect(Drawer.prototype.update).toBe(update)
 })
 
 // Exercise real commands and the drawer's revision check with just the tile DOM stubbed.
@@ -38,7 +40,7 @@ function setup() {
   const lanes = sides.map(lane => Object.assign(tile(), { dataset: { lane } }))
   const actions = ['charge', 'hold', 'rally'].map(maneuver => Object.assign(tile(), { dataset: { maneuver } }))
   const drawer: Drawer = Object.assign(Object.create(Drawer.prototype), {
-    choices, orders, lanes, selected: '', page: true, drawer: { hidden: false },
+    choices, orders, lanes, note: { textContent: '' }, selected: '', page: true, drawer: { hidden: false },
     root: { classList: { contains: () => false } }, grid: { querySelectorAll: () => actions },
   })
   vi.stubGlobal('document', { head: { append() {} }, createElement: () => ({ remove() {} }) })
@@ -111,4 +113,112 @@ it('ignores vacant slots and restores the original drawer on cleanup', () => {
   expect(actions[1].getAttribute('aria-pressed')).toBeUndefined()
   drawer['paint']()
   expect(choices[1].getAttribute('aria-label')).toBe('Squad 1, Left')
+})
+
+const wait = (button: ReturnType<typeof tile>) => button.getAttribute('data-ebqm-wait')
+
+it('counts down shared Center and Hold on the selected squad without changing orders', () => {
+  const { drawer, match, select, actions, lanes, orders } = setup()
+  select('a1')
+  drawer['give']('center')
+  expect(wait(lanes[1])).toBe('4s')
+  expect(wait(actions[1])).toBe('4s')
+  expect(actions[1].getAttribute('aria-description')).toBe('Ready in 4s')
+  expect(wait(actions[0])).toBeUndefined()
+  drawer['give']('hold')
+  expect(orders.find('a1')?.action).toBe('center')
+  expect(drawer['note'].textContent).toBe('')
+  const revision = orders.revision
+  match.commander.clock += 3.1
+  drawer.update()
+  expect(wait(actions[1])).toBe('1s')
+  expect(orders.revision).toBe(revision)
+  match.commander.clock += 0.9
+  drawer.update()
+  expect(wait(actions[1])).toBeUndefined()
+  expect(actions[1].getAttribute('aria-description')).toBeUndefined()
+  drawer['give']('hold')
+  expect(orders.find('a1')?.action).toBe('hold')
+  expect(wait(lanes[1])).toBe('4s')
+})
+
+it('shows the longest wait on All, even after switching squads or losing a squad', () => {
+  const { drawer, match, select, lanes } = setup()
+  select('a1')
+  drawer['give']('left')
+  match.commander.clock += 3
+  select('a2')
+  expect(wait(lanes[0])).toBeUndefined()
+  drawer['give']('left')
+  select('')
+  expect(wait(lanes[0])).toBe('8s')
+  expect(wait(lanes[2])).toBeUndefined()
+  select('a1')
+  expect(wait(lanes[0])).toBe('5s')
+  select('')
+  match.bands.get('a2')!.q.members.length = 0
+  match.step(1 / 30)
+  drawer['orders'].step()
+  drawer.update()
+  expect(wait(lanes[0])).toBe('5s')
+})
+
+it('distinguishes a single Charge from Scatter and removes all timer hints on cleanup', () => {
+  const { drawer, actions, select, lanes } = setup()
+  select('a1')
+  drawer['give']('gate')
+  expect(wait(actions[0])).toBe('3s')
+  select('')
+  expect(wait(lanes[3])).toBe('3s')
+  expect(wait(actions[0])).toBeUndefined()
+  drawer['give']('charge')
+  expect(wait(actions[0])).toBe('8s')
+  select('a2')
+  expect(wait(actions[0])).toBeUndefined()
+  drawer['give']('rally')
+  expect(wait(actions[2])).toBe('2s')
+  select('')
+  off?.()
+  off = undefined
+  for (const b of [...actions, ...lanes]) {
+    expect(wait(b)).toBeUndefined()
+    expect(b.getAttribute('aria-description')).toBeUndefined()
+  }
+})
+
+it('avoids redundant writes, refreshes on reopen and preserves other refusals', () => {
+  const { drawer, match, select, lanes } = setup()
+  select('a1')
+  drawer['give']('right')
+  expect(wait(lanes[2])).toBe('8s')
+  const writes = vi.spyOn(lanes[2], 'setAttribute')
+  match.commander.clock += 0.5
+  drawer.update()
+  expect(writes).not.toHaveBeenCalled()
+  drawer['page'] = false
+  match.commander.clock += 2
+  drawer.update()
+  expect(writes).not.toHaveBeenCalled()
+  drawer['page'] = true
+  select('a1')
+  expect(wait(lanes[2])).toBe('6s')
+  match.hero!.up = false
+  drawer['give']('rally')
+  expect(drawer['note'].textContent).toBe('Your hero is down.')
+})
+
+it('avoids a phantom extra second but keeps the last fraction visible until ready', () => {
+  const { drawer, match, select, lanes, actions } = setup()
+  const start = 1.4
+  match.commander.clock = start
+  select('a1')
+  drawer['give']('gate')
+  expect(wait(lanes[3])).toBe('3s')
+  expect(wait(actions[0])).toBe('3s')
+  match.commander.clock = start + 3 - 1e-10
+  drawer.update()
+  expect(wait(lanes[3])).toBe('1s')
+  match.commander.clock = start + 3
+  drawer.update()
+  expect(wait(lanes[3])).toBeUndefined()
 })
