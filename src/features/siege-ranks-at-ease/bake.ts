@@ -20,13 +20,13 @@ export interface Clip {
 }
 export type Clips = Readonly<Record<FigureId, Clip>>
 
-interface Vat { uVatPos: { value: THREE.DataTexture }; uVatNrm: { value: THREE.DataTexture }; uVatRows: { value: number } }
+export interface Vat { uVatPos: { value: THREE.DataTexture }; uVatNrm: { value: THREE.DataTexture }; uVatRows: { value: number } }
 
 /** WebGL 2 promises 2048 rows; every device that runs the game has 4096. */
-const TALLEST = 4096
+export const TALLEST = 4096
 
 /** The soldier's corners, and for each the bones behind it, found again in the body they were taken from. */
-interface Part { mesh: THREE.SkinnedMesh; first: number; from: Int32Array }
+export interface Part { mesh: THREE.SkinnedMesh; first: number; from: Int32Array }
 
 function partOf(geo: THREE.BufferGeometry, mesh: THREE.SkinnedMesh): Part | null {
   const vid = geo.getAttribute('aVid')
@@ -62,7 +62,7 @@ function partOf(geo: THREE.BufferGeometry, mesh: THREE.SkinnedMesh): Part | null
   return { mesh, first: vid.getX(0), from }
 }
 
-function partsOf(b: Baked, root: THREE.Object3D): Part[] | null {
+export function partsOf(b: Baked, root: THREE.Object3D): Part[] | null {
   const by = new Map<string, THREE.SkinnedMesh[]>()
   root.traverse((o) => {
     const m = o as THREE.SkinnedMesh
@@ -85,7 +85,7 @@ const BONE = new THREE.Matrix4()
 const turns: THREE.Matrix4[] = []
 
 /** The skin as the body stands now, into picture rows that begin at `at`. */
-function takeSkin(parts: readonly Part[], pos: Uint16Array, nrm: Uint16Array, at: number): void {
+export function takeSkin(parts: readonly Part[], pos: Uint16Array, nrm: Uint16Array, at: number): void {
   const half = THREE.DataUtils.toHalfFloat
   for (const { mesh, first, from } of parts) {
     const { skeleton, geometry } = mesh
@@ -125,7 +125,7 @@ function takeSkin(parts: readonly Part[], pos: Uint16Array, nrm: Uint16Array, at
 }
 
 /** Where the fists and the crown of the head are, for whatever is held or worn (crowd.ts `GRIPS`: x, y, z axes and place). */
-function takeGrips(bones: readonly (THREE.Object3D | undefined)[], out: Float32Array, at: number): void {
+export function takeGrips(bones: readonly (THREE.Object3D | undefined)[], out: Float32Array, at: number): void {
   const p = bones.map((b) => (b ? new THREE.Vector3().setFromMatrixPosition(b.matrixWorld) : new THREE.Vector3()))
   const put = (k: number, o: THREE.Vector3, up: THREE.Vector3, ahead: THREE.Vector3): void => {
     const y = up.normalize()
@@ -143,7 +143,7 @@ function takeGrips(bones: readonly (THREE.Object3D | undefined)[], out: Float32A
   const up = p[8].clone().sub(p[9]).normalize()
   put(2, p[8].clone().addScaledVector(up, 0.17), up.lerp(new THREE.Vector3(0, 1, 0), 0.6), new THREE.Vector3(0, 0, 1))
 }
-const HELD = ['r', 'l'].flatMap((s) => [`hand_${s}`, `index_01_${s}`, `pinky_01_${s}`, `middle_01_${s}`]).concat('Head', 'neck_01')
+export const HELD = ['r', 'l'].flatMap((s) => [`hand_${s}`, `index_01_${s}`, `pinky_01_${s}`, `middle_01_${s}`]).concat('Head', 'neck_01')
 
 /**
  * Has `who` stand in every picture and puts them behind those `b` has. `breath` lets the page draw in between. Null, and
