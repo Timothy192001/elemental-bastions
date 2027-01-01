@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { FACTION_COLORS, type FactionId } from '../../bases/core/index.ts'
 import { plumes } from '../../game/plumes.ts'
+import { hewn } from '../siege-hewn-works/seam.ts'
 import { NOTE, WAGON, WRECK, stands, type Convoy, type Drop, type Note, type Wagon } from './rules.ts'
 
 /** Most drawn at once. */
@@ -223,6 +224,7 @@ export class WagonLooks {
     this.bar.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 6), 3).setUsage(THREE.DynamicDrawUsage)
     this.words = [make('supply-word-slowed', plate(0), word, MOST), make('supply-word-loot', plate(1), word, MOST)]
     for (const o of this.words) o.renderOrder = 20
+    hewn.dress?.(this.group)
   }
 
   update(dt: number, convoy: Convoy, eye: Eye | null): void {

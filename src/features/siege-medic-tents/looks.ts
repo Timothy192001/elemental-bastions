@@ -4,6 +4,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { FACTION_COLORS, makeRng, type FactionId } from '../../bases/core/index.ts'
+import { hewn } from '../siege-hewn-works/seam.ts'
 import { TENT, type Camp, type Tent } from './rules.ts'
 
 type Ground = (x: number, z: number) => number
@@ -194,6 +195,7 @@ export class TentLooks {
     this.glints.renderOrder = 3
     this.glints.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     this.group.add(this.glints)
+    hewn.dress?.(this.group)
   }
 
   update(dt: number): void {
