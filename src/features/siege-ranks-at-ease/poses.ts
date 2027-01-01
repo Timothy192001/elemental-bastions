@@ -14,7 +14,7 @@ const LEG = 0.86
 const TURN = Math.PI * 2
 
 /** What is laid over a stance. Metres and degrees. */
-interface Over {
+export interface Over {
   /** hips up, to the left, ahead */
   up?: number
   side?: number
@@ -47,7 +47,7 @@ export interface Stances {
 const J = makeJoints()
 const Q = new Float32Array(12)
 const V = new Float32Array(6)
-const feetOf = (p: Pose, rest: RigRest): { at: Float32Array[]; turn: Float32Array[] } => {
+export const feetOf = (p: Pose, rest: RigRest): { at: Float32Array[]; turn: Float32Array[] } => {
   placeJoints(J, p, rest, FINGER_START)
   return {
     at: LEG_BONES.map(({ foot }) => J.pos.slice(foot * 3, foot * 3 + 3)),
@@ -56,7 +56,7 @@ const feetOf = (p: Pose, rest: RigRest): { at: Float32Array[]; turn: Float32Arra
 }
 
 /** `w` over `base`, the boots where `on` has them. */
-function lay(o: Pose, base: Pose, w: Over, rest: RigRest, on: ReturnType<typeof feetOf>): Pose {
+export function lay(o: Pose, base: Pose, w: Over, rest: RigRest, on: ReturnType<typeof feetOf>): Pose {
   const k = rest.leg / LEG
   copyPose(o, base)
   const { up = 0, side = 0, ahead = 0, back = 0, turn = 0, nod = 0, look = 0, lift = 0 } = w
