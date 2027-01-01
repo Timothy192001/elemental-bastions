@@ -41,6 +41,8 @@ one soldier is drawn, the crowd's `punch` is the figure they stand in.
 
 ## Limits
 
+- **Defend hardly changes.** A squad of your outer guard still crouches there for a while with nobody within 29 m, with this feature
+  and without it. Why is not known yet; `SIDE=defender` of the check fails on it, in both builds.
 - Until the figures are there (a moment after the first siege of an element begins) soldiers keep the old guard.
 - Only base sieges, and only the soldiers the siege draws through its crowd: the distant scenery ranks are not touched.
 - Who stood to goes on so when the last enemy in sight has gone, until their next step.
@@ -50,7 +52,7 @@ one soldier is drawn, the crowd's `punch` is the figure they stand in.
 
 ```bash
 npx vitest run tests/siege-ranks-stand-to.vitest.ts     # in `npm test`
-npm run build && OUT=shots/stand-to node src/features/siege-ranks-stand-to/lab/check.cjs   # SIDE=defender, SIZE=390x844
+npm run build && OUT=shots/stand-to node src/features/siege-ranks-stand-to/lab/check.cjs   # SIZE=390x844, OWN=tide FOE=gale
 ```
 
 `npm run dev`, then `/src/features/siege-ranks-stand-to/lab/?el=water&yaw=35&hand=0` draws every figure of an element.
