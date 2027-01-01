@@ -1,20 +1,25 @@
 // Block is sampled as a hold. A quick press and release between two player
 // steps would otherwise never reach the guard and parry rules.
 import { MoveRunner } from '../charged-techniques/seam.ts'
+import { controlsIn } from '../mobile-combat-touch-polish/register.ts'
 import type { FeaturePlugin } from '../types.ts'
 
 const MAX_AGE_MS = 100
 
 const plugin: FeaturePlugin = {
   id: 'quick-guard-taps',
-  label: 'Catch brief keyboard and mouse guards',
+  label: 'Catch brief keyboard, mouse and touch guards',
 
   mount(ctx) {
     if (typeof window === 'undefined') return
     let player: MoveRunner['input'] | null = null
     let until = 0
     let accepted = false
-    const cancel = () => { until = 0 }
+    let finger: number | null = null
+    const cancel = () => {
+      finger = null
+      until = 0
+    }
     const listeners = new AbortController()
     const { signal } = listeners
 
@@ -44,7 +49,23 @@ const plugin: FeaturePlugin = {
     window.addEventListener('mouseup', e => {
       if (e.button === 2) released()
     }, { capture: true, signal })
-    window.addEventListener('pointerdown', cancel, { capture: true, signal })
+    // Duel, trials and Siege already keep short taps up for a parry.
+    // Elsewhere, only rescue a Block that began and ended between samples.
+    window.addEventListener('pointerdown', e => {
+      cancel()
+      if (e.pointerType !== 'touch' || !player || player.blocking || ctx.paused ||
+          ctx.phase !== 'play' || controlsIn(ctx.mode)?.guard) return
+      if (e.target instanceof Element && e.target.closest('#ebe-touch .ebe-block')) finger = e.pointerId
+    }, { capture: true, signal })
+    const finish = (e: PointerEvent) => {
+      if (finger !== e.pointerId) return
+      finger = null
+      // Capture sees the actual button state just before the HUD clears it.
+      if (e.type === 'pointerup' && player?.blockTouch) remember()
+    }
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      window.addEventListener(type, finish, { capture: true, signal })
+    }
     window.addEventListener('blur', cancel, { signal })
     document.addEventListener('visibilitychange', cancel, { signal })
     document.addEventListener('pointerlockchange', cancel, { signal })
@@ -53,6 +74,7 @@ const plugin: FeaturePlugin = {
     const drive = proto.drive
     const step = proto.drive = function (this: MoveRunner, actor, stick, live, dt) {
       if (!signal.aborted && stick) {
+        finger = null
         const previous = player
         const input = this.input
         player = live && actor.alive ? input : null
