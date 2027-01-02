@@ -12,6 +12,7 @@ const plugin: FeaturePlugin = {
     const stick = document.getElementById('stick')
     if (!stick) return
 
+    let live = true
     let owner: Input | null = null
     const starts = new Map<number, { x: number; y: number }>()
     // Input checks ownership on each stick or camera press. Observe only
@@ -19,7 +20,7 @@ const plugin: FeaturePlugin = {
     const held = Input.prototype['held']
     const remember = function (this: Input, e: TouchEvent, id: number | null, first: Touch): boolean {
       const busy = held.call(this, e, id, first)
-      if (e.currentTarget === stick) {
+      if (live && e.currentTarget === stick) {
         if (!busy) starts.clear()
         owner = this
         for (const t of e.changedTouches) {
@@ -57,9 +58,30 @@ const plugin: FeaturePlugin = {
     // follows the game's normal release path, including focus loss.
     stick.addEventListener('touchend', lift, true)
     stick.addEventListener('touchcancel', lift, true)
+
+    // The browser keeps sending a drag to the stick under the pause
+    // menu. End it and discard any waiting thumbs before play resumes,
+    // even when the pause opens and closes between two frames.
+    const clear = Input.prototype.clearEdges
+    const reset = Input.prototype.clearEdges = function (this: Input) {
+      clear.call(this)
+      if (this !== owner || !ctx.paused) return
+      owner = null
+      starts.clear()
+      if (this['stickId'] === null) return
+      this['stickId'] = null
+      this['stickVec'].x = 0
+      this['stickVec'].y = 0
+      this['placeStick'](0, 0)
+    }
+
     return () => {
+      live = false
+      owner = null
+      starts.clear()
       stick.removeEventListener('touchend', lift, true)
       stick.removeEventListener('touchcancel', lift, true)
+      if (Input.prototype.clearEdges === reset) Input.prototype.clearEdges = clear
       if (Input.prototype['held'] === remember) Input.prototype['held'] = held
     }
   },
