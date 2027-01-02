@@ -1,4 +1,6 @@
 import type { SiegeMatch } from '../../bases/integration/stage3/index.ts'
+import { PART_OF } from '../../bases/integration/stage3/ground.ts'
+import { wallPart, type WallPart } from '../../bases/siege/walls/index.ts'
 import { Army } from '../astra-siege-grand-army-tactics/army.ts'
 import { BattlePlans } from '../siege-battle-plans/siege.ts'
 import type { FeaturePlugin } from '../types.ts'
@@ -19,6 +21,31 @@ function wings(plan: BattlePlans): number {
   return mask
 }
 
+// One salvo can open either road. Prefer the section with less health
+// left, then the one whose attackers have less ground to cover.
+function breachTarget(plan: BattlePlans): WallPart | undefined {
+  const m = plan.match
+  let best: WallPart | undefined
+  let nearest = Infinity
+  for (const squad of m.scene.squads) {
+    const member = plan['members'].get(squad.id)
+    // The scene can still include a squad lost later in the same tick.
+    if (!member?.told || !m.bands.get(squad.id)?.q.members.length) continue
+    const order = m.commander.orders.get(squad.id)
+    if (order?.command !== (member.party ? 'flank-right' : 'flank-left') || order.target?.kind !== 'section') continue
+    const wall = wallPart(m.walls, PART_OF[order.target.id])
+    if (!wall || wall.hp <= 0) continue
+    const dx = squad.x - (wall.box.minX + wall.box.maxX) / 2
+    const dz = squad.z - wall.box.minZ
+    const distance = dx * dx + dz * dz
+    if (!best || wall.hp < best.hp || (wall.hp === best.hp && distance < nearest)) {
+      best = wall
+      nearest = distance
+    }
+  }
+  return best
+}
+
 const plugin: FeaturePlugin = {
   id: 'siege-pincer-wings',
   label: 'Bring both army wings into the Pincer',
@@ -30,6 +57,30 @@ const plugin: FeaturePlugin = {
       const why = give.call(this, id)
       if (live && !why && id === 'pincer') plans.set(this.match, { controller: this, split: false })
       return why
+    }
+
+    const fire = Army.prototype.fire
+    const volley = Army.prototype.fire = function (this: Army) {
+      const why = fire.call(this)
+      if (!live || why !== null || this.match.counter.focus !== null) return why
+      const plan = plans.get(this.match)?.controller
+      if (plan?.plan !== 'pincer' || plan.part !== 'strike') return null
+      const wall = breachTarget(plan)
+      if (!wall) return null
+
+      // Use the middle hit area already collected by fire(). Keep its ID
+      // and aim together until impact, even if the army changes orders.
+      const { minX, maxX, minZ } = wall.box
+      const center = (minX + maxX) / 2
+      for (const hit of this.match['pool']) {
+        if (!hit.thing || hit.z !== minZ || hit.r !== (maxX - minX) / 6 || Math.abs(hit.x - center) > 0.001) continue
+        this.target = hit.id
+        this.tx = hit.x
+        this.ty = hit.tall * 0.72
+        this.tz = hit.z
+        break
+      }
+      return null
     }
 
     const advance = Army.prototype['advance']
@@ -88,6 +139,7 @@ const plugin: FeaturePlugin = {
 
     return () => {
       live = false
+      if (Army.prototype.fire === volley) Army.prototype.fire = fire
       if (Army.prototype['advance'] === march) Army.prototype['advance'] = advance
       if (Army.prototype['place'] === deploy) Army.prototype['place'] = place
       if (BattlePlans.prototype.give === remember) BattlePlans.prototype.give = give

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import { PART_OF } from '../src/bases/integration/stage3/ground.ts'
+import { wallPart } from '../src/bases/siege/walls/index.ts'
 import { SiegeMatch } from '../src/bases/integration/stage3/match.ts'
 import { Army } from '../src/features/astra-siege-grand-army-tactics/army.ts'
 import { extend } from '../src/features/astra-siege-long-approach-garrison/approach.ts'
@@ -8,12 +10,14 @@ import plugin from '../src/features/siege-pincer-wings/register.ts'
 import type { FeatureContext } from '../src/features/types.ts'
 
 const give = BattlePlans.prototype.give
+const fire = Army.prototype.fire
 const advance = Army.prototype['advance'], place = Army.prototype['place']
 let stop: () => void
 beforeEach(() => { stop = plugin.mount!({} as FeatureContext) as () => void })
 afterEach(() => {
   stop()
   expect(BattlePlans.prototype.give).toBe(give)
+  expect(Army.prototype.fire).toBe(fire)
   expect(Army.prototype['advance']).toBe(advance)
   expect(Army.prototype['place']).toBe(place)
 })
@@ -99,4 +103,74 @@ it('leaves a separate siege on its own flank and never recalls an advanced wing'
   b.run(2)
   expect(b.fronts[1]).toBeGreaterThan(b.fronts[2] + 4)
   expect(b.fronts[0]).toBe(b.fronts[2])
+})
+
+function pincer() {
+  const battle = siege()
+  const { m, plan } = battle
+  expect(plan.give('pincer')).toBeNull()
+  const wall = (side: 'left' | 'right') => wallPart(m.walls, PART_OF[m.ground.field.lanes[side].goal])!
+  const strike = () => {
+    plan.step(PLAN.form)
+    expect(plan.part).toBe('strike')
+  }
+  return { ...battle, left: wall('left'), right: wall('right'), strike }
+}
+
+it.each(['left', 'right'] as const)('sends the Pincer volley to the weaker %s wall and holds aim through impact', side => {
+  const battle = pincer()
+  const { army, run, strike } = battle
+  strike()
+  const weak = battle[side], other = side === 'left' ? battle.right : battle.left
+  weak.hp *= 0.7
+  const hp = weak.hp
+  expect(army.fire()).toBeNull()
+  expect(army.tx).toBeCloseTo((weak.box.minX + weak.box.maxX) / 2)
+  expect(army.tz).toBe(weak.box.minZ)
+  const target = army.target
+  other.hp *= 0.4
+  const untouched = other.hp
+  expect(army.fire()).toMatch(/ready in/i)
+  expect(army.target).toBe(target)
+  run(3)
+  expect(weak.hp).toBeLessThan(hp)
+  expect(other.hp).toBe(untouched)
+  run(6.1)
+  expect(army.fire()).toBeNull()
+  expect(army.tx).toBeCloseTo((other.box.minX + other.box.maxX) / 2)
+})
+
+it.each(['left', 'right'] as const)('breaks a tie for the closer %s wing', side => {
+  const battle = pincer()
+  const { m, army, strike } = battle
+  strike()
+  const box = battle[side].box, center = (box.minX + box.maxX) / 2
+  const lead = m.scene.squads.find(s => m.commander.orders.get(s.id)?.command === 'flank-' + side)!
+  lead.x = center
+  lead.z = box.minZ - 3
+  expect(army.fire()).toBeNull()
+  expect(army.tx).toBeCloseTo(center)
+})
+
+it.each(['reassigned', 'lost', 'breached'])('skips a weaker side once it is %s', reason => {
+  const { m, army, strike, left, right } = pincer()
+  strike()
+  left.hp *= 0.4
+  const ids = m.scene.squads.filter(s => m.commander.orders.get(s.id)?.command === 'flank-left').map(s => s.id)
+  if (reason === 'reassigned') expect(m.command({ command: 'attack-wall', squads: ids }).ok).toBe(true)
+  if (reason === 'lost') for (const id of ids) m.bands.get(id)!.q.members.length = 0
+  if (reason === 'breached') left.hp = 0
+  expect(army.fire()).toBeNull()
+  expect(army.tx).toBeCloseTo((right.box.minX + right.box.maxX) / 2)
+})
+
+it.each(['forming', 'turret focus', 'new army order'])('preserves ordinary targeting during %s', reason => {
+  const { m, army, strike } = pincer()
+  if (reason !== 'forming') strike()
+  if (reason === 'turret focus') expect(m.command({ command: 'focus-turrets', squads: [m.scene.squads[0].id] }).ok).toBe(true)
+  if (reason === 'new army order') expect(army.give('charge')).toBeNull()
+  const before = new Army(m, 'low')
+  expect(fire.call(before)).toBeNull()
+  expect(army.fire()).toBeNull()
+  expect(army.target).toBe(before.target)
 })
