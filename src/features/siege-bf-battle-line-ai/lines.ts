@@ -49,6 +49,8 @@ export class Lane {
   held = 0
   front: number
   foe: number
+  /** the nearest to the attackers' camp that defenders have come on this road */
+  reach = Infinity
   squads = 0
   attack = 0
   defense = 0
@@ -298,6 +300,7 @@ export class Lines implements Followers {
       const l = this.lanes[j]
       l.front = l.lead?.band.proxy.z ?? l.posts[0].z
       l.foe = l.guard?.band.proxy.z ?? field.wall.faceZ
+      if (l.foe < l.reach) l.reach = l.foe
     }
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i], b = u.band
@@ -322,7 +325,9 @@ export class Lines implements Followers {
       l.held++
       l.captured++
       l.pause = 1.4
-      if (this.quiet <= 0 && l.held < posts.length - 1) {
+      // The first bay is the attackers' own trench. Walking into ground
+      // no defender has ever held is not a success to call out.
+      if (this.quiet <= 0 && l.held < posts.length - 1 && l.reach <= next.z + 4) {
         this.say?.(taken[j])
         this.quiet = 9
       }

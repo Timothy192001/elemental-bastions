@@ -151,6 +151,53 @@ describe('War Gate battle lines', () => {
     lines.dispose()
   })
 
+  it('only calls ground secured once a defender has held it', () => {
+    const own: Bay = { kind: 'bay', line: 0, ax: 16, az: -155, bx: 24, bz: -155 }
+    const { m, lines, run } = setup([own])
+    const said: string[] = []
+    lines.say = text => said.push(text)
+    const left = lines.lanes[1]
+    expect(left.posts[1].z).toBe(-155)
+    expect(m.command({ command: 'flank-left' }).ok).toBe(true)
+    // The squad files through the trench in front of its own camp.
+    for (let i = 0; i < 60 && !left.held; i++) run(0.5)
+    expect(left.held).toBe(1)
+    expect(left.foe).toBeGreaterThan(-130)
+    expect(said).toEqual([])
+
+    // The next line has a garrison, and taking it is still announced.
+    for (let i = 0; i < 120 && left.held < 2; i++) run(0.5)
+    expect(left.held).toBe(2)
+    expect(said).toEqual(['Left secured'])
+    lines.dispose()
+  })
+
+  it('calls its own trench secured when it is won back from a counterattack', () => {
+    const own: Bay = { kind: 'bay', line: 0, ax: 16, az: -155, bx: 24, bz: -155 }
+    const { m, lines, run } = setup([own])
+    run(0.2)
+    const said: string[] = []
+    lines.say = text => said.push(text)
+    const left = lines.lanes[1], post = left.posts[1]
+    const attack = m.bands.get('a4')!, guard = m.bands.get('outwatch-pass1')!
+    const step = (a: number, d: number) => {
+      attack.proxy.x = post.x
+      attack.proxy.z = a
+      guard.proxy.x = post.x
+      guard.proxy.z = d
+      for (let i = 0; i < 50; i++) lines.step(0.2)
+    }
+    step(post.z, -124)
+    expect(left.held).toBe(1)
+    step(post.z - 8, post.z)
+    expect(left.held).toBe(0)
+    expect(said).not.toContain('Left secured')
+    step(post.z, post.z + 12)
+    expect(left.held).toBe(1)
+    expect(said).toContain('Left secured')
+    lines.dispose()
+  })
+
   it('honours a center assignment carried as a regroup, until a new request replaces it', () => {
     const request = { command: 'regroup' as const, squads: ['a4'] }
     const party = { lane: 'center', action: 'center', request }
