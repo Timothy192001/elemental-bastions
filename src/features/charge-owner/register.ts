@@ -5,12 +5,14 @@ import type { FeaturePlugin } from '../types.ts'
 // These matches use the same five move buttons as Duel. Without a pointer
 // owner, a second finger restarts the charge and either lift can fire it.
 const matches = ['conquest', 'stand', 'assault', 'depth']
-const moves = { charge: FIGHT.charge }
+// Punch accepts each tap, but a charge continues until the last thumb
+// lifts. Jump already handles overlapping touches in jump-touch-handoff.
+const moves = { charge: FIGHT.charge, hold: '#btn-attack' }
 let touches: Touches | null = null
 
 const plugin: FeaturePlugin = {
   id: 'charge-owner',
-  label: 'Keep a move with the thumb that started charging it',
+  label: 'Keep charged moves and held punches steady across touches',
 
   mount() {
     if (typeof window === 'undefined') return
