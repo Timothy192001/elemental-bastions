@@ -3,7 +3,7 @@
 import { Vector3, type Bone, type Object3D, type SkinnedMesh } from 'three'
 import type { CaptainState } from '../../game/captain.ts'
 import { DRIVE } from '../../game/motion-drive.ts'
-import { clamp, clamp01, wrap } from '../../game/motion-math.ts'
+import { clamp, clamp01, ramp, wrap } from '../../game/motion-math.ts'
 import { getSettings, onSettingsChange } from '../../game/settings.ts'
 import { HeroFace } from '../hero-facial-expressions/hero-face.ts'
 import { FACE, FaceClock } from '../hero-facial-expressions/mood.ts'
@@ -11,6 +11,8 @@ import type { FeaturePlugin } from '../types.ts'
 
 // The eye morph is linear. Keep the iris within ten degrees of centre.
 const LIMIT = 0.17
+// Keep full attention through the first half of the extra head-turn range.
+const FADE = (FACE.foe + DRIVE.foe) / 2
 const forward = new Vector3()
 
 class Fixation {
@@ -72,12 +74,19 @@ const plugin: FeaturePlugin = {
       const gaze = eyes.get(this)
       if (!gaze) return w
       const s = state as CaptainState
-      if (quiet || ctx.phase !== 'play' || s.calm || this.mood !== 'focus' || s.dodging || s.flying) {
+      const focused = this.mood === 'focus'
+      if (quiet || ctx.phase !== 'play' || s.calm || s.dodging || s.flying || (!focused && this.mood !== 'calm')) {
         gaze.offset = 0
         return w
       }
-      const target = s.foeDist < FACE.foe ? gaze.aim(s.lookYaw) : 0
+      // Focus can outlast a cast. Ease back to idle when it ends, and
+      // never follow a camera bearing once the match loses the target.
+      if (!focused && gaze.offset === 0) return w
+      const target = focused && s.foeDist < DRIVE.foe
+        ? gaze.aim(s.lookYaw) * (1 - ramp(s.foeDist, FADE, DRIVE.foe))
+        : 0
       gaze.offset += (target - gaze.offset) * (1 - Math.exp(-dt / 0.045))
+      if (target === 0 && Math.abs(gaze.offset) < 0.00001) gaze.offset = 0
       w.yaw = clamp(w.yaw + gaze.offset, -LIMIT, LIMIT)
       return w
     }

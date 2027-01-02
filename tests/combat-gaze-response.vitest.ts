@@ -130,3 +130,68 @@ it('respects reduced motion', () => {
   const { clock, s } = fighter()
   for (let i = 0; i < 15; i++) expect(clock.step(1 / 60, s).yaw).toBe(0)
 })
+
+it.each([30, 60, 120])('holds aim across the close-range threshold at %i Hz', hz => {
+  const { clock, s } = fighter()
+  const dt = 1 / hz
+  s.charging = true
+  s.foeDist = 11
+  s.lookYaw = 0.095
+  for (let i = 0; i < hz / 2; i++) clock.step(dt, s)
+  const held = clock.weights.yaw
+  expect(Math.abs(held - s.lookYaw)).toBeLessThan(0.025)
+  for (const distance of [9.01, 9, 8.99, 9.01, 8.99, 12]) {
+    s.foeDist = distance
+    expect(Math.abs(clock.step(dt, s).yaw - held)).toBeLessThan(0.01)
+  }
+  s.lookYaw = -0.5
+  for (let i = 0; i < hz / 30; i++) clock.step(dt, s)
+  expect(clock.weights.yaw).toBeLessThan(-0.05)
+  const frozen = clock.weights.yaw
+  expect(clock.step(0, s).yaw).toBe(frozen)
+})
+
+it('fades the held turn at the edge of sight and ignores the camera after target loss', () => {
+  const { clock, s } = fighter()
+  const idle = new FaceClock(26)
+  const eyes = new Eyes(26, 'fire')
+  const turn = (distance: number) => {
+    s.foeDist = distance
+    for (let i = 0; i < 30; i++) {
+      idle.step(1 / 60, s)
+      eyes.step(idle, 1 / 60, false)
+      clock.step(1 / 60, s)
+    }
+    return clock.weights.yaw - idle.weights.yaw
+  }
+  s.blocking = true
+  s.lookYaw = 0.12
+  expect(turn(12)).toBeCloseTo(0.12, 3)
+  expect(turn(13.5)).toBeCloseTo(0.06, 3)
+  expect(turn(15)).toBeCloseTo(0, 3)
+  s.lookYaw = -0.6
+  expect(turn(Infinity)).toBeCloseTo(0, 3)
+})
+
+it('leaves idle glances alone and releases a ranged cast gradually', () => {
+  const { clock, s } = fighter()
+  s.foeDist = 11
+  const idle = new FaceClock(26)
+  const eyes = new Eyes(26, 'fire')
+  const tick = () => {
+    idle.step(1 / 60, s)
+    eyes.step(idle, 1 / 60, false)
+    return clock.step(1 / 60, s).yaw - idle.weights.yaw
+  }
+  for (let i = 0; i < 30; i++) expect(tick()).toBe(0)
+  s.cast = 'bolt'
+  tick()
+  s.cast = ''
+  for (let i = 0; i < 60; i++) tick()
+  expect(tick()).toBeGreaterThan(0.13)
+  for (let i = 0; i < 60 && clock.mood === 'focus'; i++) tick()
+  expect(clock.mood).toBe('calm')
+  expect(tick()).toBeGreaterThan(0.02)
+  for (let i = 0; i < 30; i++) tick()
+  expect(tick()).toBe(0)
+})
