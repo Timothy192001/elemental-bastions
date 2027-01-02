@@ -4,7 +4,7 @@ import type { FeaturePlugin } from '../types.ts'
 
 const plugin: FeaturePlugin = {
   id: 'pause-charge',
-  label: 'Drop unfinished moves on pause',
+  label: 'Drop pending combat taps and unfinished charges on pause',
   mount(ctx) {
     let live = true
     let match: MoveRunner | null = null
@@ -32,8 +32,13 @@ const plugin: FeaturePlugin = {
     const clear = Input.prototype.clearEdges
     const reset = Input.prototype.clearEdges = function (this: Input) {
       clear.call(this)
-      if (!match || !ctx.paused || !match.input.charges) return
+      if (!match || !ctx.paused) return
       const input = match.input
+      // Punch, Jump and Dodge can still be waiting for the next simulation
+      // step. Drain those presses even on a runner with charging disabled.
+      input.take()
+      if (!input.charges) return
+
       // A late release must never complete a fresh press of the same
       // move on another device. Each phone button stores its own move
       // until it sees a release or cancellation.
