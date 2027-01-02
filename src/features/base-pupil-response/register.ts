@@ -1,5 +1,8 @@
-import { DirectionalLight, MathUtils, MeshStandardMaterial } from 'three'
+import { DirectionalLight, MathUtils, MeshStandardMaterial, type Scene } from 'three'
 import { BaseHero } from '../../bases/hero/index.ts'
+import { CaptainLod } from '../../game/captain.ts'
+import { MODE_ORDER } from '../../game/modes.ts'
+import { swap } from '../arena-combat-balance/listen.ts'
 import { Surfaces } from '../astra-face-realism/materials.ts'
 import { iris } from '../astra-face-realism/shaders.ts'
 import type { FeaturePlugin } from '../types.ts'
@@ -42,15 +45,19 @@ class Pupil {
   }
 }
 
-function fit(hero: BaseHero, surfaces: Surfaces) {
-  const sun = hero.root.parent?.getObjectByName('city-sun')
-  if (!(sun instanceof DirectionalLight)) return null
-  const eyes = hero.captain.lod.parts().find(({ mesh }) =>
+function fit(lod: CaptainLod, surfaces: Surfaces, radius: Pupil, scene?: Scene) {
+  const eyes = lod.parts().find(({ mesh }) =>
     mesh.material instanceof MeshStandardMaterial && mesh.material.userData.heroEyes)
-  const mat = eyes?.mesh.material
+  if (!eyes) return null
+  if (scene) {
+    // Wardrobe previews and the city have their own lighting.
+    let parent = eyes.mesh.parent
+    while (parent && parent !== scene) parent = parent.parent
+    if (!parent) return null
+  }
+  const mat = eyes.mesh.material
   if (!(mat instanceof MeshStandardMaterial) || !mat.map) return null
 
-  const radius = new Pupil(sun)
   surfaces.patch(mat, 'pupil', shader => {
     if (!shader.fragmentShader.includes(iris)) return
     shader.uniforms.uPupilRadius = radius
@@ -59,30 +66,51 @@ function fit(hero: BaseHero, surfaces: Surfaces) {
   return radius
 }
 
+const fields = new WeakMap<Scene, Pupil>()
+
 const plugin: FeaturePlugin = {
   id: 'base-pupil-response',
   label: 'Hero pupils adapt to daylight',
+  modes: MODE_ORDER,
   mount(ctx) {
     const surfaces = new Surfaces()
     const eyes = new WeakMap<BaseHero, ReturnType<typeof fit>>()
     const proto = BaseHero.prototype
     const update = proto.update
     let active = true
+    // All fighters see the same sky. Fit the eyes at the first detail
+    // selection, including the pooled captains in shader warm-up.
+    const sun = ctx.scene.children.find(o => o instanceof DirectionalLight)
+    const field = sun && new Pupil(sun)
+    if (field) fields.set(ctx.scene, field)
+    const seen = new WeakSet<CaptainLod>()
+    const restore = swap(CaptainLod.prototype, 'set', set => function (this: CaptainLod, level) {
+      set.call(this, level)
+      if (!active || !field || seen.has(this)) return
+      seen.add(this)
+      fit(this, surfaces, field, ctx.scene)
+    })
     const step = proto.update = function (this: BaseHero, dt, level = 0) {
       update.call(this, dt, level)
       if (!active || !(dt > 0) || level > 1 || ctx.mode !== 'city' || !this.root.parent) return
       let pair = eyes.get(this)
       if (pair === undefined) {
-        pair = fit(this, surfaces)
+        const light = this.root.parent.getObjectByName('city-sun')
+        pair = light instanceof DirectionalLight ? fit(this.captain.lod, surfaces, new Pupil(light)) : null
         eyes.set(this, pair)
       }
       pair?.step(dt)
     }
     return () => {
       active = false
+      restore()
+      fields.delete(ctx.scene)
       if (proto.update === step) proto.update = update
       surfaces.dispose()
     }
+  },
+  update(ctx, dt) {
+    if (!ctx.paused && dt > 0) fields.get(ctx.scene)?.step(dt)
   },
 }
 
