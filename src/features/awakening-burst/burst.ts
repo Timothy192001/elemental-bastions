@@ -16,7 +16,7 @@ const sole = new Float32Array(4)
 const T = 0, STAND = 1, LEFT = 2, W = 3, SNAP = 4
 
 /** Turns a limb's bone so that its child lies in the direction (x, y, z), by `w` of the way. */
-function point(p: Pose, rest: RigRest, bone: number, child: number, x: number, y: number, z: number, w: number): void {
+export function point(p: Pose, rest: RigRest, bone: number, child: number, x: number, y: number, z: number, w: number): void {
   const { pos } = placeJoints(now, p, rest, FINGER_START)
   const ax = pos[child * 3] - pos[bone * 3]
   const ay = pos[child * 3 + 1] - pos[bone * 3 + 1]
