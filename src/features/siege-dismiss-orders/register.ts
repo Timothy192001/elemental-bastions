@@ -2,12 +2,22 @@ import type { FeaturePlugin } from '../types.ts'
 
 const plugin: FeaturePlugin = {
   id: 'siege-dismiss-orders',
-  label: 'Cancel unfinished Siege orders when the drawer closes',
+  label: 'Cancel unfinished Siege orders when the drawer closes or changes page',
   mount(ctx) {
     // The drawer captures one pointer, but individual tiles can track
     // other fingers too. Hiding a captured button doesn't cancel its tap.
     const held = new Map<number, HTMLButtonElement>()
-    const watch = new MutationObserver(cancelAll)
+    const watch = new MutationObserver(changes => {
+      for (const change of changes) {
+        if (change.attributeName === 'hidden') return cancelAll()
+        // More and Squad lanes hide tiles with CSS. Check each old value
+        // so switching away and back in one turn still retires the press.
+        const before = change.oldValue?.split(/\s+/) ?? []
+        const now = (change.target as HTMLElement).classList
+        if (before.includes('ebho-2') !== now.contains('ebho-2') ||
+            before.includes('eblo-page') !== now.contains('eblo-page')) return cancelAll()
+      }
+    })
 
     function cancelAll(): void {
       watch.disconnect()
@@ -21,11 +31,15 @@ const plugin: FeaturePlugin = {
     function down(e: PointerEvent): void {
       if (ctx.mode !== 'siege' || e.button !== 0 || !(e.target instanceof Element)) return
       const button = e.target.closest('button')
-      const drawer = button?.closest<HTMLElement>('.ebod-siege .ebod-drawer')
-      if (!button || !drawer || drawer.hidden) return
+      const drawer = button?.closest<HTMLElement>('.ebod-drawer')
+      const root = drawer?.closest('.ebod-siege')
+      if (!button || !drawer || !root || drawer.hidden) return
       // Observe only while pressed. Even closing and reopening before
       // release must retire the old press.
-      if (!held.size) watch.observe(drawer, { attributeFilter: ['hidden'] })
+      if (!held.size) {
+        watch.observe(drawer, { attributeFilter: ['hidden'] })
+        watch.observe(root, { attributeFilter: ['class'], attributeOldValue: true })
+      }
       held.set(e.pointerId, button)
     }
 
