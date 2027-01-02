@@ -443,7 +443,8 @@ export function turretMaterial(): THREE.MeshStandardMaterial {
           vec3 r1 = cross(dy, normal), r2 = cross(normal, dx);
           float det = dot(dx, r1);
           vec3 g = sign(det) * (hx * r1 + hy * r2) * 0.012;
-          normal = normalize(abs(det) * normal - g);
+          // (a sliver seen edge-on has neither: no length, no number, and the bloom makes the whole picture black of it)
+          normal = normalize(abs(det) * normal - g + normal * 1e-9);
         }`)
       .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
         totalEmissiveRadiance += vColor * vStuff.w * max(vHeat, 0.0) * (0.12 + 3.2 * tuH * tuH * tuH) * 1.7;`)
