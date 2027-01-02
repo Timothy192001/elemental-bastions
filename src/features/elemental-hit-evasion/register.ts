@@ -1,10 +1,14 @@
 import { gettingUpSafely } from '../../combat/hit-reactions/machine.ts'
-import { KitRunner, type KitHitOpts, type KitUnit } from '../../game/kit-run.ts'
+import { AwakenRunner } from '../../game/awaken-run.ts'
+import { KitRunner, type KitHitOpts, type KitHost, type KitUnit } from '../../game/kit-run.ts'
 import { isInvulnerable, type MoveState } from '../../game/move.ts'
+import { StormRunner } from '../../game/storm-run.ts'
+import { follow, swap } from '../arena-combat-balance/listen.ts'
 import { MoveRunner } from '../charged-techniques/seam.ts'
 import type { FeaturePlugin } from '../types.ts'
 
 type Fighter = KitUnit & { mv: MoveState; role: string; guard: number; downT: number }
+type Hit = KitHost['hit']
 
 function fighter(unit: KitUnit): unit is Fighter {
   return 'dodgeT' in unit.mv && 'guard' in unit && 'downT' in unit
@@ -28,8 +32,7 @@ const plugin: FeaturePlugin = {
     }
     Object.defineProperty(moves, 'untouched', { ...own, get: check })
 
-    const hit = KitRunner.prototype['hit']
-    const contact: typeof hit = function (this: KitRunner, target, caster, damage, opts) {
+    const protect = (hit: Hit): Hit => function (this: KitRunner | KitHost, target, caster, damage, opts) {
       if (!live) return hit.call(this, target, caster, damage, opts)
       const previous = pending
       pending = undefined
@@ -51,9 +54,23 @@ const plugin: FeaturePlugin = {
         pending = previous
       }
     }
-    KitRunner.prototype['hit'] = contact
+    const hit = KitRunner.prototype['hit']
+    const contact = KitRunner.prototype['hit'] = protect(hit)
+
+    // Storm and Awakening bypass the kit runner and hit through their
+    // own hosts. Match setup clears both runners, including on rematch.
+    const hosts = new Map<KitHost, () => void>()
+    function attach(host: KitHost): void {
+      if (live && !hosts.has(host)) hosts.set(host, swap(host, 'hit', protect))
+    }
+    const storm = follow(StormRunner.prototype, 'clear', runner => attach(runner['host']))
+    const awakening = follow(AwakenRunner.prototype, 'clear', runner => attach(runner['host']))
     return () => {
       live = false
+      awakening()
+      storm()
+      for (const restore of hosts.values()) restore()
+      hosts.clear()
       if (KitRunner.prototype['hit'] === contact) KitRunner.prototype['hit'] = hit
       if (Object.getOwnPropertyDescriptor(moves, 'untouched')?.get === check) Object.defineProperty(moves, 'untouched', own)
     }
