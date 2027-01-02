@@ -1,6 +1,6 @@
 import type { CaptainState } from '../../game/captain.ts'
 import { COMBOS, type ComboState } from '../../game/combo.ts'
-import { KIT, jabRadius } from '../../game/kit.ts'
+import { KIT, jabRadius, wallDeep, wallHalf } from '../../game/kit.ts'
 import { KitRunner, type KitUnit } from '../../game/kit-run.ts'
 import { DRIVE } from '../../game/motion-drive.ts'
 import { clamp, ramp } from '../../game/motion-math.ts'
@@ -31,17 +31,25 @@ function windup(me: Fighter, foe: Fighter, s: CaptainState, rise: number): numbe
 
 type Duelist = Fighter & { drawYaw?: number; mv: MoveState }
 
+function hasProjectile(kit: KitRunner): boolean {
+  return !!kit['jabs']?.length || !!kit['walls']?.some(launched)
+}
+
+function launched(wall: KitRunner['walls'][number]): boolean {
+  return !!wall.go && !!wall.obj?.visible
+}
+
 // Predict first contact over the same short window as a melee wind-up.
 // Work in the receiver's frame so a sidestep can clear the shot. The kit
 // keeps shot lift and fighter height relative to the ground.
 function incoming(kit: KitRunner, me: Duelist, foe: Fighter): number {
   const shots = kit['jabs']
-  if (!shots?.length) return 0
+  if (!hasProjectile(kit)) return 0
   const mv = me.mv
   const yaw = me.drawYaw ?? me.yaw
   const fx = Math.sin(yaw), fz = Math.cos(yaw)
   let threat = 0
-  for (let i = 0; i < shots.length; i++) {
+  for (let i = 0; i < (shots?.length ?? 0); i++) {
     const j = shots[i]
     if (j.c !== foe) continue
     const r = jabRadius(j.el, j.power)
@@ -67,6 +75,39 @@ function incoming(kit: KitRunner, me: Duelist, foe: Fighter): number {
     const seen = ramp(ahead / Math.sqrt(d2), 0.1, 0.65)
     threat = Math.max(threat, seen * (1 - ramp(time, 0.04, 0.16)))
   }
+  return Math.max(threat, incomingWall(kit, me, foe, fx, fz))
+}
+
+// Project into the launched wall's frame. Match wallTouches, including
+// the wider duel dimensions and the receiver's radius. A fighter can step
+// clear of an end or run into it after the front edge arrives.
+function incomingWall(kit: KitRunner, me: Duelist, foe: Fighter, fx: number, fz: number): number {
+  const walls = kit['walls'], mv = me.mv
+  if (!walls?.length || mv.y > 2) return 0
+  let threat = 0
+  for (let i = 0; i < walls.length; i++) {
+    const w = walls[i], go = w.go
+    if (!go || w.c !== foe || !w.obj?.visible || w.touched.has(me.id)) continue
+    const seen = ramp(-fx * go.dx - fz * go.dz, 0.1, 0.65)
+    if (!seen) continue
+    const x = me.x - go.x, z = me.z - go.z
+    const ahead = x * go.dx + z * go.dz
+    const closing = KIT.launch.speed - (mv.vx * go.dx + mv.vz * go.dz)
+    if (ahead <= 0 || closing <= 0) continue
+    const depth = wallDeep() + me.radius
+    let time = Math.max(0, (ahead - depth) / closing)
+    const side = x * go.dz - z * go.dx
+    const drift = mv.vx * go.dz - mv.vz * go.dx
+    const atFront = side + drift * time
+    const outside = Math.abs(atFront) - wallHalf() - me.radius
+    if (outside > 0) {
+      if (atFront * drift >= 0) continue
+      time += outside / Math.abs(drift)
+      if (time * closing > ahead + depth) continue
+    }
+    if (time >= 0.16 || go.went + KIT.launch.speed * time > KIT.launch.range) continue
+    threat = Math.max(threat, seen * (1 - ramp(time, 0.04, 0.16)))
+  }
   return threat
 }
 
@@ -75,7 +116,7 @@ function incoming(kit: KitRunner, me: Duelist, foe: Fighter): number {
 function observe(kit: KitRunner, look: Look, s: CaptainState): number {
   look.shot = look.threat = 0
   const nearby = s.foeDist < FACE.foe
-  if (!nearby && !kit['jabs']?.length) return 0
+  if (!nearby && !hasProjectile(kit)) return 0
   const pair = kit['host'].units() as readonly Duelist[]
   if (pair.length !== 2) return 0
   const a = pair[0], b = pair[1]
@@ -135,7 +176,7 @@ const plugin: FeaturePlugin = {
       // closing the lids. Reuse this frame's prediction for the brace below.
       const ready = s.grounded && !s.blocking && s.comboStep < 0 && !s.charging && !s.cast
       let target: number | undefined
-      if (ready && this['blinkT'] < 0 && this['nextBlink'] <= dt && kit['jabs']?.length
+      if (ready && this['blinkT'] < 0 && this['nextBlink'] <= dt && hasProjectile(kit)
         && !ctx.paused && s.alive && !s.stunned && !s.staggered && s.downT < 0 && !cue?.won) {
         target = observe(kit, look, s)
         // One positive remainder survives this step. A fresh hit can still
@@ -143,7 +184,7 @@ const plugin: FeaturePlugin = {
         if (look.shot > 0) this['nextBlink'] = dt + Number.EPSILON
       }
       const w = step.call(this, dt, state, cue)
-      const watchingShot = this.mood === 'calm' && (look.brace >= 0.001 || kit['jabs']?.length)
+      const watchingShot = this.mood === 'calm' && (look.brace >= 0.001 || hasProjectile(kit))
       if (this.mood !== 'focus' && !watchingShot) {
         look.pitch = look.brace = 0
         return w
