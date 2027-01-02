@@ -114,3 +114,88 @@ it('does not read the horizontal gap between thumbs as a target flick', () => {
   expect(input.tapAt).toBeNull()
   expect(input.takeLook()).toEqual({ dx: 0, dy: 0, wheel: 0 })
 })
+
+it('drops a pending drag and both thumbs even if pause closes before the next frame', () => {
+  const { input, send, a, b, ctx } = phone()
+  send('touchstart', [b], [a, b])
+  a.clientX += 42
+  a.clientY += 12
+  send('touchmove', [a], [a, b])
+  expect(input.lookDx).toBeGreaterThan(0)
+  input.wheel = 2
+  ctx.paused = true
+  input.clearEdges()
+  ctx.paused = false
+  expect(input.lookTouching).toBe(false)
+  expect(input.takeLook()).toEqual({ dx: 0, dy: 0, wheel: 2 })
+  a.clientX += 60
+  send('touchmove', [a], [a, b])
+  send('touchend', [a], [b])
+  b.clientX -= 80
+  send('touchmove', [b], [b])
+  send('touchend', [b], [])
+  expect(input.takeLook()).toEqual({ dx: 0, dy: 0, wheel: 0 })
+  expect(input.tapAt).toBeNull()
+  expect(input.switchDir).toBe(0)
+})
+
+it.each([0, 95])('does not target on a late release after %i px of travel', dx => {
+  vi.spyOn(performance, 'now').mockReturnValue(100)
+  const { input, send, a, ctx } = phone()
+  ctx.paused = true
+  input.clearEdges()
+  ctx.paused = false
+  a.clientX += dx
+  send('touchend', [a], [])
+  expect(input.tapAt).toBeNull()
+  expect(input.switchDir).toBe(0)
+  send('touchstart', [a], [a])
+  send('touchend', [a], [])
+  expect(input.tapAt).toEqual({ x: a.clientX, y: a.clientY })
+})
+
+it('hands a new drag only to fingers that joined it since resuming', () => {
+  const { input, send, a, b, ctx } = phone()
+  ctx.paused = true
+  input.clearEdges()
+  const c = { ...a, identifier: 4 }
+  send('touchstart', [c], [a, c])
+  expect(input.lookTouching).toBe(false)
+  ctx.paused = false
+  send('touchstart', [b], [a, c, b])
+  const d = { ...b, identifier: 5 }
+  send('touchstart', [d], [a, c, b, d])
+  input.clearEdges()
+  send('touchend', [b], [a, c, d])
+  d.clientX -= 30
+  send('touchmove', [d], [a, c, d])
+  expect(input.takeLook().dx).toBeLessThan(0)
+  send('touchend', [d], [a, c])
+  expect(input.lookTouching).toBe(false)
+  expect(input.tapAt).toBeNull()
+  expect(input.switchDir).toBe(0)
+})
+
+it('keeps a live drag through ordinary samples and restores the input hooks on cleanup', () => {
+  const { input, send, a, ctx } = phone()
+  input.clearEdges()
+  a.clientY += 30
+  send('touchmove', [a], [a])
+  expect(input.takeLook().dy).toBeGreaterThan(0)
+  stop()
+  ctx.paused = true
+  input.clearEdges()
+  expect(input.lookTouching).toBe(true)
+})
+
+it('also releases a camera touch carried over from the intro', () => {
+  const { input, send, a, b, ctx } = phone()
+  send('touchcancel', [a], [])
+  ctx.phase = 'intro'
+  send('touchstart', [b], [b])
+  expect(input.lookTouching).toBe(true)
+  ctx.phase = 'play'
+  ctx.paused = true
+  input.clearEdges()
+  expect(input.lookTouching).toBe(false)
+})

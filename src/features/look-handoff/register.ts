@@ -10,14 +10,22 @@ const plugin: FeaturePlugin = {
     const pad = document.getElementById('lookpad')
     if (!pad) return
 
-    // Input checks ownership at the start of a stick or camera touch.
-    // Remember the input reading this pad without changing its choice.
+    // A touch can outlive the pause menu. Only fingers that started
+    // during this drag may take it over, even on the same pad.
+    let live = true
     let camera: Input | null = null
+    const active = new Set<number>()
     const held = Input.prototype['held']
     const observe = function (this: Input, e: TouchEvent, id: number | null, first: Touch): boolean {
       const busy = held.call(this, e, id, first)
-      if (e.currentTarget === pad && !busy) {
-        camera = ctx.phase === 'play' && !ctx.paused ? this : null
+      if (!live || e.currentTarget !== pad) return busy
+      if (ctx.paused) return true
+      if (!busy) {
+        active.clear()
+        camera = ctx.phase === 'play' ? this : null
+      }
+      if (camera === this) {
+        for (const finger of e.changedTouches) active.add(finger.identifier)
       }
       return busy
     }
@@ -27,30 +35,50 @@ const plugin: FeaturePlugin = {
     // on the same pad can take over, never the stick or a combat button.
     const lift = (e: TouchEvent) => {
       if (!camera) return
+      let released = false
       for (const finger of e.changedTouches) {
-        if (finger.identifier !== camera['lookId']) continue
-        const next = e.targetTouches[0]
-        if (e.type !== 'touchend' || !next || ctx.paused || ctx.phase !== 'play') {
-          camera = null
+        active.delete(finger.identifier)
+        if (finger.identifier === camera['lookId']) released = true
+      }
+      if (!released) return
+      if (e.type === 'touchend' && !ctx.paused && ctx.phase === 'play') {
+        for (const next of e.targetTouches) {
+          if (!active.has(next.identifier)) continue
+          // Restart the speed curve without counting the gap as a flick.
+          camera['lookId'] = next.identifier
+          camera['lastLook'].x = next.clientX
+          camera['lastLook'].y = next.clientY
+          camera['lookMoveAt'] = performance.now()
+          camera['lookStart'].t = -Infinity
           return
         }
-
-        // The gap between fingers is not camera motion. Start the normal
-        // speed curve here, keeping any unsampled movement from the first.
-        camera['lookId'] = next.identifier
-        camera['lastLook'].x = next.clientX
-        camera['lastLook'].y = next.clientY
-        camera['lookMoveAt'] = performance.now()
-        // A continuous drag is past both the tap and target-flick windows.
-        camera['lookStart'].t = -Infinity
-        return
       }
+      camera = null
+      active.clear()
     }
     pad.addEventListener('touchend', lift, true)
     pad.addEventListener('touchcancel', lift, true)
+
+    // Pause clears edges synchronously, even between two rendered frames.
+    // Discard the pending drag without turning a late lift into a lock tap.
+    const clear = Input.prototype.clearEdges
+    const reset = Input.prototype.clearEdges = function (this: Input) {
+      clear.call(this)
+      if (!live || !this.lookTouching || !ctx.paused) return
+      if (this === camera) {
+        camera = null
+        active.clear()
+      }
+      this['lookId'] = null
+      this.lookDx = this.lookDy = 0
+    }
+
     return () => {
+      live = false
+      active.clear()
       pad.removeEventListener('touchend', lift, true)
       pad.removeEventListener('touchcancel', lift, true)
+      if (Input.prototype.clearEdges === reset) Input.prototype.clearEdges = clear
       if (Input.prototype['held'] === observe) Input.prototype['held'] = held
       camera = null
     }
