@@ -7,14 +7,16 @@ import type { FeaturePlugin } from '../types.ts'
 // request. On the same road that shield is already behind the companies
 // ahead. Restarting would subtract their depth a second time.
 function column(orders: Orders) {
-  const layouts = new WeakMap<CommandRequest, Party>()
+  // An army order shares one request, but each squad can have a
+  // different marching start. Keep at most one layout per party slot.
+  const layouts: { current: CommandRequest, party: Party }[] = []
   const saved = orders.parties.slice()
   let refreshed = false
   let place: Army['place']
   let step: Orders['step']
 
   // The guide refreshes the parties once before laying out the first
-  // file. Keep the new Charge action and speed, but let its progress
+  // file. Keep the new action and speed, but let its progress
   // check see the original request. Never change the commander's orders.
   function refresh(): void {
     step.call(orders)
@@ -23,8 +25,8 @@ function column(orders: Orders) {
     for (let j = 0; j < list.length; j++) {
       const p = list[j]
       saved[j] = p
-      const layout = p.request && layouts.get(p.request)
-      if (layout && layout.id === p.id) list[j] = layout
+      const layout = layouts[j]
+      if (layout && layout.current === p.request && layout.party.id === p.id) list[j] = layout.party
     }
   }
 
@@ -51,7 +53,7 @@ function column(orders: Orders) {
       let active = false
       for (let j = 0; j < orders.parties.length; j++) {
         const request = orders.parties[j].request
-        if (request && layouts.has(request)) {
+        if (request && layouts[j]?.current === request) {
           active = true
           break
         }
@@ -71,24 +73,33 @@ function column(orders: Orders) {
 
 const plugin: FeaturePlugin = {
   id: 'siege-charge-continuity',
-  label: 'Keep ranks advancing when a squad charges on its road',
+  label: 'Keep ranks advancing on repeated lane orders and charges',
   modes: ['siege'],
   mount() {
     let live = true
     const columns = new WeakMap<Army['match'], ReturnType<typeof column>>()
     const give = Orders.prototype.give
     const issue = Orders.prototype.give = function (this: Orders, action, id) {
-      if (!live || action !== 'charge' || !id) return give.call(this, action, id)
-      const p = this.find(id)
-      const previous = p?.request
-      const lane = p?.lane
-      const assigned = previous && this.match['told'].get(id) === previous
+      if (!live || action === 'hold' || action === 'rally' || (action === 'charge' && !id)) {
+        return give.call(this, action, id)
+      }
+      // give mutates parties in place. Only carry over a live road order
+      // repeated by the player, or a detached Charge on that same road.
+      const before = this.parties.map(p => {
+        if (!p.lane || !p.request || (id && p.id !== id)) return null
+        if (action !== 'charge' && p.action !== action) return null
+        return this.match['told'].get(p.id) === p.request ? { ...p } : null
+      })
       const why = give.call(this, action, id)
-      if (why === null && assigned && lane && p?.lane === lane && p.request) {
+      if (why !== null) return why
+      for (let j = 0; j < before.length; j++) {
+        const old = before[j], p = this.parties[j]
+        if (!old || p.id !== old.id || p.lane !== old.lane || !p.request || p.request === old.request) continue
         let c = columns.get(this.match)
         if (!c) columns.set(this.match, c = column(this))
-        const key = c.layouts.get(previous)?.request ?? previous
-        c.layouts.set(p.request, { ...p, request: key })
+        const prior = c.layouts[j]
+        const request = prior && prior.current === old.request ? prior.party.request : old.request
+        c.layouts[j] = { current: p.request, party: { ...p, request } }
       }
       return why
     }
