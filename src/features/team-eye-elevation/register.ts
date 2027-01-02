@@ -12,6 +12,8 @@ import type { FeaturePlugin } from '../types.ts'
 type Fighter = KitUnit & { drawYaw: number; hipYaw: number; figure?: { anim?: { root: HeroFace['root'] } } }
 type Look = { root: HeroFace['root']; wearer?: Fighter; pitch: number }
 
+const fields = new Set(['siege', 'conquest', 'stand', 'assault', 'depth'])
+
 function elevation(host: KitHost, roster: readonly Fighter[], me: Fighter, s: CaptainState): number {
   if (!(s.foeDist < FACE.foe && Math.abs(s.lookYaw) < DRIVE.behind[1])) return 0
   // The distance in the pose belongs to the nearest foe, but the head
@@ -22,10 +24,14 @@ function elevation(host: KitHost, roster: readonly Fighter[], me: Fighter, s: Ca
   let target: Fighter | undefined, distance = 0
   for (let i = 0; i < roster.length; i++) {
     const other = roster[i]
-    if (!other.alive || other === me || !host.foe(other.faction, me.faction)) continue
+    // Fortress appends the horde after the fighters. Neither lock-on nor
+    // the head's nearest-foe search can select one of those stand-ins.
+    if ('hordeI' in other) break
+    if (!other.alive || other === me) continue
     const dx = other.x - me.x, dz = other.z - me.z
     const along = dx * x + dz * z
     if (!(along > 0) || Math.abs(dx * z - dz * x) > 0.0001) continue
+    if (!host.foe(other.faction, me.faction)) continue
     // Two opponents on the same ray are ambiguous. Ease back to level.
     if (target) return 0
     target = other
@@ -39,7 +45,7 @@ function elevation(host: KitHost, roster: readonly Fighter[], me: Fighter, s: Ca
 
 const plugin: FeaturePlugin = {
   id: 'team-eye-elevation',
-  label: 'Follow an opponent’s height in team duels',
+  label: 'Follow an opponent’s height in team duels and open battles',
   mount(ctx) {
     let live = true, quiet = getSettings().reduceMotion
     let host: KitHost | undefined
@@ -60,19 +66,24 @@ const plugin: FeaturePlugin = {
       const look = looks.get(this)
       if (!look) return w
       const s = state as CaptainState
-      if (quiet || ctx.mode !== 'duel' || ctx.phase !== 'play' || ctx.paused || this.mood !== 'focus'
+      const duel = ctx.mode === 'duel'
+      if (quiet || (!duel && !fields.has(ctx.mode)) || ctx.phase !== 'play' || ctx.paused || this.mood !== 'focus'
         || s.calm || s.dodging || s.flying) {
         look.pitch = 0
         return w
       }
 
-      // Leave the two-fighter case to duel-eye-elevation. A captain can
-      // change hands, and the pose input is shared by successive fighters.
+      // Avoid scanning a whole army when no one is close. Keep easing
+      // back to level if the target has just moved out of range.
+      if (!(s.foeDist < FACE.foe) && Math.abs(look.pitch) < 0.0001) return w
+      // Only a two-fighter duel has a separate gaze layer. An open
+      // battle can also be down to its last pair of fighters.
       const roster = host.units() as readonly Fighter[]
       let me: Fighter | undefined
-      if (roster.length > 2) {
+      if (!duel || roster.length > 2) {
         for (let i = 0; i < roster.length; i++) {
           const f = roster[i]
+          if ('hordeI' in f) break
           if (f.alive && f.figure?.anim?.root === look.root) {
             me = f
             break
