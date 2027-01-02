@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs'
 import { Matrix4, Vector3, type SkinnedMesh } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { WALKER, fillLocomotion, makeWalkerState, noInput, stepWalker } from '../src/bases/walker/walker.ts'
 import { keepParts, markParts } from '../src/game/body-parts.ts'
 import { makeCaptainState } from '../src/game/captain.ts'
 import { sculptHero } from '../src/game/hero-face.ts'
+import { headLead } from '../src/game/life-motion.ts'
 import { MotionBody } from '../src/game/motion-body.ts'
 import { MotionDrive } from '../src/game/motion-drive.ts'
 import { fighter as library } from '../src/features/hero-locomotion-polish/testing.ts'
@@ -16,17 +18,20 @@ import { FaceClock } from '../src/features/hero-facial-expressions/mood.ts'
 import type { FeatureContext } from '../src/features/types.ts'
 
 const dt = 1 / 60
-const ctx = { phase: 'play', mode: 'duel' } as FeatureContext
+const ctx = { phase: 'play', mode: 'duel', paused: false }
 const up = new Vector3(0, 1, 0)
 const faces: HeroFace[] = []
 const find = HeroFace.find, step = FaceClock.prototype.step
 let stop: () => void, undo: () => void
 
 beforeEach(() => {
+  ctx.mode = 'duel'
+  ctx.phase = 'play'
+  ctx.paused = false
   vi.stubGlobal('self', globalThis)
   vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1, close() {} }))
-  undo = realism.mount!(ctx) as () => void
-  stop = tracking.mount!(ctx) as () => void
+  undo = realism.mount!(ctx as FeatureContext) as () => void
+  stop = tracking.mount!(ctx as FeatureContext) as () => void
 })
 
 afterEach(() => {
@@ -113,19 +118,123 @@ it('respects reduced motion and ignores a camera bearing without a nearby oppone
   stop()
   undo()
   vi.spyOn(settings, 'getSettings').mockReturnValue({ ...settings.getSettings(), reduceMotion: true })
-  undo = realism.mount!(ctx) as () => void
-  stop = tracking.mount!(ctx) as () => void
+  undo = realism.mount!(ctx as FeatureContext) as () => void
+  stop = tracking.mount!(ctx as FeatureContext) as () => void
   const b = (await fighter('stone')).face
   s.foeDist = 2
   for (let i = 0; i < 30; i++) b.update(dt, s)
   expect(b.clock.weights.yaw).toBe(0)
+  ctx.mode = 'city'
+  const sprint = Object.assign(makeCaptainState(), { calm: true, speed: 7, turnRate: -2 })
+  for (let i = 0; i < 15; i++) b.update(dt, sprint)
+  expect(b.clock.weights.yaw).toBe(0)
 })
 
-it('keeps the moving skeleton and live face together under 6,000 bytes per tick', async () => {
+it.each([24, 60, 120])('looks into a Base sprint turn at %i Hz, giving the head its share', async hz => {
+  ctx.mode = 'city'
+  ctx.phase = 'menu'
+  const { face, pivot, eyes } = await fighter('fire')
+  const s = Object.assign(makeCaptainState(), { calm: true, speed: 7, turnRate: -1 })
+  const run = () => {
+    for (let i = 0; i < hz / 4; i++) face.update(1 / hz, s)
+    return face.clock.weights.yaw
+  }
+  expect(run()).toBeGreaterThan(0.13)
+  const eye = eyes.geometry.attributes.position
+  let tip = 0
+  for (let i = 1; i < eye.count; i++) if (eye.getZ(i) > eye.getZ(tip)) tip = i
+  const x = eye.getX(tip)
+  pivot.quaternion.setFromAxisAngle(up, headLead(1, s.speed))
+  expect(Math.abs(run())).toBeLessThan(0.025)
+  expect(x - eye.getX(tip)).toBeGreaterThan(0.0007)
+  pivot.quaternion.identity()
+  s.turnRate = 8
+  const right = run()
+  expect(right).toBeLessThan(-0.14)
+  expect(right).toBeGreaterThanOrEqual(-0.17)
+  s.turnRate = -8
+  face.update(0, s)
+  expect(face.clock.weights.yaw).toBe(right)
+  s.turnRate = 0
+  expect(Math.abs(run())).toBeLessThan(0.025)
+})
+
+it('leaves the walk, actions and blinks alone, and clears the lead on leaving Base', async () => {
+  ctx.mode = 'city'
+  const a = (await fighter('water')).face
+  const b = (await fighter('water')).face
+  const s = Object.assign(makeCaptainState(), { calm: true, speed: WALKER.speed, turnRate: 2 })
+  const control = Object.assign(makeCaptainState(), { calm: true })
+  for (let i = 0; i < 90; i++) {
+    a.update(dt, s)
+    b.update(dt, control)
+    expect(a.clock.weights).toEqual(b.clock.weights)
+  }
+  s.speed = 7
+  let shut = false
+  for (let i = 0; i < 300; i++) {
+    a.update(dt, s)
+    b.update(dt, control)
+    const { lid, lower } = a.clock.weights
+    expect(lid).toBe(b.clock.weights.lid)
+    expect(lower).toBe(b.clock.weights.lower)
+    if (lid === 1) shut = true
+  }
+  expect(shut).toBe(true)
+  expect(a.clock.weights.yaw).toBeLessThan(-0.14)
+  ctx.mode = 'duel'
+  a.update(dt, s)
+  b.update(dt, control)
+  expect(a.clock.weights.yaw).toBe(b.clock.weights.yaw)
+  ctx.mode = 'city'
+  ctx.paused = true
+  a.update(dt, s)
+  b.update(dt, control)
+  expect(a.clock.weights.yaw).toBe(b.clock.weights.yaw)
+  ctx.paused = false
+  for (const state of [{ grounded: false }, { dodging: true }, { blocking: true }, { comboStep: 0 }]) {
+    const both = { ...s, ...state }
+    a.update(dt, both)
+    b.update(dt, { ...both, speed: 0 })
+    expect(a.clock.weights.yaw).toBe(b.clock.weights.yaw)
+  }
+})
+
+it('follows the actual turn sign through both directions of a running curve', async () => {
+  ctx.mode = 'city'
+  const { face } = await fighter('air')
+  const lib = library('air')
+  const drive = new MotionDrive(new MotionBody(face.root, lib.rest, lib))
+  const walk = makeWalkerState(0, 0)
+  const input = Object.assign(noInput(), { moveY: 1, sprint: true })
+  const s = Object.assign(makeCaptainState(), { calm: true })
+  const matrix = new Matrix4()
+  let camera = 0
+  for (const turn of [0, 1, -1]) {
+    let yaw = 0
+    for (let i = 0; i < 90; i++) {
+      camera += turn * dt
+      stepWalker(walk, input, camera, [], dt)
+      fillLocomotion(walk, camera, 0, s)
+      matrix.makeRotationY(walk.yaw).setPosition(walk.x, 0, walk.z)
+      drive.follow(matrix.elements, dt)
+      drive.update(dt, s)
+      face.update(dt, s)
+      if (i >= 30) yaw += face.clock.weights.yaw / 60
+    }
+    expect(walk.speed).toBeGreaterThan(6.8)
+    if (turn) expect(turn * yaw).toBeGreaterThan(0.04)
+  }
+})
+
+it.each(['duel', 'city'])('keeps the moving skeleton and live face under 6,000 bytes per tick in %s', async mode => {
+  ctx.mode = mode
   const { face } = await fighter('fire')
   const lib = library('fire')
   const drive = new MotionDrive(new MotionBody(face.root, lib.rest, lib))
-  const s = Object.assign(makeCaptainState(), { foeDist: 4, speed: 5 })
+  const s = Object.assign(makeCaptainState(), mode === 'city'
+    ? { calm: true, speed: 7, turnRate: 1 }
+    : { foeDist: 4, speed: 5 })
   const matrix = new Matrix4().elements
   const run = () => {
     for (let i = 0; i < 240; i++) {
@@ -146,6 +255,6 @@ it('keeps the moving skeleton and live face together under 6,000 bytes per tick'
   }
   expect(samples).toHaveLength(11)
   const median = samples.sort((a, b) => a - b)[5]
-  console.info('Motion, skeleton and gaze', Math.round(median), 'bytes/tick')
+  console.info('Motion, skeleton and gaze', mode, Math.round(median), 'bytes/tick')
   expect(median).toBeLessThan(6000)
 }, 60_000)

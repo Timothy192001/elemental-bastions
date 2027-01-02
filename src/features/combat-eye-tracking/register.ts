@@ -2,8 +2,9 @@
 // animated head has yet to turn, without steering the fighter or camera.
 import { Vector3, type Bone, type Object3D, type SkinnedMesh } from 'three'
 import type { CaptainState } from '../../game/captain.ts'
+import { headLead } from '../../game/life-motion.ts'
 import { DRIVE } from '../../game/motion-drive.ts'
-import { clamp, clamp01, wrap } from '../../game/motion-math.ts'
+import { clamp, clamp01, ramp, wrap } from '../../game/motion-math.ts'
 import { getSettings, onSettingsChange } from '../../game/settings.ts'
 import { HeroFace } from '../hero-facial-expressions/hero-face.ts'
 import { FACE, FaceClock } from '../hero-facial-expressions/mood.ts'
@@ -11,10 +12,12 @@ import type { FeaturePlugin } from '../types.ts'
 
 // The eye morph is linear. Keep the iris within ten degrees of centre.
 const LIMIT = 0.17
+const RUN = 4.3
 const forward = new Vector3()
 
 class Fixation {
   offset = 0
+  running = 0
   readonly axis = new Vector3(0, 0, 1)
 
   constructor(readonly root: Object3D, readonly head: Object3D) {}
@@ -37,7 +40,7 @@ class Fixation {
 
 const plugin: FeaturePlugin = {
   id: 'combat-eye-tracking',
-  label: 'Fighters watch their opponent',
+  label: 'Watch opponents and look ahead in a Base sprint',
   mount(ctx) {
     let live = true
     let quiet = getSettings().reduceMotion
@@ -72,6 +75,21 @@ const plugin: FeaturePlugin = {
       const gaze = eyes.get(this)
       if (!gaze) return w
       const s = state as CaptainState
+      // The Base walker reports positive turns to the right. Head and
+      // eye angles are positive to the left. Predict the same point as
+      // the neck, then cover only what the posed head has yet to turn.
+      if (s.calm && s.speed > RUN && !quiet && ctx.mode === 'city' && !ctx.paused && this.mood === 'calm'
+        && s.grounded && s.foeDist === Infinity && !s.dodging && !s.flying
+        && !s.sliding && !s.crouching && s.dashT < 0) {
+        gaze.offset = 0
+        const target = gaze.aim(headLead(-s.turnRate, s.speed))
+        gaze.running += (target - gaze.running) * (1 - Math.exp(-dt / 0.035))
+        // Fade in above a run and keep a little natural movement at speed.
+        const pace = ramp(s.speed, RUN, DRIVE.sprint)
+        w.yaw = clamp(w.yaw + pace * (gaze.running - 0.8 * w.yaw), -LIMIT, LIMIT)
+        return w
+      }
+      gaze.running = 0
       if (quiet || ctx.phase !== 'play' || s.calm || this.mood !== 'focus' || s.dodging || s.flying) {
         gaze.offset = 0
         return w
