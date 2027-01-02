@@ -20,6 +20,7 @@ const plugin: FeaturePlugin = {
   mount() {
     let live = true
     let pending: KitHitOpts | undefined
+    let freeze: { runner: KitRunner; keep?: KitRunner['prisons'] } | undefined
 
     // The player's move can also grant protection. Observe the host's
     // decision once, since reading this getter signals the timed counter.
@@ -50,12 +51,31 @@ const plugin: FeaturePlugin = {
           }
         }
         hit.call(this, target, caster, damage, effects)
+        if (opts.ice && opts.stun && effects.stun === 0 && freeze?.runner === this) {
+          freeze.keep = freeze.runner['prisons']
+        }
       } finally {
         pending = previous
       }
     }
     const hit = KitRunner.prototype['hit']
     const contact = KitRunner.prototype['hit'] = protect(hit)
+
+    // Ice Prison replaces the target's cage after hit returns, even if
+    // the stun was evaded. Keep the old list in that case so no crystals
+    // follow the dodge or occupy a slot in the bots' active move limit.
+    const control = swap(KitRunner.prototype, 'control', cast => function (this: KitRunner, caster, element, yaw, lockAim) {
+      if (!live || element !== 'water') return cast.call(this, caster, element, yaw, lockAim)
+      const previous = freeze
+      freeze = { runner: this }
+      try {
+        const used = cast.call(this, caster, element, yaw, lockAim)
+        if (freeze.keep) this['prisons'] = freeze.keep
+        return used
+      } finally {
+        freeze = previous
+      }
+    })
 
     // Storm and Awakening bypass the kit runner and hit through their
     // own hosts. Match setup clears both runners, including on rematch.
@@ -67,6 +87,7 @@ const plugin: FeaturePlugin = {
     const awakening = follow(AwakenRunner.prototype, 'clear', runner => attach(runner['host']))
     return () => {
       live = false
+      control()
       awakening()
       storm()
       for (const restore of hosts.values()) restore()
