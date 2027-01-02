@@ -90,8 +90,29 @@ const plugin: FeaturePlugin = {
     tile.innerHTML = '<strong>Cover</strong><span>Volley</span>'
     let current: Drawer | undefined
     let selected = '', seconds = -1
+    // The same tile serves every squad. Retire onTap's first finger
+    // before relabelling or detaching it, while the drawer can hear
+    // the cancellation and clear its own pressed state too.
+    let held = -1
+    tile.addEventListener('pointerdown', e => {
+      if (held < 0 && e.button === 0) held = e.pointerId
+    })
+    function release(e: PointerEvent) {
+      if (held === e.pointerId) held = -1
+    }
+    tile.addEventListener('pointerup', release)
+    tile.addEventListener('pointercancel', release)
+    function cancelPress() {
+      if (held >= 0) tile.dispatchEvent(new PointerEvent('pointercancel', { pointerId: held, bubbles: true }))
+    }
+    function remove() {
+      cancelPress()
+      current = undefined
+      tile.remove()
+    }
+
     tap(tile, () => {
-      if (!live || !current || !current['page'] || current['drawer'].hidden || current['selected'] !== selected) return
+      if (!live || tile.disabled || !current || !current['page'] || current['drawer'].hidden || current['selected'] !== selected) return
       const orders = current['orders']
       const army = armies.get(orders.match)
       const squad = orders.find(selected)
@@ -110,14 +131,12 @@ const plugin: FeaturePlugin = {
       const squad = this['page'] && id ? orders.find(id) : undefined
       const army = squad && armies.get(orders.match)
       if (!army || !squad) {
-        if (current === this) {
-          current = undefined
-          tile.remove()
-        }
+        if (current === this) remove()
         return
       }
       const wait = Math.ceil(army.reload)
       if (current === this && selected === id && seconds === wait) return
+      cancelPress()
       if (current !== this) this['grid'].lastElementChild!.append(tile)
       current = this
       selected = id
@@ -128,16 +147,12 @@ const plugin: FeaturePlugin = {
     }
     const dispose = lanes.dispose
     const close = lanes.dispose = function (this: Drawer) {
-      if (current === this) {
-        current = undefined
-        tile.remove()
-      }
+      if (current === this) remove()
       dispose.call(this)
     }
     return () => {
       live = false
-      current = undefined
-      tile.remove()
+      remove()
       if (ranks.screen === enter) ranks.screen = screen
       if (lanes.update === tick) lanes.update = update
       if (lanes.dispose === close) lanes.dispose = dispose

@@ -141,15 +141,19 @@ it('respects an ordinary volley already in flight and does not redirect it', () 
   expect([army.target, army.tx, army.tz, army.volley, army.reload]).toEqual(shot)
 })
 
-it('only offers cover on a live selection, shows the shared timer and removes the tile on cleanup', () => {
+function controls() {
+  vi.stubGlobal('PointerEvent', class extends Event {
+    constructor(type: string, init: PointerEventInit) {
+      super(type, init)
+      const { pointerId, button, clientX, clientY } = init
+      Object.assign(this, { pointerId, button, clientX, clientY })
+    }
+  })
   const { army, orders, squad, foe } = setup()
-  const tile = {
+  const tile = Object.assign(new EventTarget(), {
     lastElementChild: { textContent: '' }, setAttribute: vi.fn(), remove: vi.fn(), disabled: false,
-    addEventListener: vi.fn(),
-  }
+  })
   vi.stubGlobal('document', { createElement: () => tile })
-  const { update, dispose } = Drawer.prototype
-  const { screen } = Army.prototype
   const off = plugin.mount!(ctx) as () => void
   cleanup.push(army.screen(), off)
   const append = vi.fn()
@@ -157,19 +161,51 @@ it('only offers cover on a live selection, shows the shared timer and removes th
     page: true, orders, revision: orders.revision, drawer: { hidden: false }, note: {}, selected: '',
     root: { classList: { contains: () => false } }, grid: { lastElementChild: { append } },
   })
+  function select(id: string) {
+    drawer['selected'] = id
+    drawer.update()
+  }
+  function pointer(type: string, pointerId = 11) {
+    tile.dispatchEvent(new PointerEvent(type, { pointerId, button: 0, clientX: 12, clientY: 16 }))
+  }
+  return { army, squad, foe, tile, append, drawer, select, pointer }
+}
+
+it.each(['switch', 'return', 'remove', 'reload'])('retires a held Cover order on %s and accepts a fresh tap', change => {
+  const { army, foe, select, pointer } = controls()
+  if (change === 'reload') army.reload = 0.5
+  select(change === 'switch' ? 'a2' : 'a1')
+  pointer('pointerdown')
+  pointer('pointerdown', 22)
+  pointer('pointerup', 22)
+  if (change === 'return') select('a2')
+  if (change === 'remove') select('')
+  if (change === 'reload') army.reload = 0
+  select('a1')
+  // A detached tile may never receive the original release.
+  if (change !== 'remove') pointer('pointerup')
+  expect([army.reload, army.volley, army.target]).toEqual([0, 0, -1])
+  pointer('pointerdown', 33)
+  select('a1')
+  pointer('pointerup', 33)
+  expect(army.target).toBe(foe.id)
+  expect(army.reload).toBeGreaterThan(0)
+})
+
+it('only offers cover on a live selection, shows the shared timer and removes the tile on cleanup', () => {
+  const { update, dispose } = Drawer.prototype
+  const { screen } = Army.prototype
+  const { army, squad, foe, tile, append, drawer, select } = controls()
   drawer.update()
   expect(append).not.toHaveBeenCalled()
-  drawer['selected'] = squad.id
-  drawer.update()
+  select(squad.id)
   expect(append).toHaveBeenCalledWith(tile)
-  const click = tile.addEventListener.mock.calls.find(([key]) => key === 'click')![1]
-  click({ detail: 0 })
+  tile.dispatchEvent(Object.assign(new Event('click'), { detail: 0 }))
   drawer.update()
   expect(army.target).toBe(foe.id)
   expect(tile.disabled).toBe(true)
   expect(tile.lastElementChild.textContent).toBe('9s')
-  drawer['selected'] = ''
-  drawer.update()
+  select('')
   expect(tile.remove).toHaveBeenCalledOnce()
   cleanup.pop()!()
   expect(Army.prototype.screen).toBe(screen)
